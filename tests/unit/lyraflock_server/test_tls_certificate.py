@@ -153,7 +153,8 @@ def test_static_preflight_accepts_first_install_without_service_accounts(
     )
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="宿主安装器仅在 Linux 导入")
+@pytest.mark.skipif(sys.platform != "linux" or os.geteuid() != 0, reason="安装预检需要 Linux root")
+@pytest.mark.requires_root
 @pytest.mark.parametrize("inputs_only", (False, True), ids=("complete", "inputs"))
 @pytest.mark.parametrize("broken_link", (False, True))
 def test_preflight_refuses_occupied_installation_before_resource_access(
