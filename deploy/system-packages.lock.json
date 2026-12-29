@@ -44,10 +44,10 @@
           "size_bytes": 2090
         },
         {
-          "path": "main/x86_64/apk-tools-3.0.14-r0.apk",
-          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/apk-tools-3.0.14-r0.apk",
-          "sha256": "63ca3b8596a05656ed924c33381bb07cd73568902e724503fe6c6d03a2e41bbe",
-          "size_bytes": 56490
+          "path": "main/x86_64/apk-tools-3.0.15-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/apk-tools-3.0.15-r0.apk",
+          "sha256": "7c8e7dbbcc09bb4fdfe4bebbb061fe8bbb707aa90e369c7c98f8a809a5ec8dfd",
+          "size_bytes": 57848
         },
         {
           "path": "main/x86_64/busybox-1.38.0-r13.apk",
@@ -98,10 +98,10 @@
           "size_bytes": 767671
         },
         {
-          "path": "main/x86_64/libapk-3.0.14-r0.apk",
-          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libapk-3.0.14-r0.apk",
-          "sha256": "a04d885f698c6acb0b66070afdb97cf9342622c4e926185bd93a72f22736d204",
-          "size_bytes": 141213
+          "path": "main/x86_64/libapk-3.0.15-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libapk-3.0.15-r0.apk",
+          "sha256": "64d0d45298b94a2318bff815f45c721d981211feb4bae044e6c5612cd48aeb00",
+          "size_bytes": 141364
         },
         {
           "path": "main/x86_64/libbz2-1.0.8-r6.apk",
