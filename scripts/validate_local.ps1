@@ -574,12 +574,12 @@ if any(case.outcome != "passed" for case in cases):
         $privilegedCleanupCode = @'
 import sys
 from pathlib import Path
-from deploy.control_plane.local_io import _safe_remove_tree
+from deploy.control_plane.local_io import safe_remove_tree
 root = Path(sys.argv[1])
 metadata = root.lstat()
 if f"{metadata.st_dev}:{metadata.st_ino}:{metadata.st_uid}" != sys.argv[2]:
     raise ValueError("CI 特权测试目录身份已改变，保留现场")
-_safe_remove_tree(root, Path(sys.argv[3]))
+safe_remove_tree(root, Path(sys.argv[3]))
 '@
         Invoke-ValidationCommandCore -Announce -Label '回收 CI 特权测试运行环境' -Command @(
           '/usr/bin/sudo', '--non-interactive', '/usr/bin/env',
