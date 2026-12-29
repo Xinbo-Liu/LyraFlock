@@ -4,9 +4,11 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -97,6 +99,8 @@ def test_restore_rejects_fifo_before_any_blocking_read(invalid: str, monkeypatch
                 (parent / name).touch(mode=0o600)
         target = parent / "target"
         with monkeypatch.context() as guard:
+            # /run 可能是小容量 tmpfs，固定可用空间以单独验证 FIFO 拒绝路径。
+            guard.setattr(shutil, "disk_usage", lambda _path: SimpleNamespace(free=2 * 1024**3))
             guard.setattr(Path, "open", lambda *_args, **_kwargs: pytest.fail("输入核验前尝试阻塞读取"))
             with pytest.raises(ValueError, match="单链接普通文件"):
                 restore(target, parent / "archive", parent / "key", "0" * 64)
