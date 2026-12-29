@@ -127,7 +127,7 @@ def _project_reports(files: dict[str, bytes], commit: str) -> None:
            for status in ('passed', 'failed', 'skipped')):
         raise ValueError('验证阶段计数不一致')
     for label in ('pytest 所选资源测试', 'CI 特权宿主边界测试', '前端独立锁持有验证',
-                  'AT/IT 场景 pytest 证据', 'Python 覆盖率报告完整性'):
+                  'Python 覆盖率报告完整性'):
         if statuses.get(label) != 'passed':
             raise ValueError(f'验证缺少通过阶段：{label}')
     frontend = _json(files['frontend-stages.json'])

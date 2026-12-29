@@ -46,11 +46,11 @@ def _complete(root: Path) -> Path:
     root.mkdir()
     gates: list[dict[str, object]] = [{'label': name, 'status': 'passed', 'duration_ms': 1} for name in (
         'pytest 所选资源测试', 'CI 特权宿主边界测试', '前端独立锁持有验证',
-        'AT/IT 场景 pytest 证据', 'Python 覆盖率报告完整性',
+        'Python 覆盖率报告完整性',
     )]
     _write_json(root / 'validation-summary.json', {
         'schema': 'repositoryValidationSummary/v3', 'source': {'commit': _COMMIT, 'tracked_worktree_clean': True},
-        'execution': {'coverage_mode': 'full'}, 'exit_code': 0, 'passed': 5, 'failed': 0, 'skipped': 0,
+        'execution': {'coverage_mode': 'full'}, 'exit_code': 0, 'passed': len(gates), 'failed': 0, 'skipped': 0,
         'total_duration_ms': 10, 'gates': gates,
         'preparation_stages': [{'label': '后端依赖准备', 'status': 'passed', 'duration_ms': 3}],
     })
@@ -107,7 +107,7 @@ def test_checkpoint_binds_run_commit_attempt_and_content(
     assert load_junit_evidence(restored / 'pytest-junit.xml').cases == load_junit_evidence(junit_path).cases
     restored_summary = json.loads((restored / 'validation-summary.json').read_bytes())
     assert restored_summary['total_duration_ms'] == 10
-    assert [gate['duration_ms'] for gate in restored_summary['gates']] == [1, 1, 1, 1, 1]
+    assert [gate['duration_ms'] for gate in restored_summary['gates']] == [1, 1, 1, 1]
     assert restored_summary['preparation_stages'] == [
         {'label': '后端依赖准备', 'status': 'passed', 'duration_ms': 3},
         *[{'label': '未知耗时', 'status': 'passed', 'duration_ms': None}] * 5,
@@ -277,7 +277,12 @@ def test_final_checkpoint_feeds_independent_report_and_rejects_skipped_gate(tmp_
                                  output_path=tmp_path / 'report' / 'report.zip', commit=_COMMIT,
                                  run_id='123', run_attempt='1', outcome='success', coverage_mode='full')
     assert result['validation_complete'] is True
-    summary['gates'][-2]['status'] = 'skipped'
+    summary['gates'][-1]['status'] = 'skipped'
     _write_json(summary_path, summary)
     with pytest.raises(ValueError, match='未通过或未执行'):
         evidence.pack(root, root, tmp_path / 'rejected.zip', _COMMIT, '123', '1')
+    summary['gates'].pop()
+    summary['passed'] = len(summary['gates'])
+    _write_json(summary_path, summary)
+    with pytest.raises(ValueError, match='验证缺少通过阶段：Python 覆盖率报告完整性'):
+        evidence.pack(root, root, tmp_path / 'missing.zip', _COMMIT, '123', '1')
