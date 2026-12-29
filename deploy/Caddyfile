@@ -1,0 +1,112 @@
+# 工作台按连接来源限制访问，关闭动态管理与持久化。
+{
+	auto_https off
+	admin off
+	persist_config off
+	servers :8080 {
+		protocols h1 h2
+		timeouts {
+			read_body 15s
+			read_header 5s
+			write 60s
+			idle 2m
+		}
+		max_header_size 64KB
+	}
+}
+
+# TLS 终止点只反代同源应用，维护探针只在后端本地监听。
+:8080 {
+	tls /run/lyraflock-ai-edge-tls/server.crt /run/lyraflock-ai-edge-tls/server.key {
+		protocols tls1.2 tls1.3
+	}
+	log access {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request delete
+				resp_headers delete
+				user_id delete
+				uuid delete
+			}
+		}
+	}
+
+	map {http.request.method} {safe_http_method} {
+		GET "GET"
+		POST "POST"
+		PUT "PUT"
+		PATCH "PATCH"
+		DELETE "DELETE"
+		default "OTHER"
+	}
+	log_append event_name "http.edge.request.completed"
+	log_append direction "edge"
+	log_append http_method {safe_http_method}
+
+	@allowed_source remote_ip {$EDGE_ALLOWED_SOURCE_CIDRS}
+
+	route @allowed_source {
+		header {
+			-Server
+			X-Content-Type-Options "nosniff"
+			Referrer-Policy "no-referrer"
+			Cache-Control "no-store"
+		}
+
+		@answer_stream path_regexp answer_stream ^/business-workbench-api/v1/tasks/[A-Za-z0-9][A-Za-z0-9._:-]{0,255}/rounds/[1-9][0-9]*/stream$
+		handle @answer_stream {
+			log_append route_class "events"
+			log_append trace_id {http.response.header.X-Trace-Id}
+			header {
+				Cache-Control "no-store"
+				X-Accel-Buffering "no"
+				Content-Encoding "identity"
+			}
+			reverse_proxy backend:8000 {
+				header_up -Forwarded
+				header_up -X-Forwarded-*
+				header_up -X-Real-IP
+				flush_interval -1
+				transport http {
+					compression off
+					dial_timeout 3s
+					response_header_timeout 15s
+					read_timeout 60s
+					write_timeout 10s
+				}
+			}
+		}
+
+		@workbench path / /assets/* /business-workbench-api /business-workbench-api/*
+		handle @workbench {
+			log_append route_class "workbench"
+			log_append trace_id {http.response.header.X-Trace-Id}
+			reverse_proxy backend:8000 {
+				header_up -Forwarded
+				header_up -X-Forwarded-*
+				header_up -X-Real-IP
+				transport http {
+					compression off
+					dial_timeout 3s
+					response_header_timeout 50s
+					read_timeout 55s
+					write_timeout 10s
+				}
+			}
+		}
+
+		log_append route_class "allowed_unknown"
+		log_append trace_id {http.request.uuid}
+		header X-Trace-Id {http.request.uuid}
+		respond "Not Found" 404
+	}
+
+	route {
+		log_append route_class "source_denied"
+		log_append trace_id {http.request.uuid}
+		header X-Trace-Id {http.request.uuid}
+		respond "Forbidden" 403
+	}
+}

@@ -1,0 +1,117 @@
+{
+  "$defs": {
+    "CapabilityCategory": {
+      "description": "能力类别枚举。",
+      "enum": [
+        "chat",
+        "business",
+        "material",
+        "system"
+      ],
+      "title": "CapabilityCategory",
+      "type": "string"
+    },
+    "CapabilityStatus": {
+      "description": "能力公开状态枚举，与当前冻结 wire 的可用/受限两态保持一致。",
+      "enum": [
+        "available",
+        "limited"
+      ],
+      "title": "CapabilityStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "能力目录项。\n\n字段:\n    capability_id（str）表示能力目录中的稳定公开引用。\n    category（CapabilityCategory）表示能力所属类别。\n    title（str）表示用户可见能力名称。\n    summary（str）表示当前能力范围摘要。\n    status（CapabilityStatus）表示能力当前可用或受限状态。\n    entrypoint（str）表示能力的公开入口引用，不暴露真实 URL、系统路径、代码路径或内部实现。\n    limitations（list[str]）表示关联的公开限制项引用。\n    example_messages（list[str]）表示安全示例或受限边界示例文本。",
+  "properties": {
+    "capability_id": {
+      "description": "能力引用",
+      "minLength": 1,
+      "title": "Capability Id",
+      "type": "string"
+    },
+    "category": {
+      "$ref": "#/$defs/CapabilityCategory",
+      "description": "能力类别"
+    },
+    "entrypoint": {
+      "description": "入口引用",
+      "minLength": 1,
+      "title": "Entrypoint",
+      "type": "string"
+    },
+    "example_messages": {
+      "description": "示例文本",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 6,
+      "title": "Example Messages",
+      "type": "array"
+    },
+    "kind": {
+      "default": "system",
+      "description": "能力类型",
+      "enum": [
+        "conversation",
+        "tool",
+        "material",
+        "system"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "limitations": {
+      "description": "限制引用",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Limitations",
+      "type": "array"
+    },
+    "plugin_id": {
+      "anyOf": [
+        {
+          "maxLength": 96,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "所属插件；内置能力为空",
+      "title": "Plugin Id"
+    },
+    "status": {
+      "$ref": "#/$defs/CapabilityStatus",
+      "description": "能力状态"
+    },
+    "summary": {
+      "description": "能力摘要",
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Summary",
+      "type": "string"
+    },
+    "title": {
+      "description": "能力名称",
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "capability_id",
+    "category",
+    "title",
+    "summary",
+    "status",
+    "entrypoint"
+  ],
+  "title": "CapabilityItem",
+  "type": "object"
+}

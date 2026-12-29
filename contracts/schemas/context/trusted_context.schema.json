@@ -1,0 +1,201 @@
+{
+  "$defs": {
+    "EffectiveScope": {
+      "additionalProperties": false,
+      "description": "服务端裁决后的有效范围。\n\n字段:\n    scope_refs（list[str]）表示当前认证源的权威 Scope，或由合法 ``requested_scope`` 进一步缩小后的\n        当前请求有效范围。会话权限不能超出账号的当前授权。",
+      "properties": {
+        "scope_refs": {
+          "description": "有效范围",
+          "items": {
+            "type": "string"
+          },
+          "title": "Scope Refs",
+          "type": "array"
+        }
+      },
+      "title": "EffectiveScope",
+      "type": "object"
+    },
+    "PrincipalType": {
+      "description": "服务端裁决的主体类别，浏览器声明不能覆盖。",
+      "enum": [
+        "user",
+        "service",
+        "mcp_client"
+      ],
+      "title": "PrincipalType",
+      "type": "string"
+    },
+    "TrustedIdentityContext": {
+      "additionalProperties": false,
+      "description": "服务端可信身份上下文。\n\n字段:\n    principal_id（str）表示实际认证源绑定的可信主体标识。\n    principal_type（PrincipalType）表示受中立契约枚举约束的主体类型。",
+      "properties": {
+        "principal_id": {
+          "description": "可信主体标识",
+          "minLength": 1,
+          "title": "Principal Id",
+          "type": "string"
+        },
+        "principal_type": {
+          "$ref": "#/$defs/PrincipalType",
+          "description": "可信主体类型"
+        }
+      },
+      "required": [
+        "principal_id",
+        "principal_type"
+      ],
+      "title": "TrustedIdentityContext",
+      "type": "object"
+    },
+    "TrustedOrganizationContext": {
+      "additionalProperties": false,
+      "description": "服务端可信组织上下文。\n\n字段:\n    department_id（str）表示实际认证源确认的部门标识。\n    position_ref（str | None）表示实际认证源确认的岗位引用。",
+      "properties": {
+        "department_id": {
+          "description": "可信部门标识",
+          "minLength": 1,
+          "title": "Department Id",
+          "type": "string"
+        },
+        "position_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "可信岗位引用",
+          "title": "Position Ref"
+        }
+      },
+      "required": [
+        "department_id"
+      ],
+      "title": "TrustedOrganizationContext",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "平台账户或持久任务委托的可信上下文，原认证分区参与会话归属校验。",
+  "properties": {
+    "auth_session_ref": {
+      "description": "当前认证会话或任务委托引用",
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Auth Session Ref",
+      "type": "string"
+    },
+    "authorization_space_ref": {
+      "description": "共享会话归属分区",
+      "maxLength": 43,
+      "minLength": 43,
+      "title": "Authorization Space Ref",
+      "type": "string"
+    },
+    "credential_ref": {
+      "description": "当前认证凭据或任务委托的非秘密引用",
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Credential Ref",
+      "type": "string"
+    },
+    "effective_scope": {
+      "$ref": "#/$defs/EffectiveScope",
+      "description": "有效访问范围"
+    },
+    "identity": {
+      "$ref": "#/$defs/TrustedIdentityContext",
+      "description": "可信身份"
+    },
+    "identity_partition_ref": {
+      "description": "原认证分区",
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Identity Partition Ref",
+      "type": "string"
+    },
+    "identity_source": {
+      "const": "workbench",
+      "description": "认证来源",
+      "title": "Identity Source",
+      "type": "string"
+    },
+    "org_context_ref": {
+      "description": "组织上下文引用",
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Org Context Ref",
+      "type": "string"
+    },
+    "organization": {
+      "$ref": "#/$defs/TrustedOrganizationContext",
+      "description": "可信组织"
+    },
+    "permission_epoch": {
+      "description": "权限版本引用",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Permission Epoch",
+      "type": "string"
+    },
+    "permission_snapshot_ref": {
+      "description": "权限快照引用",
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Permission Snapshot Ref",
+      "type": "string"
+    },
+    "tool_catalog_hash": {
+      "description": "工具目录摘要",
+      "maxLength": 128,
+      "minLength": 43,
+      "title": "Tool Catalog Hash",
+      "type": "string"
+    },
+    "tool_catalog_version": {
+      "description": "工具目录版本",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Tool Catalog Version",
+      "type": "string"
+    },
+    "trace_id": {
+      "description": "请求关联引用",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Trace Id",
+      "type": "string"
+    },
+    "visible_tool_refs": {
+      "description": "可见工具闭集",
+      "items": {
+        "type": "string"
+      },
+      "title": "Visible Tool Refs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "identity_source",
+    "identity_partition_ref",
+    "authorization_space_ref",
+    "trace_id",
+    "credential_ref",
+    "auth_session_ref",
+    "org_context_ref",
+    "permission_snapshot_ref",
+    "permission_epoch",
+    "visible_tool_refs",
+    "tool_catalog_version",
+    "tool_catalog_hash",
+    "identity",
+    "organization",
+    "effective_scope"
+  ],
+  "title": "TrustedContext",
+  "type": "object"
+}

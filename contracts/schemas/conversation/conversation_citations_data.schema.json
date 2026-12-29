@@ -1,0 +1,187 @@
+{
+  "$defs": {
+    "SourceCitation": {
+      "description": "工具分配的原始来源位置；模型只选择 citation_id，不创建来源身份。",
+      "properties": {
+        "business_effective_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Business Effective At"
+        },
+        "business_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Business Timezone"
+        },
+        "citation_id": {
+          "title": "Citation Id",
+          "type": "string"
+        },
+        "content_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Digest"
+        },
+        "interpretation": {
+          "anyOf": [
+            {
+              "maxLength": 16000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "工具当次产生并保存的模型视觉解读，不是原件逐字引文。",
+          "title": "Interpretation"
+        },
+        "locator": {
+          "title": "Locator",
+          "type": "string"
+        },
+        "quote": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quote"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Row"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "source_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Label"
+        },
+        "source_ref": {
+          "title": "Source Ref",
+          "type": "string"
+        },
+        "source_version_ref": {
+          "title": "Source Version Ref",
+          "type": "string"
+        },
+        "space_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Space Ref"
+        },
+        "version_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version Label"
+        }
+      },
+      "required": [
+        "citation_id",
+        "source_ref",
+        "source_version_ref",
+        "locator"
+      ],
+      "title": "SourceCitation",
+      "type": "object"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "当前可见消息所关联任务的原始引用，保持任务的来源身份与顺序。",
+  "properties": {
+    "citation_count": {
+      "minimum": 0,
+      "title": "Citation Count",
+      "type": "integer"
+    },
+    "citations": {
+      "items": {
+        "$ref": "#/$defs/SourceCitation"
+      },
+      "title": "Citations",
+      "type": "array"
+    },
+    "message_id": {
+      "$ref": "#/$defs/WireSafeRef"
+    }
+  },
+  "required": [
+    "message_id",
+    "citation_count",
+    "citations"
+  ],
+  "title": "ConversationCitationsData",
+  "type": "object"
+}

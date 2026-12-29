@@ -1,0 +1,42 @@
+{
+  "name": "lyraflock-workbench",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "npm@12.2.1",
+  "engines": {
+    "node": "26.13.0",
+    "npm": "12.2.1"
+  },
+  "scripts": {
+    "generate:api-types": "uv run --offline --no-python-downloads --no-sync --directory .. --project . python -B -m scripts.contracts.sync_business_workbench_openapi --write && node scripts/sync-openapi-types.mjs",
+    "check:api-types": "uv run --offline --no-python-downloads --no-sync --directory .. --project . python -B -m scripts.contracts.sync_business_workbench_openapi --check && node scripts/sync-openapi-types.mjs --check",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run check:api-types && npm run typecheck && node scripts/write-frontend-build-manifest.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@js-temporal/polyfill": "0.5.1",
+    "docx-preview": "0.4.1",
+    "dompurify": "3.4.17",
+    "marked": "18.1.3",
+    "pdfjs-dist": "6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.2.1",
+    "jsdom": "30.1.3",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "vite": "8.3.5",
+    "vitest": "5.1.0"
+  },
+  "allowScripts": {
+    "fsevents": false
+  }
+}

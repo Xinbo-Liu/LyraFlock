@@ -1,0 +1,570 @@
+{
+  "schema": "databaseDescriptions/v1",
+  "store": "workbench_ocr",
+  "objects": [
+    {
+      "kind": "column",
+      "identity": "attempt.attempt_ref",
+      "description": "服务端生成的 UUIDv7 尝试引用，也用于运行关联。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "attempt.binding_json",
+      "description": "该次执行尝试固定的完整插件贡献 JSON；首次执行沿用批次绑定，默认重试沿用原尝试，显式选择当前配置才重新解析。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "attempt.created_at",
+      "description": "尝试建立时的 UTC 微秒时间。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "attempt.failure_code",
+      "description": "固定失败原因；成功或降级结果的解析警告保存在结果合同中。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "attempt.finished_at",
+      "description": "终态提交时的 UTC 微秒时间。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "attempt.image_ref",
+      "description": "复用的已接受原图引用。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "attempt.reserved_bytes",
+      "description": "在途结果空间预留；终态原子替换为实际结果字节或释放。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "attempt.result_bytes",
+      "description": "已保存结果的实际 UTF-8 字节数。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "attempt.selection_json",
+      "description": "该次执行尝试固定的策略修订、模型身份、识别模式及完整参数；默认重试沿用原尝试，显式选择当前配置才重新解析，领取与恢复按保存值核验。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py",
+        "src/business_workbench/ocr/storage_validation.py",
+        "src/internal_plugins/ocr/models.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "attempt.started_at",
+      "description": "消费者领取时的 UTC 微秒时间。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "attempt.state",
+      "description": "排队、运行、成功、降级、失败或取消的身份与授权状态。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "batch.account_ref",
+      "description": "批次的原提交账号。包括管理员在内的访问者均须满足账号归属条件。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "batch.actor_json",
+      "description": "固定提交主体、组织和权限上限；后台还必须回读当前账号权限。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "batch.batch_ref",
+      "description": "服务端生成的 UUIDv7 批次引用。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "batch.binding_json",
+      "description": "批次首次受理时固定的完整插件贡献 JSON，包含展示定义；同一请求重发沿用原值，首次提交识别据此创建各图的执行尝试。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "batch.cancelled",
+      "description": "阻止未完成任务继续执行或采用迟到结果；显式重试可解除。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "batch.created_at",
+      "description": "批次建立时的 UTC 微秒时间。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "batch.deleted_at",
+      "description": "软删除的 UTC 微秒起点；最新删除事实同时保存在独立加密治理账本。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "batch.governance_digest",
+      "description": "最后已应用的外部删除或恢复事实摘要；旧备份回放只取消未应用事实对应的旧任务，保留恢复后的显式重试。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/governance.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "batch.partition_ref",
+      "description": "提交时授权分区；账号跨组织变化后不允许沿用旧分区。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "batch.request_digest",
+      "description": "规范请求摘要；同一请求引用携带不同元数据时拒绝。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "batch.request_ref",
+      "description": "客户端提交引用，在同一账号和分区内唯一。相同请求重发时对应原批次。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "batch.selection_json",
+      "description": "批次首次受理时固定的策略修订、模型身份、识别模式及完整参数；幂等重发不重新读取配置，首次执行沿用此选择。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py",
+        "src/internal_plugins/ocr/models.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "batch.submitted_at",
+      "description": "首次提交识别的 UTC 微秒时间。该字段有值后，批次内的图片集合和内容固定。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "consumer.expires_at",
+      "description": "UTC 微秒租约截止；过期后才能接管，正在执行的旧尝试转为中断失败。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "consumer.owner_ref",
+      "description": "当前进程的随机所有权引用；正常关闭时清空。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "consumer.singleton",
+      "description": "固定唯一租约行。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image.batch_ref",
+      "description": "所属批次；永久清理批次时级联移除。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image.content_digest",
+      "description": "原图 SHA-256，用于相同内容重传幂等；不跨账号去重。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image.failure_code",
+      "description": "上传或缺失正文的固定失败码，不包含原始异常或识别正文。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image.filename",
+      "description": "仅供显示的原文件名，不解释为文件路径。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image.height",
+      "description": "入库前从图片头检查的高度；与宽度共同限制像素量。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image.image_ref",
+      "description": "服务端生成的 UUIDv7 图片引用。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image.latest_attempt_ref",
+      "description": "最新尝试引用；只用于列表投影，不覆盖旧尝试。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image.media_type",
+      "description": "已接受的 PNG 或 JPEG 媒体类型。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image.position",
+      "description": "图片在批次内的零基顺序，同批次唯一。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image.result_reserve",
+      "description": "首次尝试尚未建立时的结果空间预留；排队后转移给尝试。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image.size_bytes",
+      "description": "声明原图字节数；上传须精确匹配。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image.source_bytes",
+      "description": "原图实际字节或等待上传的预留；拒绝上传后归零。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image.state",
+      "description": "pending 等待正文、ready 已接受或 failed 上传失败。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image.width",
+      "description": "入库前从图片头检查的宽度；完整解码由隔离引擎复核。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image_content.content",
+      "description": "最多 10 MiB 的原始上传字节，不转成 Base64 或日志正文。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "image_content.image_ref",
+      "description": "与图片元数据一一对应的引用。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "quota.account_ref",
+      "description": "账号引用；空字符串为实例总账，账号额度跨授权分区累计。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "quota.used_bytes",
+      "description": "实际保存载荷及在途预留的总字节数；回收站保持计数，永久清理才归还。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "result.attempt_ref",
+      "description": "对应的一次尝试引用；结果采用后不可被重试覆盖。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "result.content",
+      "description": "最多 4 MiB 的规范 UTF-8 JSON，包含文字、表格、原始输出及固定修订与参数。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "constraint",
+      "identity": "attempt.attempt_image_ref_fkey",
+      "description": "识别尝试以 image_ref 引用 wb_ocr.image(image_ref)，每次执行和重试归属指定图片；图片物理删除时级联删除全部尝试，再清理各尝试的结果。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py#POSTGRES_DDL"
+      ]
+    },
+    {
+      "kind": "constraint",
+      "identity": "image.image_batch_ref_fkey",
+      "description": "图片以 batch_ref 引用 wb_ocr.batch(batch_ref)，确定所属上传批次；批次物理删除时级联删除图片，并沿图片外键清理原图及执行历史。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py#POSTGRES_DDL"
+      ]
+    },
+    {
+      "kind": "constraint",
+      "identity": "image_content.image_content_image_ref_fkey",
+      "description": "原图载荷以 image_ref 引用 wb_ocr.image(image_ref)，每份原图属于已登记图片；图片物理删除时级联删除原图字节。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py#POSTGRES_DDL"
+      ]
+    },
+    {
+      "kind": "constraint",
+      "identity": "result.result_attempt_ref_fkey",
+      "description": "识别结果以 attempt_ref 引用 wb_ocr.attempt(attempt_ref)，结果属于具体执行尝试；尝试物理删除时级联删除其结果载荷。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py#POSTGRES_DDL"
+      ]
+    },
+    {
+      "kind": "schema",
+      "identity": "wb_ocr",
+      "description": "独立图片 OCR 历史域；原图和结果仅向原账号及授权分区开放，回收站计入额度。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "index",
+      "identity": "attempt_active_image",
+      "description": "同一原图至多存在一个排队或运行中的尝试。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py"
+      ]
+    },
+    {
+      "kind": "index",
+      "identity": "attempt_image",
+      "description": "按图片分页读取全部历史尝试。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py"
+      ]
+    },
+    {
+      "kind": "index",
+      "identity": "attempt_queue",
+      "description": "按尝试引用领取最早未开始任务。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py"
+      ]
+    },
+    {
+      "kind": "index",
+      "identity": "batch_owner",
+      "description": "按原账号和分区读取有界批次历史。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py"
+      ]
+    },
+    {
+      "kind": "index",
+      "identity": "batch_recycle",
+      "description": "按软删除起点分批清理到期批次。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "attempt",
+      "description": "不可覆盖的单图执行历史；重试创建新行，按所选重试方式固定绑定与识别参数，不改写原尝试。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py",
+        "src/business_workbench/ocr/store.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "batch",
+      "description": "账号在原授权分区内提交的图片批次；元数据与大载荷分离。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "consumer",
+      "description": "单消费者租约；只有当前有效持有者能领取任务或采用结果。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "image",
+      "description": "单图元数据和首次预留；正文只存在 image_content，不参与历史列表。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "image_content",
+      "description": "独立原图载荷表；按单图有界读取，不在历史列表加载。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "quota",
+      "description": "账号与实例容量账本；原图、结果和在途预留在同一事务计数。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "result",
+      "description": "成功或降级尝试的完整规范 JSON 结果；原始模型输出仅通过授权读取。",
+      "sources": [
+        "src/business_workbench/ocr/schema.py"
+      ]
+    }
+  ]
+}

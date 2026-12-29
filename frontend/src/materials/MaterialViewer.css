@@ -1,0 +1,50 @@
+/* 原件保留文件自己的排版。标题、版本信息和切换操作沿用工作台样式。 */
+.material-viewer { overflow: auto; height: 100%; min-height: 0; min-width: 0; width: 100%; margin-inline: auto;
+  padding: var(--workspace-padding); background: white; }
+.material-viewer--library { max-width: min(var(--workspace-width), 72rem); }
+.material-viewer .preview-failure { max-width: 42rem; }
+.preview-position { font: var(--type-data); color: var(--warning-ink); border-left: 3px solid currentColor;
+  padding: 8px 12px; background: var(--warning-bg); margin: 0; text-wrap: pretty; }
+.slice-match { margin: 8px 0 0; color: var(--subtle); }
+.material-viewer > .section-title { align-items: start; margin-bottom: 12px; }
+.material-viewer > .section-title > div { min-width: 0; flex: 1 1 16rem; display: flex; flex-wrap: wrap;
+  align-items: center; gap: 4px 20px; min-height: var(--control-height); }
+.material-viewer > .section-title h1 { margin: 0; overflow-wrap: anywhere; text-wrap: balance; }
+.viewer-version { min-width: 0; color: var(--subtle); font: var(--type-data); overflow-wrap: anywhere; }
+.viewer-version[open] { flex-basis: 100%; }
+.viewer-version summary { cursor: pointer; padding-block: 6px; width: fit-content; }
+.material-viewer > .viewer-toolbar { margin-bottom: 12px; }
+.material-viewer .view-tabs { margin-bottom: 0; }
+@media (min-width: 761px) {
+  .material-viewer > .viewer-toolbar { justify-content: start; gap: 20px; border-bottom: 1px solid var(--border); }
+  .material-viewer .view-tabs { flex: none; border: 0; }
+  .material-viewer .original-document:has(.preview-original) { grid-template-columns: minmax(0, 33.5rem) max-content minmax(0, 1fr); }
+}
+.content-distribution { max-width: 56rem; margin: var(--section-gap) 0; }
+.content-distribution h2, .stored-slices h4 { margin: 0; }
+.content-distribution > .detail-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center;
+  column-gap: 12px; padding: 12px 0 16px; }
+.content-distribution > .detail-row > strong { color: var(--navy); font: var(--type-subheading); }
+.content-distribution > .detail-row > button { grid-area: 1 / 2; justify-self: start; color: var(--link); }
+.content-distribution > .detail-row > :is(pre, section, p, .table-wrap) { grid-column: 1 / -1; }
+.content-distribution .table-wrap { margin-top: 8px; width: fit-content; max-width: 100%; }
+.content-distribution :is(td, caption) { text-align: start; white-space: pre-wrap; }
+.content-distribution td { min-width: 5rem; }
+.content-distribution caption { padding: 8px 14px; background: var(--paper); font: var(--type-action); }
+.content-distribution .source-preview-text { margin: 6px 0; }
+.content-distribution .action-row { margin-top: 12px; }
+.stored-slices h4 { display: inline-block; margin-right: 16px; }
+.stored-slices > label { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; font: var(--type-data); }
+.stored-slices summary { cursor: pointer; width: fit-content; }
+@media (max-width: 640px) {
+  .material-viewer > .section-title > div { flex-basis: 9rem; }
+  .material-viewer > .section-title:has(.viewer-version) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; }
+  .material-viewer > .section-title:has(.viewer-version) > div { display: contents; }
+  .material-viewer > .section-title h1 { align-self: center; }
+  .material-viewer .viewer-version { grid-area: 2 / 1 / 3 / -1; }
+  .material-viewer > .section-title h1 { font: var(--type-heading); }
+  .material-viewer > .viewer-toolbar { margin-bottom: 10px; }
+  .material-viewer > .viewer-toolbar .control { padding-inline: 10px; }
+  .material-viewer > .section-title .control { font: var(--type-data); }
+  .stored-slices { padding-inline: 12px; }
+}

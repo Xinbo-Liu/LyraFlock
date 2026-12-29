@@ -1,0 +1,103 @@
+{
+  "$defs": {
+    "ToolValidationIssue": {
+      "additionalProperties": false,
+      "description": "可定位且不携带参数或凭据的验证问题。",
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "reference": {
+          "title": "Reference",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "code"
+      ],
+      "title": "ToolValidationIssue",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "纯目录与装配检查结果；资源与用户授权不由维护命令推断。",
+  "properties": {
+    "authorization_ref_count": {
+      "title": "Authorization Ref Count",
+      "type": "integer"
+    },
+    "authorization_state": {
+      "const": "not_evaluated",
+      "default": "not_evaluated",
+      "title": "Authorization State",
+      "type": "string"
+    },
+    "binding_scope": {
+      "enum": [
+        "software",
+        "instance"
+      ],
+      "title": "Binding Scope",
+      "type": "string"
+    },
+    "definition_hash": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Definition Hash"
+    },
+    "exit_code": {
+      "default": 0,
+      "enum": [
+        0,
+        1,
+        2
+      ],
+      "title": "Exit Code",
+      "type": "integer"
+    },
+    "issues": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ToolValidationIssue"
+      },
+      "title": "Issues",
+      "type": "array"
+    },
+    "operation_count": {
+      "title": "Operation Count",
+      "type": "integer"
+    },
+    "schema": {
+      "const": "lyraflockToolValidation/v1",
+      "default": "lyraflockToolValidation/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "tool_count": {
+      "title": "Tool Count",
+      "type": "integer"
+    },
+    "valid": {
+      "title": "Valid",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "valid",
+    "definition_hash",
+    "tool_count",
+    "operation_count",
+    "authorization_ref_count",
+    "binding_scope"
+  ],
+  "title": "ToolValidationDocument",
+  "type": "object"
+}

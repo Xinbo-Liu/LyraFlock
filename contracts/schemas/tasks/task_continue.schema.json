@@ -1,0 +1,40 @@
+{
+  "$defs": {
+    "WireIdempotencyRef": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "显式重试绑定原轮次及稳定请求键，响应丢失后可重放原决定。",
+  "properties": {
+    "confirm_checked": {
+      "default": false,
+      "description": "上一轮工具结果未知时，须先核对外部执行记录并明确确认。",
+      "title": "Confirm Checked",
+      "type": "boolean"
+    },
+    "expected_revision": {
+      "minimum": 1,
+      "title": "Expected Revision",
+      "type": "integer"
+    },
+    "idempotency_key_ref": {
+      "$ref": "#/$defs/WireIdempotencyRef"
+    },
+    "round_number": {
+      "minimum": 1,
+      "title": "Round Number",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "expected_revision",
+    "round_number",
+    "idempotency_key_ref"
+  ],
+  "title": "TaskContinue",
+  "type": "object"
+}

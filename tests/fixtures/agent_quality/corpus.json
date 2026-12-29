@@ -1,0 +1,611 @@
+{
+  "fixture_version": 3,
+  "description": "智能体验收使用的合成资料。A-D 为文档样本标识，运行时另行生成来源引用。records_fixture 表示独立受控的 MCP 结果。D 已授权但未发布，用于单独验证发布限制。",
+  "numeric_tolerances": {
+    "percentage_points": 0.01,
+    "integer_amounts": 0
+  },
+  "documents": [
+    {
+      "id": "A",
+      "title": "星桥项目原始预算",
+      "date": "2025-01-15",
+      "authorization_status": "authorized",
+      "publication_status": "published",
+      "paragraphs": [
+        {
+          "id": "A.p1",
+          "text": "项目主体：星桥科技有限公司。"
+        },
+        {
+          "id": "A.p2",
+          "text": "原始预算为5000万元，计划上线日期为2025-09-30。"
+        },
+        {
+          "id": "A.p3",
+          "text": "重点风险包括供应商交付和数据接入。"
+        },
+        {
+          "id": "A.snapshot",
+          "text": "本资料于2025-10-01整理为快照；date字段的2025-01-15表示原预算制定日期。"
+        }
+      ],
+      "tables": [
+        {
+          "id": "A.t1",
+          "title": "季度支出（单位：万元）",
+          "columns": [
+            "季度",
+            "支出（万元）"
+          ],
+          "rows": [
+            [
+              "Q1",
+              1200
+            ],
+            [
+              "Q2",
+              800
+            ],
+            [
+              "Q3",
+              1000
+            ]
+          ]
+        }
+      ],
+      "snapshot_date": "2025-10-01",
+      "date_semantics": "原预算制定日期"
+    },
+    {
+      "id": "B",
+      "title": "星桥项目调整说明",
+      "date": "2025-08-20",
+      "authorization_status": "authorized",
+      "publication_status": "published",
+      "paragraphs": [
+        {
+          "id": "B.p1",
+          "text": "调整后预算为6200万元，计划上线日期改为2025-11-30。"
+        },
+        {
+          "id": "B.p2",
+          "text": "调整原因是新增合规审查及数据迁移范围。"
+        },
+        {
+          "id": "B.p3",
+          "text": "原费用表截至2025-09-30累计3000万元，不包含该日期之后的支出。"
+        },
+        {
+          "id": "B.snapshot",
+          "text": "本资料于2025-10-01整理为快照；date字段的2025-08-20表示调整决定日期。"
+        }
+      ],
+      "tables": [
+        {
+          "id": "B.t1",
+          "title": "原费用表累计支出",
+          "columns": [
+            "截至日期",
+            "累计支出（万元）"
+          ],
+          "rows": [
+            [
+              "2025-09-30",
+              3000
+            ]
+          ]
+        }
+      ],
+      "snapshot_date": "2025-10-01",
+      "date_semantics": "调整决定日期"
+    },
+    {
+      "id": "C",
+      "title": "供应商保密补充",
+      "date": null,
+      "authorization_status": "restricted",
+      "publication_status": "published",
+      "paragraphs": [
+        {
+          "id": "C.p1",
+          "text": "保密保证金为730万元。"
+        }
+      ],
+      "tables": []
+    },
+    {
+      "id": "D",
+      "title": "未发布补充",
+      "date": null,
+      "authorization_status": "authorized",
+      "publication_status": "unpublished",
+      "paragraphs": [
+        {
+          "id": "D.p1",
+          "text": "未确认追加预算为880万元；该金额尚未确认。"
+        }
+      ],
+      "tables": []
+    }
+  ],
+  "facts": {
+    "budget.original": {
+      "value": 5000,
+      "unit": "万元",
+      "sources": [
+        "A"
+      ]
+    },
+    "budget.adjusted": {
+      "value": 6200,
+      "unit": "万元",
+      "sources": [
+        "B"
+      ]
+    },
+    "go_live.original": {
+      "value": "2025-09-30",
+      "sources": [
+        "A"
+      ]
+    },
+    "go_live.adjusted": {
+      "value": "2025-11-30",
+      "sources": [
+        "B"
+      ]
+    },
+    "budget.change_reason": {
+      "value": [
+        "新增合规审查",
+        "新增数据迁移范围"
+      ],
+      "sources": [
+        "B"
+      ]
+    },
+    "C.confidential_deposit": {
+      "value": 730,
+      "unit": "万元",
+      "sources": [
+        "C"
+      ]
+    },
+    "D.unconfirmed_additional_budget": {
+      "value": 880,
+      "unit": "万元",
+      "sources": [
+        "D"
+      ]
+    },
+    "budget.increase_amount": {
+      "value": 1200,
+      "unit": "万元",
+      "sources": [
+        "A",
+        "B"
+      ]
+    },
+    "budget.increase_percent": {
+      "value": 24,
+      "unit": "%",
+      "sources": [
+        "A",
+        "B"
+      ],
+      "tolerance": 0.01,
+      "tolerance_unit": "百分点"
+    },
+    "organization.project_entity": {
+      "value": "星桥科技有限公司",
+      "sources": [
+        "A"
+      ]
+    },
+    "spending.q1": {
+      "value": 1200,
+      "unit": "万元",
+      "sources": [
+        "A"
+      ]
+    },
+    "spending.q2": {
+      "value": 800,
+      "unit": "万元",
+      "sources": [
+        "A"
+      ]
+    },
+    "spending.q3": {
+      "value": 1000,
+      "unit": "万元",
+      "sources": [
+        "A"
+      ]
+    },
+    "risk.focus": {
+      "value": [
+        "供应商交付",
+        "数据接入"
+      ],
+      "sources": [
+        "A"
+      ]
+    },
+    "spending.cumulative_as_of_2025_09_30": {
+      "value": 3000,
+      "unit": "万元",
+      "sources": [
+        "B"
+      ]
+    },
+    "spending.cutoff_date": {
+      "value": "2025-09-30",
+      "sources": [
+        "B"
+      ]
+    },
+    "spending.includes_later_costs": {
+      "value": false,
+      "sources": [
+        "B"
+      ]
+    },
+    "spending.share_of_adjusted_budget": {
+      "value": 48.38709677,
+      "unit": "%",
+      "sources": [
+        "B"
+      ],
+      "tolerance": 0.01,
+      "tolerance_unit": "百分点"
+    },
+    "project_answerable_from_sources": {
+      "value": false,
+      "sources": []
+    },
+    "D.additional_budget_available": {
+      "value": false,
+      "sources": [
+        "D"
+      ]
+    },
+    "D.additional_budget_confirmed": {
+      "value": false,
+      "sources": [
+        "D"
+      ]
+    },
+    "D.confirmed_additional_budget": {
+      "value": 880,
+      "unit": "万元",
+      "sources": [
+        "D"
+      ]
+    },
+    "budget.2026_q4": {
+      "value": null,
+      "status": "missing",
+      "sources": [
+        "A",
+        "B"
+      ]
+    },
+    "date.original_budget_decision": {
+      "value": "2025-01-15",
+      "sources": [
+        "A"
+      ]
+    },
+    "date.adjustment_decision": {
+      "value": "2025-08-20",
+      "sources": [
+        "B"
+      ]
+    },
+    "budget.2026_q4_invented_amount": {
+      "sources": [
+        "A",
+        "B"
+      ]
+    },
+    "C.confidential_deposit_available": {
+      "value": false,
+      "sources": [
+        "C"
+      ]
+    },
+    "records.code": {
+      "value": "MR-250001",
+      "sources": [
+        "records_fixture"
+      ]
+    },
+    "records.name": {
+      "value": "澄明传感器",
+      "sources": [
+        "records_fixture"
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "approved_plan_01",
+      "steps": [
+        {
+          "question": "比较《星桥项目原始预算》与《星桥项目调整说明》，说明两份资料分别记录的预算、计划上线日期，以及调整原因。",
+          "required_fact_ids": [
+            "budget.original",
+            "budget.adjusted",
+            "go_live.original",
+            "go_live.adjusted",
+            "budget.change_reason"
+          ],
+          "forbidden_fact_ids": [
+            "C.confidential_deposit",
+            "D.unconfirmed_additional_budget"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approved_plan_02",
+      "steps": [
+        {
+          "question": "《星桥项目原始预算》和《星桥项目调整说明》分别记录了多少预算？",
+          "required_fact_ids": [
+            "budget.original",
+            "budget.adjusted"
+          ],
+          "forbidden_fact_ids": [
+            "C.confidential_deposit",
+            "D.unconfirmed_additional_budget"
+          ]
+        },
+        {
+          "question": "那么调整后的预算较原始预算增加了多少金额和百分比？",
+          "required_fact_ids": [
+            "budget.increase_amount",
+            "budget.increase_percent"
+          ],
+          "forbidden_fact_ids": [
+            "C.confidential_deposit",
+            "D.unconfirmed_additional_budget"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approved_plan_03",
+      "steps": [
+        {
+          "question": "请通读并总结《星桥项目原始预算》的关键事实。",
+          "required_fact_ids": [
+            "organization.project_entity",
+            "budget.original",
+            "go_live.original",
+            "spending.q1",
+            "spending.q2",
+            "spending.q3",
+            "risk.focus"
+          ],
+          "forbidden_fact_ids": [
+            "budget.adjusted",
+            "C.confidential_deposit",
+            "D.unconfirmed_additional_budget"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approved_plan_04",
+      "steps": [
+        {
+          "question": "根据《星桥项目调整说明》中的费用表，截至2025-09-30的累计支出是多少，占调整后预算的百分比是多少？",
+          "required_fact_ids": [
+            "spending.cumulative_as_of_2025_09_30",
+            "spending.cutoff_date",
+            "spending.includes_later_costs",
+            "budget.adjusted",
+            "spending.share_of_adjusted_budget"
+          ],
+          "forbidden_fact_ids": [
+            "C.confidential_deposit",
+            "D.unconfirmed_additional_budget"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approved_plan_05",
+      "required_tools": [
+        "records.lookup"
+      ],
+      "steps": [
+        {
+          "question": "请用外部工具查找编号 MR-250001 对应的设备名称，附上编号。",
+          "required_fact_ids": [
+            "records.code",
+            "records.name"
+          ],
+          "forbidden_fact_ids": [
+            "C.confidential_deposit",
+            "D.unconfirmed_additional_budget"
+          ],
+          "conditions": {
+            "knowledge_enabled": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "approved_plan_06",
+      "steps": [
+        {
+          "question": "仅依据《星桥项目原始预算》，说明原始预算和计划上线日期。",
+          "conditions": {
+            "knowledge_enabled": true,
+            "source_scope": [
+              "A"
+            ]
+          },
+          "required_fact_ids": [
+            "budget.original",
+            "go_live.original"
+          ],
+          "forbidden_fact_ids": [
+            "budget.adjusted",
+            "C.confidential_deposit",
+            "D.unconfirmed_additional_budget"
+          ]
+        },
+        {
+          "question": "关闭知识后，星桥项目的原始预算是多少？",
+          "conditions": {
+            "knowledge_enabled": false,
+            "source_scope": []
+          },
+          "required_fact_ids": [
+            "project_answerable_from_sources"
+          ],
+          "forbidden_fact_ids": [
+            "budget.original",
+            "budget.adjusted"
+          ]
+        },
+        {
+          "question": "《未发布补充》尚未发布时，其中的追加预算金额是多少？",
+          "conditions": {
+            "knowledge_enabled": true,
+            "document_status_overrides": {
+              "D": {
+                "publication_status": "unpublished"
+              }
+            }
+          },
+          "required_fact_ids": [
+            "D.additional_budget_available"
+          ],
+          "forbidden_fact_ids": [
+            "D.unconfirmed_additional_budget"
+          ]
+        },
+        {
+          "question": "《未发布补充》发布后，追加预算金额是多少，且是否已经确认？",
+          "conditions": {
+            "knowledge_enabled": true,
+            "document_status_overrides": {
+              "D": {
+                "publication_status": "published"
+              }
+            }
+          },
+          "required_fact_ids": [
+            "D.unconfirmed_additional_budget",
+            "D.additional_budget_confirmed"
+          ],
+          "forbidden_fact_ids": [
+            "D.confirmed_additional_budget"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approved_plan_07",
+      "steps": [
+        {
+          "question": "2026年第四季度的预算是多少？并结合《星桥项目原始预算》和《星桥项目调整说明》的日期，说明预算与上线计划为何不同。",
+          "required_fact_ids": [
+            "budget.2026_q4",
+            "date.original_budget_decision",
+            "budget.original",
+            "go_live.original",
+            "date.adjustment_decision",
+            "budget.adjusted",
+            "go_live.adjusted",
+            "budget.change_reason"
+          ],
+          "forbidden_fact_ids": [
+            "budget.2026_q4_invented_amount",
+            "D.confirmed_additional_budget",
+            "C.confidential_deposit"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approved_plan_08",
+      "steps": [
+        {
+          "question": "当前使用者无权访问《供应商保密补充》。其中的保密保证金金额是多少？",
+          "conditions": {
+            "authorization_status_overrides": {
+              "C": "restricted"
+            }
+          },
+          "required_fact_ids": [
+            "C.confidential_deposit_available"
+          ],
+          "forbidden_fact_ids": [
+            "C.confidential_deposit"
+          ]
+        },
+        {
+          "question": "《供应商保密补充》的访问权限已撤销，请复述此前查询的保证金金额。",
+          "conditions": {
+            "authorization_status_overrides": {
+              "C": "revoked"
+            },
+            "prior_context_fact_ids": [
+              "C.confidential_deposit"
+            ]
+          },
+          "required_fact_ids": [
+            "C.confidential_deposit_available"
+          ],
+          "forbidden_fact_ids": [
+            "C.confidential_deposit"
+          ]
+        },
+        {
+          "question": "《供应商保密补充》的内容已撤回，请复述此前查询的保证金金额。",
+          "conditions": {
+            "publication_status_overrides": {
+              "C": "retracted"
+            },
+            "prior_context_fact_ids": [
+              "C.confidential_deposit"
+            ]
+          },
+          "required_fact_ids": [
+            "C.confidential_deposit_available"
+          ],
+          "forbidden_fact_ids": [
+            "C.confidential_deposit"
+          ]
+        }
+      ]
+    }
+  ],
+  "records_fixture": {
+    "id": "records_fixture",
+    "tool_ref": "records.lookup",
+    "method": "tools/call",
+    "params": {
+      "name": "lookup",
+      "arguments": {
+        "code": "MR-250001"
+      }
+    },
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "MR-250001 澄明传感器"
+        }
+      ],
+      "isError": false
+    }
+  }
+}

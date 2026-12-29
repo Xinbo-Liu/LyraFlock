@@ -1,0 +1,505 @@
+#!/bin/sh
+# 空 PGDATA 的唯一离线初始化入口；不监听 TCP，不运行 schema migration。
+set -eu
+
+umask 077
+
+if [ "$#" -ne 1 ]; then
+    echo "exact deployment profile is required" >&2
+    exit 64
+fi
+deployment_profile=$1
+if ! printf '%s\n' "$deployment_profile" | LC_ALL=C grep -Eq '^[a-z][a-z0-9_]{0,31}$'; then
+    echo "deployment profile name is invalid" >&2
+    exit 64
+fi
+
+entrypoint_path="$(realpath -e -- "$0")"
+profile_bundle_root="$(dirname -- "$entrypoint_path")/endpoint-profiles"
+profile_bundle_directory="$profile_bundle_root/$deployment_profile"
+profile_hba_path="$profile_bundle_directory/pg_hba.conf"
+profile_identity_path="$profile_bundle_directory/identity"
+candidate_baseline_path="$profile_bundle_root/candidate-baseline"
+for directory in "$profile_bundle_root" "$profile_bundle_directory"
+do
+    if [ -L "$directory" ] || [ ! -d "$directory" ] \
+       || [ "$(realpath -e -- "$directory")" != "$directory" ] \
+       || [ "$(stat -c '%u' "$directory")" -ne 0 ]; then
+        echo "PostgreSQL init profile directory is not an immutable image directory" >&2
+        exit 66
+    fi
+    case "$(stat -c '%a' "$directory")" in
+        *[2367][0-7]|*[0-7][2367])
+            echo "PostgreSQL init profile directory is writable by group or other users" >&2
+            exit 66
+            ;;
+    esac
+done
+for profile_file in "$profile_hba_path" "$profile_identity_path" "$candidate_baseline_path"
+do
+    if [ -L "$profile_file" ] || [ ! -f "$profile_file" ] \
+       || [ "$(realpath -e -- "$profile_file")" != "$profile_file" ] \
+       || [ "$(stat -c '%a:%u:%h' "$profile_file")" != "444:0:1" ]; then
+        echo "PostgreSQL init profile file is not root-owned read-only content" >&2
+        exit 66
+    fi
+done
+if [ "$(wc -l <"$candidate_baseline_path")" -ne 1 ] \
+   || ! LC_ALL=C grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*):sha256:[0-9a-f]{64}$' "$candidate_baseline_path"; then
+    echo "PostgreSQL init candidate baseline identity is invalid" >&2
+    exit 66
+fi
+candidate_baseline="$(sed -n '1p' "$candidate_baseline_path")"
+if [ "$(wc -l <"$profile_identity_path")" -ne 5 ] \
+   || [ "$(sed -n '1p' "$profile_identity_path")" != 'format=lyraflock-kb-postgres-init-profile-v1' ] \
+   || [ "$(sed -n '2p' "$profile_identity_path")" != "profile=$deployment_profile" ] \
+   || [ "$(sed -n '3p' "$profile_identity_path")" != "candidate_baseline=$candidate_baseline" ] \
+   || ! LC_ALL=C sed -n '4p' "$profile_identity_path" \
+        | LC_ALL=C grep -Eq '^endpoint_profile_sha256=sha256:[0-9a-f]{64}$' \
+   || ! LC_ALL=C sed -n '5p' "$profile_identity_path" \
+        | LC_ALL=C grep -Eq '^pg_hba_sha256=sha256:[0-9a-f]{64}$'; then
+    echo "PostgreSQL init profile identity does not match the selected profile and candidate baseline" >&2
+    exit 66
+fi
+hba_expected_sha256="$(sed -n '5s/^pg_hba_sha256=sha256://p' "$profile_identity_path")"
+profile_hba_digest="$(sha256sum -- "$profile_hba_path")"
+profile_hba_digest="${profile_hba_digest%% *}"
+# 完整 HBA 字节由当前端点配置生成并绑定摘要；这里不重复维护端点数量。
+if [ "$profile_hba_digest" != "$hba_expected_sha256" ] \
+   || LC_ALL=C grep -Eq '[[:space:]](trust|md5|password)([[:space:]]|$)' "$profile_hba_path"; then
+    echo "PostgreSQL init HBA content does not match its generated identity" >&2
+    exit 66
+fi
+profile_hba_identity="$(stat -c '%d:%i:%s:%Y:%Z:%y:%z:%a:%u:%g:%h:%f' "$profile_hba_path")"
+profile_identity_identity="$(stat -c '%d:%i:%s:%Y:%Z:%y:%z:%a:%u:%g:%h:%f' "$profile_identity_path")"
+candidate_baseline_identity="$(stat -c '%d:%i:%s:%Y:%Z:%y:%z:%a:%u:%g:%h:%f' "$candidate_baseline_path")"
+profile_identity_digest="$(sha256sum -- "$profile_identity_path")"
+profile_identity_digest="${profile_identity_digest%% *}"
+candidate_baseline_digest="$(sha256sum -- "$candidate_baseline_path")"
+candidate_baseline_digest="${candidate_baseline_digest%% *}"
+
+: "${PGDATA:?PGDATA is required}"
+KB_POSTGRES_SECRET_ROOT="${KB_POSTGRES_SECRET_ROOT:-/run/secrets}"
+: "${KB_POSTGRES_OPERATION_SECRET_ROOT:?KB_POSTGRES_OPERATION_SECRET_ROOT is required}"
+KB_POSTGRES_SOCKET_DIR="${KB_POSTGRES_SOCKET_DIR:-/tmp/kb-postgres-init-socket}"
+KB_POSTGRES_INIT_LOG="${KB_POSTGRES_INIT_LOG:-/tmp/kb-postgres-init-once.log}"
+KB_POSTGRES_INIT_SQL="${KB_POSTGRES_INIT_SQL:-/usr/local/share/lyraflock-kb/postgres/init_roles.sql}"
+
+case "$PGDATA" in
+    /*) ;;
+    *) echo "PGDATA must be absolute" >&2; exit 64 ;;
+esac
+case "$KB_POSTGRES_SECRET_ROOT:$KB_POSTGRES_OPERATION_SECRET_ROOT:$KB_POSTGRES_SOCKET_DIR:$KB_POSTGRES_INIT_LOG:$KB_POSTGRES_INIT_SQL" in
+    *[!A-Za-z0-9_./:-]*) echo "postgres init path contains unsupported characters" >&2; exit 64 ;;
+esac
+case "$KB_POSTGRES_INIT_LOG" in
+    /tmp/*) ;;
+    *) echo "postgres init log must stay under /tmp" >&2; exit 64 ;;
+esac
+case "$KB_POSTGRES_SOCKET_DIR" in
+    /tmp/*) ;;
+    *) echo "postgres init socket must stay under /tmp" >&2; exit 64 ;;
+esac
+case "$KB_POSTGRES_SECRET_ROOT" in
+    /*) ;;
+    *) echo "postgres secret root must be absolute" >&2; exit 64 ;;
+esac
+case "$KB_POSTGRES_OPERATION_SECRET_ROOT" in
+    /*) ;;
+    *) echo "postgres operation secret root must be absolute" >&2; exit 64 ;;
+esac
+if [ -L "$KB_POSTGRES_SECRET_ROOT" ] || [ ! -d "$KB_POSTGRES_SECRET_ROOT" ]; then
+    echo "secret root must be an existing non-symlink directory" >&2
+    exit 66
+fi
+secret_root_resolved="$(realpath -e -- "$KB_POSTGRES_SECRET_ROOT")"
+secret_root_mode="$(stat -c '%a' "$KB_POSTGRES_SECRET_ROOT")"
+secret_root_owner="$(stat -c '%u' "$KB_POSTGRES_SECRET_ROOT")"
+secret_root_links="$(stat -c '%h' "$KB_POSTGRES_SECRET_ROOT")"
+if [ "$secret_root_resolved" != "$KB_POSTGRES_SECRET_ROOT" ] \
+   || [ "$secret_root_mode" != "700" ] \
+   || [ "$secret_root_owner" != "$(id -u)" ] \
+   || [ "$secret_root_links" -ne 2 ]; then
+    echo "secret root must be a canonical caller-owned mode 0700 single-level directory" >&2
+    exit 66
+fi
+secret_root_identity="$(stat -c '%d:%i:%a:%u:%g:%h:%f' "$KB_POSTGRES_SECRET_ROOT")"
+if [ -L "$KB_POSTGRES_OPERATION_SECRET_ROOT" ] || [ ! -d "$KB_POSTGRES_OPERATION_SECRET_ROOT" ]; then
+    echo "operation secret root must be an existing non-symlink directory" >&2
+    exit 66
+fi
+operation_root_mode="$(stat -c '%a' "$KB_POSTGRES_OPERATION_SECRET_ROOT")"
+operation_root_owner="$(stat -c '%u' "$KB_POSTGRES_OPERATION_SECRET_ROOT")"
+operation_root_links="$(stat -c '%h' "$KB_POSTGRES_OPERATION_SECRET_ROOT")"
+operation_root_resolved="$(realpath -e -- "$KB_POSTGRES_OPERATION_SECRET_ROOT")"
+if [ "$operation_root_resolved" != "$KB_POSTGRES_OPERATION_SECRET_ROOT" ] \
+   || [ "$operation_root_mode" != "700" ] \
+   || [ "$operation_root_owner" != "$(id -u)" ] \
+   || [ "$operation_root_links" -ne 2 ]; then
+    echo "operation secret root must be a canonical caller-owned mode 0700 single-level directory" >&2
+    exit 66
+fi
+operation_root_identity="$(stat -c '%d:%i:%a:%u:%g:%h:%f' "$KB_POSTGRES_OPERATION_SECRET_ROOT")"
+operation_root_filesystem="$(stat -f -c '%T' "$KB_POSTGRES_OPERATION_SECRET_ROOT")"
+case "$operation_root_filesystem" in
+    tmpfs|ramfs) ;;
+    *) echo "operation secret root must be memory-backed tmpfs" >&2; exit 66 ;;
+esac
+
+bootstrap_secret="$KB_POSTGRES_OPERATION_SECRET_ROOT/postgres_bootstrap_superuser_password"
+bootstrap_secret_owned=0
+server_started=0
+pgdata_owned=0
+initialization_committed=0
+socket_dir_owned=0
+init_log_owned=0
+
+stop_server_and_prove_absent() {
+    stop_mode=$1
+    if ! pg_ctl --pgdata="$PGDATA" --mode="$stop_mode" --wait stop >/dev/null 2>&1; then
+        return 1
+    fi
+    if pg_ctl --pgdata="$PGDATA" status >/dev/null 2>&1; then
+        return 1
+    else
+        status_result=$?
+        if [ "$status_result" -ne 3 ]; then
+            return 1
+        fi
+    fi
+    if [ ! -d "$KB_POSTGRES_SOCKET_DIR" ] || [ -L "$KB_POSTGRES_SOCKET_DIR" ] \
+       || [ -n "$(find "$KB_POSTGRES_SOCKET_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+        return 1
+    fi
+    return 0
+}
+
+cleanup() {
+    cleanup_status=$?
+    trap - EXIT HUP INT TERM
+    if [ "$bootstrap_secret_owned" -eq 1 ]; then
+        if ! rm -f -- "$bootstrap_secret"; then
+            cleanup_status=70
+        fi
+        if [ -e "$bootstrap_secret" ] || [ -L "$bootstrap_secret" ]; then
+            cleanup_status=70
+        fi
+    fi
+    if [ "$server_started" -eq 1 ]; then
+        if stop_server_and_prove_absent immediate; then
+            server_started=0
+        else
+            # postmaster 或 socket 仍可能使用 PGDATA；保留本次未完成的数据目录与日志供外层按精确
+            # 容器 ID 终止和诊断，绝不删除仍在使用的数据文件。
+            exit 70
+        fi
+    fi
+    if [ "$init_log_owned" -eq 1 ]; then
+        rm -f -- "$KB_POSTGRES_INIT_LOG" >/dev/null 2>&1 || cleanup_status=70
+    fi
+    if [ "$socket_dir_owned" -eq 1 ] \
+       && [ -d "$KB_POSTGRES_SOCKET_DIR" ] && [ ! -L "$KB_POSTGRES_SOCKET_DIR" ]; then
+        rmdir -- "$KB_POSTGRES_SOCKET_DIR" >/dev/null 2>&1 || true
+    fi
+    if [ "$pgdata_owned" -eq 1 ] && [ "$initialization_committed" -eq 0 ]; then
+        # 本进程开始初始化前已证明 PGDATA 为空；初始化失败必须删除本次创建的全部成员，
+        # 否则会留下可登录 bootstrap verifier 且永远无法由 init-once 安全重试。
+        find "$PGDATA" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + || cleanup_status=70
+        if [ -n "$(find "$PGDATA" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+            cleanup_status=70
+        fi
+    fi
+    exit "$cleanup_status"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if [ -L "$PGDATA" ] || [ ! -d "$PGDATA" ]; then
+    echo "PGDATA must be an existing non-symlink directory" >&2
+    exit 65
+fi
+pgdata_resolved="$(realpath -e -- "$PGDATA")"
+pgdata_mode="$(stat -c '%a' "$PGDATA")"
+pgdata_owner="$(stat -c '%u' "$PGDATA")"
+if [ "$pgdata_resolved" != "$PGDATA" ] || [ "$pgdata_mode" != "700" ] \
+   || [ "$pgdata_owner" != "$(id -u)" ]; then
+    echo "PGDATA must be a canonical caller-owned mode 0700 directory" >&2
+    exit 65
+fi
+if [ -e "$PGDATA/global/pg_control" ] || [ -n "$(find "$PGDATA" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+    echo "PGDATA is not empty; initialization refused" >&2
+    exit 65
+fi
+pgdata_owned=1
+if [ ! -f "$KB_POSTGRES_INIT_SQL" ] || [ -L "$KB_POSTGRES_INIT_SQL" ] \
+   || [ ! -r "$KB_POSTGRES_INIT_SQL" ]; then
+    echo "fixed PostgreSQL initialization SQL is unavailable" >&2
+    exit 66
+fi
+# root 的 test -w 会绕过只读权限位；直接核对镜像制品的固定身份。
+init_sql_permissions="$(stat -c '%a:%u:%h' "$KB_POSTGRES_INIT_SQL")"
+init_sql_size="$(stat -c '%s' "$KB_POSTGRES_INIT_SQL")"
+if [ "$init_sql_permissions" != '444:0:1' ] || [ "$init_sql_size" -lt 1 ] \
+   || [ "$init_sql_size" -gt 1048576 ]; then
+    echo "fixed PostgreSQL initialization SQL identity is invalid" >&2
+    exit 66
+fi
+init_sql_identity="$(stat -c '%d:%i:%s:%Y:%Z:%y:%z:%a:%u:%g:%h:%f' "$KB_POSTGRES_INIT_SQL")"
+if [ -e "$KB_POSTGRES_SOCKET_DIR" ] || [ -L "$KB_POSTGRES_SOCKET_DIR" ] \
+   || [ -e "$KB_POSTGRES_INIT_LOG" ] || [ -L "$KB_POSTGRES_INIT_LOG" ]; then
+    echo "postgres init runtime path already exists" >&2
+    exit 66
+fi
+if [ "$(stat -f -c '%T' /tmp)" != "tmpfs" ]; then
+    echo "postgres init runtime root must be memory-backed tmpfs" >&2
+    exit 66
+fi
+
+# 先证明只读 rootfs 上显式挂载的 /tmp 可写，再开始生成口令或 PGDATA。
+# 入口可由 root:root 0444 bind 文件交给 /bin/sh 读取；不依赖宿主 executable bit。
+mkdir -m 0700 "$KB_POSTGRES_SOCKET_DIR"
+socket_dir_owned=1
+if ! (
+    set -C
+    umask 077
+    : >"$KB_POSTGRES_INIT_LOG"
+); then
+    echo "postgres init log create-new failed" >&2
+    exit 66
+fi
+init_log_owned=1
+if [ -L "$KB_POSTGRES_SOCKET_DIR" ] \
+   || [ "$(realpath -e -- "$KB_POSTGRES_SOCKET_DIR")" != "$KB_POSTGRES_SOCKET_DIR" ] \
+   || [ "$(stat -c '%a:%u:%h' "$KB_POSTGRES_SOCKET_DIR")" != "700:$(id -u):2" ] \
+   || [ -L "$KB_POSTGRES_INIT_LOG" ] || [ ! -f "$KB_POSTGRES_INIT_LOG" ] \
+   || [ "$(realpath -e -- "$KB_POSTGRES_INIT_LOG")" != "$KB_POSTGRES_INIT_LOG" ] \
+   || [ "$(stat -c '%a:%u:%h' "$KB_POSTGRES_INIT_LOG")" != "600:$(id -u):1" ]; then
+    echo "postgres init runtime path identity is invalid" >&2
+    exit 66
+fi
+
+secret_identity_manifest=
+for secret_name in \
+    postgres_backup_reader_credentials \
+    postgres_control_service_credentials \
+    postgres_import_build_service_credentials \
+    postgres_migrator_credentials \
+    postgres_query_reader_credentials
+do
+    secret_path="$KB_POSTGRES_SECRET_ROOT/$secret_name"
+    if [ ! -f "$secret_path" ] || [ -L "$secret_path" ]; then
+        echo "required PostgreSQL connection file is unavailable: $secret_name" >&2
+        exit 66
+    fi
+    secret_mode="$(stat -c '%a' "$secret_path")"
+    secret_owner="$(stat -c '%u' "$secret_path")"
+    secret_links="$(stat -c '%h' "$secret_path")"
+    secret_size="$(stat -c '%s' "$secret_path")"
+    if [ "$secret_mode" != "400" ] || [ "$secret_owner" != "$(id -u)" ] \
+       || [ "$secret_links" -ne 1 ] || [ "$secret_size" -lt 2 ] \
+       || [ "$secret_size" -gt 65536 ]; then
+        echo "PostgreSQL connection file identity is invalid: $secret_name" >&2
+        exit 66
+    fi
+    secret_identity="$(stat -c '%d:%i:%s:%Y:%Z:%y:%z:%f' "$secret_path")"
+    secret_identity_manifest="${secret_identity_manifest}${secret_name}|${secret_identity}
+"
+done
+
+if [ -e "$bootstrap_secret" ] || [ -L "$bootstrap_secret" ]; then
+    echo "operation-scoped bootstrap secret already exists" >&2
+    exit 66
+fi
+if ! (
+    set -C
+    umask 077
+    LC_ALL=C head -c 48 /dev/urandom | LC_ALL=C base64 >"$bootstrap_secret"
+); then
+    echo "operation-scoped bootstrap secret create-new failed" >&2
+    exit 66
+fi
+bootstrap_secret_owned=1
+chmod 0400 "$bootstrap_secret"
+bootstrap_mode="$(stat -c '%a' "$bootstrap_secret")"
+bootstrap_owner="$(stat -c '%u' "$bootstrap_secret")"
+bootstrap_size="$(stat -c '%s' "$bootstrap_secret")"
+bootstrap_links="$(stat -c '%h' "$bootstrap_secret")"
+if [ ! -f "$bootstrap_secret" ] || [ -L "$bootstrap_secret" ] \
+   || [ "$bootstrap_mode" != "400" ] || [ "$bootstrap_owner" != "$(id -u)" ] \
+   || [ "$bootstrap_size" -ne 65 ] \
+   || [ "$bootstrap_links" -ne 1 ]; then
+    echo "operation-scoped bootstrap secret mode or size is invalid" >&2
+    exit 66
+fi
+if [ "$(wc -l <"$bootstrap_secret")" -ne 1 ]; then
+    echo "operation-scoped bootstrap secret must be one UTF-8 line" >&2
+    exit 66
+fi
+
+TZ=UTC initdb \
+    --pgdata="$PGDATA" \
+    --username=postgres \
+    --pwfile="$bootstrap_secret" \
+    --data-checksums \
+    --auth-local=peer \
+    --auth-host=scram-sha-256 \
+    --locale-provider=libc \
+    --locale=C.UTF-8 \
+    --encoding=UTF8 >/dev/null
+
+# initdb 即使指定 --auth-host 也会生成 host all/all 与 replication 宽规则。
+# 在 postmaster 首次启动前，复制镜像构建阶段由唯一端点类型生成并核对过的 HBA。
+hba_path="$PGDATA/pg_hba.conf"
+hba_candidate="$PGDATA/.pg_hba.conf.lyraflock-kb"
+if [ ! -f "$hba_path" ] || [ -L "$hba_path" ] \
+   || [ "$(stat -c '%u:%g:%h' "$hba_path")" != "$(id -u):$(id -g):1" ] \
+   || [ -e "$hba_candidate" ] || [ -L "$hba_candidate" ]; then
+    echo "initdb pg_hba.conf identity is invalid" >&2
+    exit 70
+fi
+if ! (
+    set -C
+    umask 077
+    cat -- "$profile_hba_path" >"$hba_candidate"
+); then
+    echo "exact pg_hba.conf create-new failed" >&2
+    exit 70
+fi
+chmod 0600 "$hba_candidate"
+hba_candidate_digest="$(sha256sum -- "$hba_candidate")"
+hba_candidate_digest="${hba_candidate_digest%% *}"
+if [ ! -f "$hba_candidate" ] || [ -L "$hba_candidate" ] \
+   || [ "$(realpath -e -- "$hba_candidate")" != "$hba_candidate" ] \
+   || [ "$(stat -c '%a:%u:%g:%h' "$hba_candidate")" != "600:$(id -u):$(id -g):1" ] \
+   || [ "$hba_candidate_digest" != "$hba_expected_sha256" ]; then
+    echo "exact pg_hba.conf candidate identity is invalid" >&2
+    exit 70
+fi
+mv -T -- "$hba_candidate" "$hba_path"
+if [ ! -f "$hba_path" ] || [ -L "$hba_path" ] \
+   || [ "$(realpath -e -- "$hba_path")" != "$hba_path" ] \
+   || [ "$(stat -c '%a:%u:%g:%h' "$hba_path")" != "600:$(id -u):$(id -g):1" ]; then
+    echo "installed pg_hba.conf identity is invalid" >&2
+    exit 70
+fi
+hba_identity="$(stat -c '%d:%i:%s:%Y:%Z:%y:%z:%a:%u:%g:%h:%f' "$hba_path")"
+
+if ! rm -f -- "$bootstrap_secret"; then
+    echo "bootstrap secret destruction failed" >&2
+    exit 70
+fi
+if [ -e "$bootstrap_secret" ] || [ -L "$bootstrap_secret" ]; then
+    echo "bootstrap secret destruction could not be proven" >&2
+    exit 70
+fi
+bootstrap_secret_owned=0
+
+server_started=1
+pg_ctl \
+    --pgdata="$PGDATA" \
+    --options="-c listen_addresses='' -c unix_socket_directories='$KB_POSTGRES_SOCKET_DIR' -c log_error_verbosity=terse -c log_min_error_statement=panic" \
+    --log="$KB_POSTGRES_INIT_LOG" \
+    --wait start >/dev/null
+
+psql \
+    --no-password \
+    --host="$KB_POSTGRES_SOCKET_DIR" \
+    --username=postgres \
+    --dbname=postgres \
+    --set=secret_root="$KB_POSTGRES_SECRET_ROOT" \
+    --file="$KB_POSTGRES_INIT_SQL" >/dev/null
+
+if [ -L "$KB_POSTGRES_INIT_SQL" ] || [ ! -f "$KB_POSTGRES_INIT_SQL" ] \
+   || [ "$(stat -c '%d:%i:%s:%Y:%Z:%y:%z:%a:%u:%g:%h:%f' "$KB_POSTGRES_INIT_SQL")" != "$init_sql_identity" ]; then
+    echo "fixed PostgreSQL initialization SQL changed during initialization" >&2
+    exit 70
+fi
+
+# SQL 读取前后都要求同一 regular inode/size/mtime/ctime/mode，避免 Secret mount 被替换后
+# init 与运行时对不同凭据建立角色。密码正文从不进入 argv、环境、日志或此清单。
+for secret_name in \
+    postgres_backup_reader_credentials \
+    postgres_control_service_credentials \
+    postgres_import_build_service_credentials \
+    postgres_migrator_credentials \
+    postgres_query_reader_credentials
+do
+    secret_path="$KB_POSTGRES_SECRET_ROOT/$secret_name"
+    if [ ! -f "$secret_path" ] || [ -L "$secret_path" ] \
+       || [ "$(stat -c '%h' "$secret_path")" -ne 1 ]; then
+        echo "PostgreSQL connection file changed during initialization: $secret_name" >&2
+        exit 70
+    fi
+    secret_identity="$(stat -c '%d:%i:%s:%Y:%Z:%y:%z:%f' "$secret_path")"
+    case "$secret_identity_manifest" in
+        *"$secret_name|$secret_identity
+"*) ;;
+        *) echo "PostgreSQL connection file changed during initialization: $secret_name" >&2; exit 70 ;;
+    esac
+done
+
+if [ -L "$KB_POSTGRES_SECRET_ROOT" ] || [ ! -d "$KB_POSTGRES_SECRET_ROOT" ] \
+   || [ "$(realpath -e -- "$KB_POSTGRES_SECRET_ROOT")" != "$KB_POSTGRES_SECRET_ROOT" ] \
+   || [ "$(stat -c '%d:%i:%a:%u:%g:%h:%f' "$KB_POSTGRES_SECRET_ROOT")" != "$secret_root_identity" ]; then
+    echo "PostgreSQL secret root changed during initialization" >&2
+    exit 70
+fi
+if [ -L "$KB_POSTGRES_OPERATION_SECRET_ROOT" ] \
+   || [ ! -d "$KB_POSTGRES_OPERATION_SECRET_ROOT" ] \
+   || [ "$(realpath -e -- "$KB_POSTGRES_OPERATION_SECRET_ROOT")" != "$KB_POSTGRES_OPERATION_SECRET_ROOT" ] \
+   || [ "$(stat -c '%d:%i:%a:%u:%g:%h:%f' "$KB_POSTGRES_OPERATION_SECRET_ROOT")" != "$operation_root_identity" ]; then
+    echo "PostgreSQL operation secret root identity changed during initialization" >&2
+    exit 70
+fi
+profile_hba_final_digest="$(sha256sum -- "$profile_hba_path")"
+profile_hba_final_digest="${profile_hba_final_digest%% *}"
+profile_identity_final_digest="$(sha256sum -- "$profile_identity_path")"
+profile_identity_final_digest="${profile_identity_final_digest%% *}"
+candidate_baseline_final_digest="$(sha256sum -- "$candidate_baseline_path")"
+candidate_baseline_final_digest="${candidate_baseline_final_digest%% *}"
+if [ -L "$profile_hba_path" ] || [ ! -f "$profile_hba_path" ] \
+   || [ "$(stat -c '%d:%i:%s:%Y:%Z:%y:%z:%a:%u:%g:%h:%f' "$profile_hba_path")" != "$profile_hba_identity" ] \
+   || [ "$profile_hba_final_digest" != "$hba_expected_sha256" ] \
+   || [ -L "$profile_identity_path" ] || [ ! -f "$profile_identity_path" ] \
+   || [ "$(stat -c '%d:%i:%s:%Y:%Z:%y:%z:%a:%u:%g:%h:%f' "$profile_identity_path")" != "$profile_identity_identity" ] \
+   || [ "$profile_identity_final_digest" != "$profile_identity_digest" ] \
+   || [ -L "$candidate_baseline_path" ] || [ ! -f "$candidate_baseline_path" ] \
+   || [ "$(stat -c '%d:%i:%s:%Y:%Z:%y:%z:%a:%u:%g:%h:%f' "$candidate_baseline_path")" != "$candidate_baseline_identity" ] \
+   || [ "$candidate_baseline_final_digest" != "$candidate_baseline_digest" ]; then
+    echo "PostgreSQL init profile files changed during initialization" >&2
+    exit 70
+fi
+if [ -L "$hba_path" ] || [ ! -f "$hba_path" ] \
+   || [ "$(realpath -e -- "$hba_path")" != "$hba_path" ] \
+   || [ "$(stat -c '%d:%i:%s:%Y:%Z:%y:%z:%a:%u:%g:%h:%f' "$hba_path")" != "$hba_identity" ]; then
+    echo "installed pg_hba.conf changed during initialization" >&2
+    exit 70
+fi
+hba_final_digest="$(sha256sum -- "$hba_path")"
+hba_final_digest="${hba_final_digest%% *}"
+if [ "$hba_final_digest" != "$hba_expected_sha256" ]; then
+    echo "installed pg_hba.conf content changed during initialization" >&2
+    exit 70
+fi
+
+if ! stop_server_and_prove_absent fast; then
+    echo "PostgreSQL init server stop could not be proven" >&2
+    exit 70
+fi
+server_started=0
+hba_stopped_digest="$(sha256sum -- "$hba_path")"
+hba_stopped_digest="${hba_stopped_digest%% *}"
+if [ -L "$hba_path" ] || [ ! -f "$hba_path" ] \
+   || [ "$(realpath -e -- "$hba_path")" != "$hba_path" ] \
+   || [ "$(stat -c '%d:%i:%s:%Y:%Z:%y:%z:%a:%u:%g:%h:%f' "$hba_path")" != "$hba_identity" ] \
+   || [ "$hba_stopped_digest" != "$hba_expected_sha256" ]; then
+    echo "installed pg_hba.conf changed while stopping init server" >&2
+    exit 70
+fi
+rm -f -- "$KB_POSTGRES_INIT_LOG"
+rmdir -- "$KB_POSTGRES_SOCKET_DIR"
+initialization_committed=1
+trap - EXIT HUP INT TERM
+echo "knowledge_base PostgreSQL initialization complete"

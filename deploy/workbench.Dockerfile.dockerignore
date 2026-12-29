@@ -1,0 +1,12 @@
+# Python 服务已由后端安装包提供。工作台镜像额外接收独立的静态资源和内容代理。
+**
+!deploy/
+!deploy/oci-content-broker
+!scripts/
+!scripts/__init__.py
+!scripts/common/
+!scripts/common/__init__.py
+!scripts/common/frontend_artifact.py
+!scripts/common/candidate_wheel.py
+!scripts/common/stable_file_input.py
+!scripts/common/file_identity.py

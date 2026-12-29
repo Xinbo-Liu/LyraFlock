@@ -1,0 +1,44 @@
+#!/bin/sh
+# 从源码根目录启动 LyraFlock 运维命令，定位与项目版本匹配的 Python。
+set -eu
+
+LYRAFLOCK_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+
+if ! command -v uv >/dev/null 2>&1; then
+    echo "[失败] 未找到用于定位 managed Python 的 uv" >&2
+    exit 2
+fi
+
+LYRAFLOCK_VERSION_FILE="$LYRAFLOCK_ROOT/.python-version"
+if [ ! -f "$LYRAFLOCK_VERSION_FILE" ]; then
+    echo "[失败] 未找到项目 Python 版本文件：$LYRAFLOCK_VERSION_FILE" >&2
+    echo "处理：恢复当前 release 的完整 .python-version 后重试" >&2
+    exit 2
+fi
+
+if ! LYRAFLOCK_VERSION=$(awk -v BINMODE=1 'NR == 1 { sub(/\r$/, ""); version = $0 }
+    END { if (NR != 1 || version !~ /^[0-9]+\.[0-9]+\.[0-9]+$/) exit 1; print version }' "$LYRAFLOCK_VERSION_FILE"); then
+    echo "[失败] 无法读取单行三段 Python 版本：$LYRAFLOCK_VERSION_FILE" >&2
+    echo "处理：恢复当前 release 的受信 .python-version 后重试" >&2
+    exit 2
+fi
+
+if ! LYRAFLOCK_PYTHON=$(uv python find --managed-python --no-project --no-python-downloads "$LYRAFLOCK_VERSION" 2>/dev/null); then
+    echo "[失败] 未找到项目要求的 managed Python $LYRAFLOCK_VERSION" >&2
+    echo "运行版本文件：$LYRAFLOCK_VERSION_FILE" >&2
+    echo "处理：安装该精确版本后重试；本入口不会自动下载解释器" >&2
+    exit 2
+fi
+if [ ! -x "$LYRAFLOCK_PYTHON" ]; then
+    echo "[失败] managed Python $LYRAFLOCK_VERSION 不可执行：$LYRAFLOCK_PYTHON" >&2
+    echo "运行版本文件：$LYRAFLOCK_VERSION_FILE" >&2
+    echo "处理：修复该解释器权限或重新安装同一精确版本后重试" >&2
+    exit 2
+fi
+
+if [ "${1-}" = instance ]; then
+    shift
+    exec "$LYRAFLOCK_PYTHON" -IBS "$LYRAFLOCK_ROOT/scripts/install_workbench_linux.py" "$@"
+fi
+
+exec "$LYRAFLOCK_PYTHON" -B "$LYRAFLOCK_ROOT/deploy/deploy.py" --operator "$@"

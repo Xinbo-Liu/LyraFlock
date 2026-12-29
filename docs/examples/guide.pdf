@@ -1,0 +1,60 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 7 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [5 0 R] /ToUnicode 8 0 R >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> /FontDescriptor 6 0 R /DW 1000 /W [0 126 600] >>
+endobj
+6 0 obj
+<< /Type /FontDescriptor /FontName /STSong-Light /Flags 6 /FontBBox [-25 -254 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 880 /StemV 80 >>
+endobj
+7 0 obj
+<< /Length 667 >>
+stream
+BT 50 785 Td /F1 18 Tf <6F846E5656FE4E669986002000B70020501F960563075357> Tj ET
+BT 50 750 Td /F1 11 Tf <7EAF5C5E865A6784768477E58BC65E939A8C8BC18D446599FF0C4E0D4EE38868771F5B9E987976EE62168FD084256570636E3002> Tj ET
+BT 50 715 Td /F1 11 Tf <666E901A8BFB800553EF540C65F6501F9605002000360020672C4E663002> Tj ET
+BT 50 680 Td /F1 11 Tf <6BCF672C4E66501F671F4E3A00200033003000205929FF0C6700591A53EF7EED501F0020003100206B213002> Tj ET
+BT 50 645 Td /F1 11 Tf <5DE551774E6653EA572899865185960589C83002> Tj ET
+BT 50 610 Td /F1 11 Tf <8FD9662F865A67848D446599FF0C4EC54F9B79BB7EBF6F14793A3002> Tj ET
+BT 50 575 Td /F1 11 Tf <540862108D446599002000B700207B2C0020003100209875> Tj ET
+endstream
+endobj
+8 0 obj
+<< /Length 341 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /SampleUnicode def /CMapType 2 def
+1 begincodespacerange <0000> <FFFF> endcodespacerange
+1 beginbfrange <0000> <FFFF> <0000> endbfrange
+endcmap CMapName currentdict /CMap defineresource pop end end
+endstream
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000247 00000 n 
+0000000386 00000 n 
+0000000581 00000 n 
+0000000753 00000 n 
+0000001471 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+1863
+%%EOF

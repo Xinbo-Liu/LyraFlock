@@ -1,0 +1,31 @@
+{
+  "schema": "lyraflockRuntimeTopology/v5",
+  "services": {
+    "backend": {
+      "compose_service_name": "backend",
+      "internal_http_port": 8000,
+      "ipv4_address": "172.30.0.20"
+    },
+    "gateway": {
+      "compose_service_name": "gateway",
+      "internal_http_port": 8080,
+      "ipv4_address": "172.30.0.10"
+    }
+  },
+  "network": {
+    "compose_network_name": "ai_backend",
+    "driver": "bridge",
+    "subnet": "172.30.0.0/24"
+  },
+  "candidate_network": {
+    "edge_bind_address": "127.0.0.1",
+    "healthcheck_interval_seconds": 1,
+    "pool": "172.31.240.0/20",
+    "subnet_prefix": 28,
+    "bridge_gateway_host_offset": 1,
+    "role_host_offsets": {
+      "backend": 2,
+      "gateway": 3
+    }
+  }
+}

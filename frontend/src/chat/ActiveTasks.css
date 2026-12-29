@@ -1,0 +1,45 @@
+/* 列表展开时占用受限的标题区，不覆盖输入框或回答卡片。 */
+.parallel-activity { display: contents; }
+.parallel-count[aria-expanded=true] svg:last-child { transform: rotate(90deg); }
+.chat-heading:has(.parallel-panel) { border-bottom-color: var(--strong-border); }
+.parallel-panel { grid-column: 1 / -1; width: min(100%, 58rem); margin-inline: auto; min-width: 0; max-height: min(47dvh, 420px); overflow: auto; overscroll-behavior: contain; padding: 0 5px; }
+.parallel-panel > div, .parallel-panel li, .parallel-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.parallel-panel > div small { color: var(--subtle); font: var(--type-data); }
+.parallel-panel > div > span { color: var(--navy); font: var(--type-action); }
+.parallel-panel > div > .control:first-of-type { margin-left: auto; }
+.parallel-panel ul { list-style: none; padding: 0; margin: 0; }
+.parallel-panel li { padding: 12px 0; border-top: 1px solid var(--line); }
+.parallel-actions { margin-inline-start: auto; }
+.parallel-panel li p { width: 100%; margin: 0; font: var(--type-caption); }
+.parallel-target { background: transparent; border: 0; padding: 0; flex: 1 1 21rem; min-width: 0;
+  display: flex; align-items: center; gap: 11px; text-align: left; color: var(--navy); font: inherit; cursor: pointer; }
+.parallel-target > span:last-child { display: grid; gap: 4px; min-width: 0; }
+.parallel-target strong { overflow-wrap: anywhere; font: var(--type-action); font-weight: var(--weight-strong); }
+.parallel-target small { display: flex; flex-wrap: wrap; column-gap: 10px; color: var(--subtle); overflow-wrap: anywhere; font: var(--type-data); }
+.parallel-target small span { color: var(--ink); text-wrap: pretty; }
+.parallel-actions .control { min-height: var(--icon-size); padding: 5px 9px; font: var(--type-data); }
+.parallel-menu { width: 9rem; }
+.parallel-menu .control { justify-content: start; width: 100%; }
+.parallel-menu .control--danger { margin-top: 4px; border-top: 1px solid var(--line); }
+@supports (position-area: bottom span-left) {
+  .parallel-menu { inset: auto; margin: 4px 0; position-area: bottom span-left; position-try-fallbacks: flip-block;
+    position-visibility: anchor-visible; }
+}
+@media (max-height: 520px) {
+  .chat-heading:has(.parallel-activity) { padding-block: 4px; }
+}
+@media(max-width:650px) {
+  .parallel-panel { padding: 0 2px; }
+  .parallel-panel li { gap: 4px; padding-block: 8px; }
+  .parallel-target { flex-basis: 10rem; }
+  .parallel-target > .agent-mark { display: none; }
+  .parallel-panel > div { gap: 4px 8px; }
+  .parallel-panel > div .control { padding: 4px 6px; font: var(--type-data); }
+  .parallel-panel > div:has(span) small { order: 1; width: 100%; }
+  .parallel-actions { gap: 4px; }
+  .parallel-actions .control { padding-inline: 6px; min-height: 44px; }
+}
+@media (max-height: 540px) {
+  .parallel-panel { max-height: 36dvh; }
+  .chat-heading-actions > button, .chat-heading .parallel-count { min-height: 36px; padding-block: 4px; }
+}

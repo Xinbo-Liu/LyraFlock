@@ -1,0 +1,92 @@
+# 只从冻结 linux/amd64 基础镜像和离线 wheel 清单构建知识任务及应用共用镜像。
+FROM python:3.12.10-slim-bookworm@sha256:97983fa8cc88343512862c62307159a82261c3528dc025f79e5a3f7af43e50b4
+
+COPY deploy/install_system_packages.py /system-package-installer.py
+COPY deploy/system-packages.lock.json /system-packages.lock.json
+RUN --mount=type=bind,source=build-inputs/system-packages,target=/system-input --network=none \
+    python -I -B /system-package-installer.py --lock /system-packages.lock.json \
+        --input-root /system-input --profile debian \
+    && rm /system-package-installer.py /system-packages.lock.json
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH=/opt/lyraflock-kb/venv/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+WORKDIR /opt/lyraflock-kb/app
+
+# SSH 按有效 UID 查询本地 NSS；只登记既有 Restic 任务身份，不创建登录目录。
+RUN --network=none groupadd --gid 10024 kb-backup \
+    && useradd --uid 10024 --gid 10024 --no-create-home --no-log-init \
+       --home-dir /nonexistent --shell /usr/sbin/nologin kb-backup \
+    && groupadd --gid 10025 kb-restore \
+    && useradd --uid 10025 --gid 10025 --no-create-home --no-log-init \
+       --home-dir /nonexistent --shell /usr/sbin/nologin kb-restore \
+    && groupadd --gid 10027 kb-access-change \
+    && useradd --uid 10027 --gid 10027 --no-create-home --no-log-init \
+       --home-dir /nonexistent --shell /usr/sbin/nologin kb-access-change
+
+# Restic 与 SSH 闭包由既有锁定 OCI 离线导出，源码变化复用这一工具层。
+COPY build-inputs/project-runtime-tools/ /opt/lyraflock-kb/runtime-tools/
+COPY deploy/knowledge_base/ssh-restic-v1 /usr/local/libexec/lyraflock-kb/ssh-restic-v1
+RUN --network=none chmod 0555 /opt/lyraflock-kb/runtime-tools/restic \
+       /opt/lyraflock-kb/runtime-tools/ssh /opt/lyraflock-kb/runtime-tools/lib/* \
+       /usr/local/libexec/lyraflock-kb/ssh-restic-v1 \
+    && /opt/lyraflock-kb/runtime-tools/restic version \
+    && /usr/local/libexec/lyraflock-kb/ssh-restic-v1 -V
+
+# 完整依赖清单和项目运行 wheel 分开登记；项目服务与 Docling 镜像复用同一项目 wheel 摘要。
+COPY build-inputs/project-dependency-wheelhouse/ /build-input/project-dependency-wheelhouse/
+COPY build-inputs/project-dependency-wheel-inventory.json /build-input/project-dependency-wheel-inventory.json
+COPY build-inputs/project-locked-requirements.txt /build-input/project-locked-requirements.txt
+COPY deploy/knowledge_base/verify_project_build_inputs.py /build-input/verify.py
+
+# 依赖与项目 wheel 分层登记；基础镜像、前置指令和构建时间身份相同时，项目 wheel 变化可复用依赖层。
+# 固定制品在构建时编译 checked-hash 字节码；运行时保持只读，不让短任务反复编译。
+RUN --mount=type=bind,source=build-inputs/system-packages,target=/system-input --network=none \
+    /usr/local/bin/python -m venv --without-pip /opt/lyraflock-kb/venv \
+    && /usr/local/bin/python -m pip --python /opt/lyraflock-kb/venv/bin/python install \
+       --no-index --no-deps /system-input/python/*.whl \
+    && /opt/lyraflock-kb/venv/bin/python /build-input/verify.py dependencies-only \
+    && /opt/lyraflock-kb/venv/bin/python -m compileall -q --invalidation-mode checked-hash /opt/lyraflock-kb/venv/lib \
+    && rm -rf /build-input/project-dependency-wheelhouse \
+       /build-input/project-locked-requirements.txt /root/.cache/pip
+
+COPY build-inputs/project-runtime-wheel/ /build-input/project-runtime-wheel/
+COPY build-inputs/project-runtime-wheel-inventory.json /build-input/project-runtime-wheel-inventory.json
+COPY deploy/knowledge_base/kb-one-shot-runner-v1 /tmp/kb-one-shot-runner-v1
+
+RUN --network=none /opt/lyraflock-kb/venv/bin/python /build-input/verify.py runtime-only \
+    && /opt/lyraflock-kb/venv/bin/python -m compileall -q --invalidation-mode checked-hash /opt/lyraflock-kb/venv/lib \
+    && rm -rf /build-input/project-runtime-wheel /root/.cache/pip \
+    && install -d -o root -g root -m 0555 /usr/local/libexec/lyraflock-kb \
+    && install -o root -g root -m 0555 \
+       /opt/lyraflock-kb/venv/bin/kb-import-build-worker-v1 \
+       /usr/local/libexec/lyraflock-kb/kb-import-build-worker-v1 \
+    && rm /opt/lyraflock-kb/venv/bin/kb-import-build-worker-v1 \
+    && install -o root -g root -m 0555 \
+       /tmp/kb-one-shot-runner-v1 \
+       /usr/local/libexec/lyraflock-kb/kb-one-shot-runner-v1 \
+    && rm /tmp/kb-one-shot-runner-v1 \
+    && test -x /usr/local/libexec/lyraflock-kb/kb-import-build-worker-v1 \
+    && test -x /usr/local/libexec/lyraflock-kb/kb-one-shot-runner-v1 \
+    && /opt/lyraflock-kb/venv/bin/python -I -B -c \
+       'import knowledge_base.cli.build_worker; import knowledge_base.workers.qdrant_control_once'
+
+# 应用复用同一正式 distribution；部署以 UID 10001、/app 工作根和原运行锁启动此入口。
+# 入口与源码层位于依赖安装之后，应用迭代不重装依赖；原任务默认命令保持固定。
+# symbolic mode 保持入口只读，并让锁定 frontend 为缺失父目录建立可遍历的 0755 权限。
+COPY --chown=0:0 --chmod=u=r,go=r start.py /app/start.py
+
+# 一次性评测使用独立固定入口；正文按引用读取，工作台账户代码不进入本镜像。
+COPY --chown=0:0 --chmod=u=r,go=r scripts/knowledge_base/evaluation/run_version_evaluation.py /opt/lyraflock-kb/app/scripts/knowledge_base/evaluation/run_version_evaluation.py
+
+# 完整制品身份在安装之后登记，避免标签变化使上游稳定依赖层失效。
+ARG LYRAFLOCK_KB_BUILD_INPUT_MANIFEST_DIGEST
+ARG LYRAFLOCK_KB_PROJECT_RUNTIME_WHEEL_SHA256
+LABEL com.lyraflock-kb.image-code="project-service" \
+      com.lyraflock-kb.build-input-manifest-digest="${LYRAFLOCK_KB_BUILD_INPUT_MANIFEST_DIGEST}" \
+      com.lyraflock-kb.project-runtime-wheel-sha256="${LYRAFLOCK_KB_PROJECT_RUNTIME_WHEEL_SHA256}"
+
+USER 10020:10020
+ENTRYPOINT ["/usr/local/libexec/lyraflock-kb/kb-import-build-worker-v1"]
+CMD []

@@ -1,0 +1,232 @@
+# 声明 Python 运行依赖、开发工具及统一 lint、类型、测试和覆盖率规则。
+[build-system]
+requires = ["uv_build==0.13.7"]
+build-backend = "uv_build"
+
+[project]
+name = "lyraflock"
+version = "1.0.0"
+description = "通用智能体平台，支持知识检索、工具调用、图像识别与协作"
+readme = "PACKAGE.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = "==3.12.10"
+dependencies = [
+  "cryptography==50.0.2",
+  "fastapi==0.162.0",
+  "httpx2==2.16.0",
+  "httpcore2==2.16.0",
+  "jsonschema==4.26.0",
+  "markdown-it-py==4.2.0",
+  "mcp==2.3.0",
+  "mcp-types==2.3.0",
+  "pydantic==2.14.2",
+  "pydantic-settings==2.16.2",
+  "pypdfium2==5.14.0",
+  "psycopg[binary]==3.3.7",
+  "psycopg-pool==3.3.3",
+  "pywin32==312; sys_platform == 'win32'",
+  "starlette==1.10.0",
+  "tzdata==2026.6",
+  "uvicorn==0.54.0",
+  "regex==2026.9.29",
+  "pillow==13.0.0",
+]
+
+[project.optional-dependencies]
+knowledge-base-import-build = [
+  "huggingface-hub==2.4.0",
+  "tokenizers==0.23.3",
+]
+
+[project.scripts]
+kb-import-build-worker-v1 = "knowledge_base.cli.build_worker:main"
+kbctl = "knowledge_base.cli.kbctl:main"
+
+[tool.uv.build-backend]
+module-root = "src"
+module-name = [
+  "agent_contracts",
+  "agent_runtime",
+  "app",
+  "lyraflock_server",
+  "business_workbench",
+  "host_filesystem",
+  "internal_plugins",
+  "knowledge_base",
+  "model_gateway",
+  "runtime_control",
+  "safe_upstream"
+]
+
+[tool.lyraflock.operator]
+workbench-log-unit = "lyraflock-workbench-workbench.service"
+
+[[tool.lyraflock.repository-layout]]
+import_name = "agent_contracts"
+source_path = "src/agent_contracts"
+lifecycle = "production"
+distribution = "wheel"
+
+[[tool.lyraflock.repository-layout]]
+import_name = "agent_runtime"
+source_path = "src/agent_runtime"
+lifecycle = "production"
+distribution = "wheel"
+
+[[tool.lyraflock.repository-layout]]
+import_name = "app"
+source_path = "src/app"
+lifecycle = "production"
+distribution = "wheel"
+
+[[tool.lyraflock.repository-layout]]
+import_name = "lyraflock_server"
+source_path = "src/lyraflock_server"
+lifecycle = "production"
+distribution = "wheel"
+
+[[tool.lyraflock.repository-layout]]
+import_name = "business_workbench"
+source_path = "src/business_workbench"
+lifecycle = "production"
+distribution = "wheel"
+
+[[tool.lyraflock.repository-layout]]
+import_name = "deploy"
+source_path = "deploy"
+lifecycle = "production"
+distribution = "repository-source"
+
+[[tool.lyraflock.repository-layout]]
+import_name = "host_filesystem"
+source_path = "src/host_filesystem"
+lifecycle = "production"
+distribution = "wheel"
+
+[[tool.lyraflock.repository-layout]]
+import_name = "internal_plugins"
+source_path = "src/internal_plugins"
+lifecycle = "production"
+distribution = "wheel"
+
+[[tool.lyraflock.repository-layout]]
+import_name = "knowledge_base"
+source_path = "src/knowledge_base"
+lifecycle = "production"
+distribution = "wheel"
+
+[[tool.lyraflock.repository-layout]]
+import_name = "model_gateway"
+source_path = "src/model_gateway"
+lifecycle = "production"
+distribution = "wheel"
+
+[[tool.lyraflock.repository-layout]]
+import_name = "runtime_control"
+source_path = "src/runtime_control"
+lifecycle = "production"
+distribution = "wheel"
+
+[[tool.lyraflock.repository-layout]]
+import_name = "safe_upstream"
+source_path = "src/safe_upstream"
+lifecycle = "production"
+distribution = "wheel"
+
+[[tool.lyraflock.repository-layout]]
+import_name = "scripts"
+source_path = "scripts"
+lifecycle = "mixed"
+distribution = "repository-source"
+
+[dependency-groups]
+dev = [
+  "import-linter==2.15",
+  "mypy==2.4.1",
+  "pytest==9.2.0",
+  "pytest-cov==7.1.0",
+  "pytest-timeout==2.4.0",
+  "pytest-xdist==3.8.0",
+  "pyyaml==6.0.3",
+  "openapi-spec-validator==0.9.0",
+  "huggingface-hub==2.4.0",
+  "psycopg[binary]==3.3.7",
+  "types-jsonschema==4.26.0.20261006",
+  "types-pyyaml==6.0.12.20261103",
+  "types-pywin32==312.0.0.20261104",
+  "tokenizers==0.23.3",
+  "ruff==0.17.3",
+  "types-regex==2026.9.29.20261030",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+exclude = [
+  ".git",
+  ".mypy_cache",
+  ".pytest_cache",
+  ".ruff_cache",
+  ".venv",
+  "./build",
+  "./dist"
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+# 通过标准输入发送到推理节点的采样脚本使用宿主 Python 3.8。
+[tool.ruff.per-file-target-version]
+"deploy/control_plane/configuration_observation.py" = "py38"
+"deploy/control_plane/configuration_provider.py" = "py38"
+"deploy/control_plane/node_probe_script.py" = "py38"
+"src/agent_contracts/deployment/node_identity.py" = "py38"
+
+[tool.mypy]
+python_version = "3.12"
+platform = "linux"
+mypy_path = ["src", "."]
+strict = true
+warn_unreachable = true
+disallow_any_generics = true
+disallow_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = ["importlinter.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["cv2", "docling.*", "pikepdf", "pypdfium2", "tokenizers", "torch.*", "PIL.*", "transformers.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = [".*"]
+pythonpath = ["src", "."]
+addopts = "-q --strict-markers"
+junit_duration_report = "total"
+markers = [
+  "requires_postgres: 动态 fixture 要求独立测试数据库，允许同集群的其他测试数据库",
+  "requires_postgres_cluster: 通过动态 fixture 或正式安装入口使用独占 PostgreSQL 集群及其真实 PGDATA",
+  "requires_root: 需要实际 root 身份、文件所有权或权限切换的宿主边界测试",
+  "unit: 进程内单元与应用服务决策测试",
+  "integration: PostgreSQL、HTTP 或其他真实基础设施边界测试",
+  "contract: OpenAPI、Schema 与生成物契约测试",
+  "security: 安全边界与安全行为测试",
+  "platform_linux: 需要在 Linux 平台执行的补充行为边界",
+  "platform_windows: 需要在 Windows 平台执行的路径、编码、DACL 行为边界",
+  "release: 构建后镜像、已部署运行时与专项宿主环境测试",
+]
+timeout = 30
+filterwarnings = [
+  "error"
+]
+
+[tool.coverage.report]
+# 将未被测试导入的 namespace package 脚本也列入报告闭集。
+include_namespace_packages = true
+# 命令模块的直接执行胶水不包含产品决策；main 本身仍由进程内测试覆盖。
+exclude_also = [
+  "if __name__ == .__main__.:",
+]

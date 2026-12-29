@@ -1,0 +1,717 @@
+{
+  "$defs": {
+    "DisplayAction": {
+      "additionalProperties": false,
+      "description": "消息展示交互按钮。\n\n字段:\n    action_ref（str）表示按钮引用，用于关联同一展示卡片中的交互按钮。\n    label（str）表示按钮主文本。\n    description（str）表示按钮辅助说明。\n    submit_text（str）表示点击按钮后提交到消息入口的文本。",
+      "properties": {
+        "action_ref": {
+          "$ref": "#/$defs/WireSafeRef",
+          "description": "按钮引用"
+        },
+        "description": {
+          "description": "按钮说明",
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "label": {
+          "description": "按钮文本",
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "submit_text": {
+          "description": "按钮提交文本",
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Submit Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_ref",
+        "label",
+        "description",
+        "submit_text"
+      ],
+      "title": "DisplayAction",
+      "type": "object"
+    },
+    "DisplayCard": {
+      "additionalProperties": false,
+      "description": "展示会话消息中的受理提示或业务结果。关联任务的卡片保留消息产生时的任务轮次。\n\n插件结果卡片可附带摘要。读取明细时使用原会话的结果引用，服务端核对结果归属与当前权限。",
+      "properties": {
+        "actions": {
+          "description": "交互按钮",
+          "items": {
+            "$ref": "#/$defs/DisplayAction"
+          },
+          "maxItems": 20,
+          "title": "Actions",
+          "type": "array"
+        },
+        "card_ref": {
+          "$ref": "#/$defs/WireSafeRef",
+          "description": "卡片引用"
+        },
+        "result_contract_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "指定明细阅读方式的原结果合同"
+        },
+        "result_path": {
+          "description": "插件指定的默认完整结果读取路径",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "minimum": 0,
+                "type": "integer"
+              }
+            ]
+          },
+          "title": "Result Path",
+          "type": "array"
+        },
+        "result_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "原会话已采用的完整工具结果引用"
+        },
+        "result_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "success",
+                "empty",
+                "degraded",
+                "failed",
+                "unavailable"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "原查询的业务结果状态",
+          "title": "Result Status"
+        },
+        "rows": {
+          "description": "表格行",
+          "items": {
+            "$ref": "#/$defs/DisplayRow"
+          },
+          "maxItems": 100,
+          "title": "Rows",
+          "type": "array"
+        },
+        "source_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "原查询报告的来源数，未知时省略",
+          "title": "Source Count"
+        },
+        "source_tool": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "产出该组结果的原工具"
+        },
+        "task_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "统一任务引用；受理不表示答案已经完成"
+        },
+        "task_round_number": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "消息绑定的任务轮次，历史不随当前轮次改写",
+          "title": "Task Round Number"
+        },
+        "text": {
+          "description": "卡片正文",
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "title": {
+          "description": "卡片标题",
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "card_ref",
+        "title",
+        "text"
+      ],
+      "title": "DisplayCard",
+      "type": "object"
+    },
+    "DisplayRow": {
+      "maxProperties": 40,
+      "minProperties": 1,
+      "patternProperties": {
+        "^[^\\r\\n]+$": {
+          "$ref": "#/$defs/DisplayRowValue"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 64,
+        "minLength": 1
+      },
+      "type": "object"
+    },
+    "DisplayRowValue": {
+      "anyOf": [
+        {
+          "maxLength": 4000,
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "DocumentOutput": {
+      "additionalProperties": false,
+      "description": "标题与源稿分开保存，源稿中的代码围栏属于文档内容。",
+      "properties": {
+        "citation_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Citation Ids",
+          "type": "array"
+        },
+        "kind": {
+          "const": "document",
+          "title": "Kind",
+          "type": "string"
+        },
+        "limitation_indexes": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Limitation Indexes",
+          "type": "array"
+        },
+        "markdown": {
+          "maxLength": 64000,
+          "minLength": 1,
+          "title": "Markdown",
+          "type": "string"
+        },
+        "output_ref": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "title": "Output Ref",
+          "type": "string"
+        },
+        "source_format": {
+          "const": "markdown",
+          "default": "markdown",
+          "title": "Source Format",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "output_ref",
+        "title",
+        "markdown",
+        "kind"
+      ],
+      "title": "DocumentOutput",
+      "type": "object"
+    },
+    "DocumentReference": {
+      "additionalProperties": false,
+      "description": "指向已发布原文档；下载时重新核验原轮资料。",
+      "properties": {
+        "kind": {
+          "const": "document_reference",
+          "title": "Kind",
+          "type": "string"
+        },
+        "output_ref": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "title": "Output Ref",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/OutputAddress"
+        },
+        "title": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "output_ref",
+        "title",
+        "source",
+        "kind"
+      ],
+      "title": "DocumentReference",
+      "type": "object"
+    },
+    "MessageOutput": {
+      "additionalProperties": false,
+      "description": "可独立显示和保存的会话正文。",
+      "properties": {
+        "kind": {
+          "const": "message",
+          "title": "Kind",
+          "type": "string"
+        },
+        "markdown": {
+          "maxLength": 64000,
+          "minLength": 1,
+          "title": "Markdown",
+          "type": "string"
+        },
+        "output_ref": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "title": "Output Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "output_ref",
+        "markdown",
+        "kind"
+      ],
+      "title": "MessageOutput",
+      "type": "object"
+    },
+    "OutputAddress": {
+      "additionalProperties": false,
+      "description": "在所属任务的指定轮次内定位一项输出。",
+      "properties": {
+        "output_ref": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "title": "Output Ref",
+          "type": "string"
+        },
+        "round_number": {
+          "minimum": 1,
+          "title": "Round Number",
+          "type": "integer"
+        },
+        "task_ref": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "title": "Task Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_ref",
+        "round_number",
+        "output_ref"
+      ],
+      "title": "OutputAddress",
+      "type": "object"
+    },
+    "OutputFormat": {
+      "additionalProperties": false,
+      "description": "工作台据此展示该结果实际可下载的格式。",
+      "properties": {
+        "extension": {
+          "title": "Extension",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "extension",
+        "label"
+      ],
+      "title": "OutputFormat",
+      "type": "object"
+    },
+    "SourceCitation": {
+      "description": "工具分配的原始来源位置；模型只选择 citation_id，不创建来源身份。",
+      "properties": {
+        "business_effective_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Business Effective At"
+        },
+        "business_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Business Timezone"
+        },
+        "citation_id": {
+          "title": "Citation Id",
+          "type": "string"
+        },
+        "content_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Digest"
+        },
+        "interpretation": {
+          "anyOf": [
+            {
+              "maxLength": 16000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "工具当次产生并保存的模型视觉解读，不是原件逐字引文。",
+          "title": "Interpretation"
+        },
+        "locator": {
+          "title": "Locator",
+          "type": "string"
+        },
+        "quote": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quote"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Row"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "source_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Label"
+        },
+        "source_ref": {
+          "title": "Source Ref",
+          "type": "string"
+        },
+        "source_version_ref": {
+          "title": "Source Version Ref",
+          "type": "string"
+        },
+        "space_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Space Ref"
+        },
+        "version_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version Label"
+        }
+      },
+      "required": [
+        "citation_id",
+        "source_ref",
+        "source_version_ref",
+        "locator"
+      ],
+      "title": "SourceCitation",
+      "type": "object"
+    },
+    "TaskCalculation": {
+      "additionalProperties": false,
+      "description": "正文采用的派生数值声明；引用一次真实计算工具记录，不生成新的事实身份。",
+      "properties": {
+        "calculation_ref": {
+          "title": "Calculation Ref",
+          "type": "string"
+        },
+        "unit": {
+          "default": "",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "calculation_ref",
+        "value"
+      ],
+      "title": "TaskCalculation",
+      "type": "object"
+    },
+    "TaskDirectQuote": {
+      "additionalProperties": false,
+      "description": "声明正文直接引文；与正文及原来源逐字核对，仅 U+00A0 与 U+0020 空格一对一等价。",
+      "properties": {
+        "citation_id": {
+          "title": "Citation Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "citation_id",
+        "text"
+      ],
+      "title": "TaskDirectQuote",
+      "type": "object"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "本轮任务状态及已核验结果。等待补件时可读取已核内容、引用和限制。",
+  "properties": {
+    "available_formats": {
+      "additionalProperties": {
+        "items": {
+          "$ref": "#/$defs/OutputFormat"
+        },
+        "type": "array"
+      },
+      "description": "以本轮 output_ref 为键列出各项输出当前支持的文件格式。",
+      "title": "Available Formats",
+      "type": "object"
+    },
+    "calculations": {
+      "items": {
+        "$ref": "#/$defs/TaskCalculation"
+      },
+      "title": "Calculations",
+      "type": "array"
+    },
+    "cards": {
+      "items": {
+        "$ref": "#/$defs/DisplayCard"
+      },
+      "title": "Cards",
+      "type": "array"
+    },
+    "citations": {
+      "items": {
+        "$ref": "#/$defs/SourceCitation"
+      },
+      "title": "Citations",
+      "type": "array"
+    },
+    "direct_quotes": {
+      "items": {
+        "$ref": "#/$defs/TaskDirectQuote"
+      },
+      "title": "Direct Quotes",
+      "type": "array"
+    },
+    "limitations": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Limitations",
+      "type": "array"
+    },
+    "outputs": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "document": "#/$defs/DocumentOutput",
+            "document_reference": "#/$defs/DocumentReference",
+            "message": "#/$defs/MessageOutput"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/MessageOutput"
+          },
+          {
+            "$ref": "#/$defs/DocumentOutput"
+          },
+          {
+            "$ref": "#/$defs/DocumentReference"
+          }
+        ]
+      },
+      "maxItems": 32,
+      "title": "Outputs",
+      "type": "array"
+    },
+    "state": {
+      "enum": [
+        "queued",
+        "running",
+        "waiting_input",
+        "completed",
+        "cancelled",
+        "revoked",
+        "failed"
+      ],
+      "title": "State",
+      "type": "string"
+    },
+    "task_ref": {
+      "$ref": "#/$defs/WireSafeRef"
+    }
+  },
+  "required": [
+    "task_ref",
+    "state",
+    "outputs"
+  ],
+  "title": "TaskResultData",
+  "type": "object"
+}

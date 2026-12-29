@@ -1,0 +1,66 @@
+{
+  "$defs": {
+    "WireDateTime": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "本人可见的当前轮窄事件；不含工具名称、错误文字或任何模型与来源正文。",
+  "properties": {
+    "completed_at": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WireDateTime"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "created_at": {
+      "$ref": "#/$defs/WireDateTime"
+    },
+    "kind": {
+      "enum": [
+        "model",
+        "tool",
+        "delegation",
+        "validation"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "round_number": {
+      "minimum": 1,
+      "title": "Round Number",
+      "type": "integer"
+    },
+    "sequence": {
+      "minimum": 1,
+      "title": "Sequence",
+      "type": "integer"
+    },
+    "state": {
+      "enum": [
+        "dispatched",
+        "completed",
+        "unknown"
+      ],
+      "title": "State",
+      "type": "string"
+    }
+  },
+  "required": [
+    "sequence",
+    "round_number",
+    "kind",
+    "state",
+    "created_at"
+  ],
+  "title": "TaskProgressEventData",
+  "type": "object"
+}

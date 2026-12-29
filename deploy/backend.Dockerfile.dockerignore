@@ -1,0 +1,22 @@
+# backend/operations 只发送 Dockerfile 的静态输入闭包。
+**
+
+!LICENSE
+!PACKAGE.md
+!deploy/
+!deploy/backend-runtime-modules.json
+!deploy/install_system_packages.py
+!deploy/operations-runtime-modules.json
+!deploy/runtime-policy.json
+!deploy/system-packages.lock.json
+!pyproject.toml
+!scripts/
+!scripts/**
+!src/
+!src/**
+!start.py
+!uv.lock
+
+# 目录重新纳入后再次排除任何本地解释器产物。
+**/__pycache__
+**/*.pyc

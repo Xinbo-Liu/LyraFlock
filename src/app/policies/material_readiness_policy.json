@@ -1,0 +1,9 @@
+{
+  "items": [
+    {
+      "block_reason_code": null,
+      "domain": "model_service",
+      "real_integration_allowed": true
+    }
+  ]
+}

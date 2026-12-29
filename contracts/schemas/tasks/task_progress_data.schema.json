@@ -1,0 +1,291 @@
+{
+  "$defs": {
+    "ConversationMessageMcp": {
+      "additionalProperties": false,
+      "description": "规范化服务集合；空集合表示不发起新的 MCP 查询。",
+      "properties": {
+        "plugin_ids": {
+          "items": {
+            "$ref": "#/$defs/McpReference"
+          },
+          "maxItems": 256,
+          "title": "Plugin Ids",
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "title": "ConversationMessageMcp",
+      "type": "object"
+    },
+    "McpReference": {
+      "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$",
+      "type": "string"
+    },
+    "TaskControlDecisionData": {
+      "additionalProperties": false,
+      "description": "当前控制决定与原公开原因，不包含问题、草稿或内部异常。",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/WireDateTime"
+        },
+        "kind": {
+          "enum": [
+            "user_cancelled",
+            "task_superseded",
+            "continue_task",
+            "answer_task",
+            "amend_task"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "previous_reason_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Reason Code"
+        },
+        "round_number": {
+          "title": "Round Number",
+          "type": "integer"
+        },
+        "successor_task_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind",
+        "at",
+        "round_number"
+      ],
+      "title": "TaskControlDecisionData",
+      "type": "object"
+    },
+    "TaskProgressEventData": {
+      "additionalProperties": false,
+      "description": "本人可见的当前轮窄事件；不含工具名称、错误文字或任何模型与来源正文。",
+      "properties": {
+        "completed_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireDateTime"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "$ref": "#/$defs/WireDateTime"
+        },
+        "kind": {
+          "enum": [
+            "model",
+            "tool",
+            "delegation",
+            "validation"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "round_number": {
+          "minimum": 1,
+          "title": "Round Number",
+          "type": "integer"
+        },
+        "sequence": {
+          "minimum": 1,
+          "title": "Sequence",
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "dispatched",
+            "completed",
+            "unknown"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sequence",
+        "round_number",
+        "kind",
+        "state",
+        "created_at"
+      ],
+      "title": "TaskProgressEventData",
+      "type": "object"
+    },
+    "WireDateTime": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "当前账户可读的安全进度；问题与回答须另行实时核验全部来源权限。",
+  "properties": {
+    "control_decision": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TaskControlDecisionData"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "conversation_id": {
+      "$ref": "#/$defs/WireSafeRef"
+    },
+    "created_at": {
+      "$ref": "#/$defs/WireDateTime"
+    },
+    "events": {
+      "items": {
+        "$ref": "#/$defs/TaskProgressEventData"
+      },
+      "maxItems": 200,
+      "title": "Events",
+      "type": "array"
+    },
+    "events_truncated": {
+      "title": "Events Truncated",
+      "type": "boolean"
+    },
+    "goal": {
+      "title": "Goal",
+      "type": "string"
+    },
+    "latest_event": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TaskProgressEventData"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "mcp": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConversationMessageMcp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "model_calls": {
+      "minimum": 0,
+      "title": "Model Calls",
+      "type": "integer"
+    },
+    "reason_code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reason Code"
+    },
+    "requires_input": {
+      "title": "Requires Input",
+      "type": "boolean"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "round_number": {
+      "minimum": 1,
+      "title": "Round Number",
+      "type": "integer"
+    },
+    "state": {
+      "enum": [
+        "queued",
+        "running",
+        "waiting_input",
+        "completed",
+        "cancelled",
+        "revoked",
+        "failed"
+      ],
+      "title": "State",
+      "type": "string"
+    },
+    "task_ref": {
+      "$ref": "#/$defs/WireSafeRef"
+    },
+    "tool_calls": {
+      "minimum": 0,
+      "title": "Tool Calls",
+      "type": "integer"
+    },
+    "trace_id": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WireSafeRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "updated_at": {
+      "$ref": "#/$defs/WireDateTime"
+    }
+  },
+  "required": [
+    "task_ref",
+    "conversation_id",
+    "goal",
+    "state",
+    "revision",
+    "created_at",
+    "updated_at",
+    "round_number",
+    "model_calls",
+    "tool_calls",
+    "requires_input",
+    "events_truncated",
+    "events"
+  ],
+  "title": "TaskProgressData",
+  "type": "object"
+}

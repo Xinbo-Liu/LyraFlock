@@ -1,0 +1,345 @@
+{
+  "schema": "databaseDescriptions/v1",
+  "store": "workbench_uploads",
+  "objects": [
+    {
+      "kind": "column",
+      "identity": "upload.account_ref",
+      "description": "创建上传的工作台账户引用；列表和交接只能在原账户范围内执行。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.audience_kind",
+      "description": "受理上传时服务端核对的空间受众；重试按原受众生成清单，不从新会话或安装组织推断。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.confirmed_access_revision",
+      "description": "用户确认导入时采用的目标空间访问修订号文本；交接前与控制面原条件核对。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.content_digest",
+      "description": "上传文件原始字节的 SHA-256，表示导入清单中的对象身份。接收完成后按 sha256: 加十六进制保存，此前为空。清单与数据库文件各有自己的摘要。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.created_at",
+      "description": "写入上传登记时的 UTC Unix epoch 微秒。登记进入 awaiting_content，初始暂存截止为登记后 24 小时。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.expires_at",
+      "description": "暂存截止的 UTC Unix epoch 微秒。后台交接状态或失败原因变化时，截止至少延至该次更新后 24 小时。到期维护同时核对接收和发布租约，以及公共资料同批待交接的文件。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.failure_code",
+      "description": "接收或交接失败的固定安全代码；未失败时可为空，不保存原始异常或敏感路径。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.manifest_bytes",
+      "description": "完整接收后生成的单文件导入清单规范字节。导入、发布和恢复时按原登记重建清单并逐字节核对。接收完成前为空。私有初始资料的待结算规则收件可在原件清理后继续保留，此时清单为空，规则引用保留至结算后的到期维护。",
+      "sources": [
+        "src/business_workbench/uploads.py",
+        "src/business_workbench/upload_contracts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.object_refs",
+      "description": "上传受理时固定的来源、版本及关联对象引用 JSON 对象；更新沿用原来源并创建新版本，与导入清单共用身份。规则收件仅适用于私有初始资料：pending_rule_ref 标识待结算收件，结算后由 offered_rule_ref 保留原规则，rule_publication_ref 记录实际发布引用；这些回执不依赖暂存正文，不决定资料正式归属。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.operation_ref",
+      "description": "该上传预留的知识导入操作引用，全表唯一；提交后以同一操作核对受理结果。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.publication_epoch",
+      "description": "发布租约的单调代次；与引用共同隔离已过期的文件发布任务。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.publication_expires_at",
+      "description": "发布租约截止，以 UTC Unix epoch 微秒整数保存；大文件复制不占用数据库事务。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.publication_ref",
+      "description": "当前宿主发布租约引用。最终文件重命名前重新核验租约，过期任务须保留后继任务的租约。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.receiver_expires_at",
+      "description": "接收者租约截止，以 UTC Unix epoch 微秒整数保存；与 receiver_ref 共同判断接收所有权。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.receiver_ref",
+      "description": "当前文件接收者租约引用；无人接收或租约结束时为空，清理不得删除仍由有效接收者持有的对象。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.request_bytes",
+      "description": "上传请求的规范 JSON 字节。重复登记核对原字节，导入和恢复还核对编码、操作引用和登记大小。重新确认的访问修订单独保存。",
+      "sources": [
+        "src/business_workbench/uploads.py",
+        "src/business_workbench/upload_contracts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.revision",
+      "description": "暂存状态修订号；接收、确认和清理以原修订比较并交换，防止覆盖并发结果。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.size_bytes",
+      "description": "上传登记的原件字节数，用于事务内的实例配额统计。恢复完整原件时，实际读取的字节数与清单中的大小须一致。",
+      "sources": [
+        "src/business_workbench/uploads.py",
+        "src/business_workbench/storage_validation.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.space_ref",
+      "description": "本次导入的目标知识空间引用；请求及清单均须绑定同一空间。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.state",
+      "description": "文件接收及交接状态；由 UploadStore 合法转换写入，不表示解析、构建或业务删除状态。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload.upload_ref",
+      "description": "本次暂存上传的稳定服务端引用，用于接收、状态查询和交接，不是最终来源引用。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload_cleanup.cleanup_revision",
+      "description": "首次领取本范围时由控制行分配的持久单调修订，后续观察保持不变。",
+      "sources": [
+        "src/business_workbench/upload_maintenance.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload_cleanup.entry_inventory_digest",
+      "description": "独立文件检查确认原范围无受管条目的摘要。",
+      "sources": [
+        "src/business_workbench/upload_maintenance.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload_cleanup.operation_ref",
+      "description": "原治理操作引用；缓存和答案投影义务共享同一实际清理范围。",
+      "sources": [
+        "src/business_workbench/upload_maintenance.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload_cleanup.record_inventory_digest",
+      "description": "独立数据库回读确认原范围无记录的摘要。",
+      "sources": [
+        "src/business_workbench/upload_maintenance.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload_cleanup.scope_bytes",
+      "description": "已生效原治理绑定与可选材料来源版本的规范 JSON；用于阻止旧权限重插入。",
+      "sources": [
+        "src/business_workbench/upload_maintenance.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload_cleanup.scope_digest",
+      "description": "规范治理范围字节的 SHA-256，独立观察必须保持相同范围。",
+      "sources": [
+        "src/business_workbench/upload_maintenance.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload_cleanup.space_ref",
+      "description": "范围所属知识空间，禁止跨空间套用旧清理栅栏。",
+      "sources": [
+        "src/business_workbench/upload_maintenance.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload_cleanup.state",
+      "description": "preparing 表示文件或记录仍待清理；logical_complete 不单独表示物理擦除完成。",
+      "sources": [
+        "src/business_workbench/upload_maintenance.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload_cleanup.target_refs",
+      "description": "首次领取时固定的上传引用集合，供中断续接校验。",
+      "sources": [
+        "src/business_workbench/upload_maintenance.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload_maintenance.active_operation_ref",
+      "description": "当前持有持久写入栅栏的原治理操作；只有原操作完成逻辑与物理验证后释放。",
+      "sources": [
+        "src/business_workbench/upload_maintenance.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload_maintenance.cleanup_revision",
+      "description": "为首次领取的治理范围分配持久单调修订；独立观察不递增此计数。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload_maintenance.fence_epoch",
+      "description": "每次领取或续接递增的 CAS 代次，拒绝迟到维护动作。",
+      "sources": [
+        "src/business_workbench/upload_maintenance.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "upload_maintenance.singleton",
+      "description": "清理控制唯一行，固定为 1。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "constraint",
+      "identity": "upload_maintenance.upload_maintenance_active_operation_ref_fkey",
+      "description": "active_operation_ref 有值时引用 wb_upload.upload_cleanup(operation_ref)，持久写入栅栏必须绑定已登记清理操作；空值表示没有活动操作，解除引用前不能物理删除对应清理记录。",
+      "sources": [
+        "src/business_workbench/upload_maintenance.py#CLEANUP_DDL"
+      ]
+    },
+    {
+      "kind": "schema",
+      "identity": "wb_upload",
+      "description": "工作台上传暂存 PostgreSQL；接收、交接发布与副本清理通过上传账本事务协调，不作为解析构建状态来源。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "index",
+      "identity": "upload_account_space",
+      "description": "在已认证账户和知识空间范围内稳定列举上传引用。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "index",
+      "identity": "upload_cleanup_space",
+      "description": "新增上传按空间检查已清除范围，防止旧权限下重新出现记录。",
+      "sources": [
+        "src/business_workbench/upload_maintenance.py"
+      ]
+    },
+    {
+      "kind": "index",
+      "identity": "upload_expiry",
+      "description": "按上传暂存截止选择清理候选；实际清理与内容发布共用写事务，并核对接收者租约。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "upload",
+      "description": "工作台文件接收与导入交接的暂存身份。仅管理接收租约、请求、暂存对象与交接清单，解析、构建和删除事实仍从知识控制服务读取。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "upload_cleanup",
+      "description": "按治理操作固定清理范围和持久修订；失败后仅同范围续接，不因墙钟到期自动解锁。",
+      "sources": [
+        "src/business_workbench/upload_maintenance.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "upload_maintenance",
+      "description": "上传清理的持久控制行；独立回读证据使用该行修订号，不以墙钟替代。",
+      "sources": [
+        "src/business_workbench/uploads.py"
+      ]
+    }
+  ]
+}

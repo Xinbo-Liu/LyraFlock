@@ -1,0 +1,49 @@
+{
+  "$defs": {
+    "MessageKnowledgeMode": {
+      "description": "自动查证、明确资料用途或关闭文件库的请求枚举。",
+      "enum": [
+        "auto",
+        "required",
+        "disabled"
+      ],
+      "title": "MessageKnowledgeMode",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "原请求中的稳定空间和来源集合，重传不能重新选择当前活动资料。",
+  "properties": {
+    "mode": {
+      "$ref": "#/$defs/MessageKnowledgeMode",
+      "default": "auto",
+      "description": "本条消息资料使用方式"
+    },
+    "source_refs": {
+      "description": "所选来源引用，界面排列不改变请求身份",
+      "items": {
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Source Refs",
+      "type": "array"
+    },
+    "space_ref": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "所选知识空间引用",
+      "title": "Space Ref"
+    }
+  },
+  "title": "ConversationMessageKnowledge",
+  "type": "object"
+}

@@ -1,0 +1,270 @@
+"""协作图服务端校验、分支范围及故障决策。"""
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from app.application.agents.directory import AgentError
+from app.application.collaboration.execution import BranchExecution, permits_document
+from app.application.collaboration.models import GroupRecord
+from app.application.collaboration.scheduler import CollaborationScheduler
+from app.application.collaboration.state import control, evaluate, next_delay
+from app.application.storage_errors import StorageCommitOutcomeUnknown
+from app.application.tasks.errors import TaskDependencyUnavailable
+from app.application.tasks.models import TaskOwner, TaskState
+from app.application.tasks.policy import DEFAULT_RUNTIME_CONFIGURATION
+from app.schemas.agents import AgentIdentity
+from app.schemas.collaboration import (
+    CollaborationControl,
+    CollaborationNode,
+    CollaborationPlan,
+    CollaborationView,
+    Interruption,
+)
+from app.schemas.collaboration_message import BranchAddress, BranchReceipt, BranchStage
+from app.schemas.conversation import WorkbenchMessageCreate
+
+pytestmark = pytest.mark.unit
+
+
+def step(key: str, *needs: str, required: bool = True) -> dict[str, Any]:
+    """仅用发布身份，便于针对图结构独立构造用例。"""
+    return {"key": key, "goal": "整理" + key, "needs": list(needs),
+            "agent": {"agent_id": "writing", "version": 1}, "required": required}
+
+
+@pytest.mark.parametrize("steps", [
+    [], [step("a"), step("a")], [step("a", "a")], [step("a", "b")],
+    [step("a", "b"), step("b", "a"), step("c")],
+    [step("a"), step("b", "a"), step("c", "b"), step("d", "c"), step("e", "d")],
+    [step("a"), step("b", "a", "a")], [step("a", required=False)],
+    [step("a") | {"agent": {"agent_id": "writing", "version": 1, "preview": True}}],
+    [step("a") | {"sources": [{"task_ref": "task_test", "round_number": 1, "revision": 1, "text": "伪造"}]}],
+    [step("a") | {"grant": {"principal_id": "other"}}],
+])
+def test_invalid_graph(steps: list[dict[str, Any]]) -> None:
+    """无效图、草稿、额外凭据及夹带内容的结果均拒绝。"""
+    with pytest.raises(ValueError):
+        CollaborationPlan.model_validate({"goal": "汇总", "steps": steps})
+
+
+def test_auto_limit_and_no_http_dispatch() -> None:
+    """自动模式限制比手动严格，后台专用请求不能走 HTTP 入口。"""
+    steps = [step("a" + str(value)) for value in range(7)]
+    assert len(CollaborationPlan.model_validate({"goal": "汇总", "steps": steps}).steps) == 7
+    with pytest.raises(ValueError):
+        CollaborationPlan.model_validate({"goal": "汇总", "steps": steps, "mode": "auto"})
+    with pytest.raises(ValueError):
+        WorkbenchMessageCreate.model_validate({"message_text": "提交", "branch": {}, "claim_ref": "fake"})
+
+
+def _group(required: bool = True) -> GroupRecord:
+    """只测试纯转换，数据库委托不参与本测试。"""
+    plan = CollaborationPlan.model_validate({"goal": "汇总", "steps": [
+        step("draft", required=required), step("other"), step("end", "other", "draft"),
+    ]})
+    now = datetime.now(UTC)
+    view = CollaborationView(
+        group_ref="group_" + "b" * 32, conversation_id="conv_test", plan=plan, revision=1,
+        state="running", created_at=now, updated_at=now, nodes=[
+            CollaborationNode(key=s.key, agent=AgentIdentity(**s.agent.model_dump(), name="写作", icon=4))
+            for s in plan.steps
+        ],
+    )
+    record = GroupRecord.model_construct(view=view)
+    evaluate(record)
+    return record
+
+
+@pytest.mark.parametrize("reason", ["tool_result_unknown", "model_result_unknown", "result_unknown"])
+def test_unknown_requires_verified_result_first(reason: str) -> None:
+    """外呼未知即使可选也不自动跳过，不允许通过整图重试绕过。"""
+    record = _group(required=False)
+    branch = record.node("draft")
+    branch.state, branch.reason = "failed", reason
+    evaluate(record)
+    assert branch.actions == ["resume"] and record.node("end").state == "blocked"
+    with pytest.raises(AgentError):
+        control(record, CollaborationControl(action="retry", step_key="draft", expected_revision=1))
+    with pytest.raises(ValueError):
+        CollaborationControl(action="resume", step_key="draft", expected_revision=1)
+    control(record, CollaborationControl(action="resume", step_key="draft", expected_revision=1, confirm_checked=True))
+    assert branch.task_ref is None and record.node("draft").state != "running"
+
+
+def test_required_input_blocks_only_dependent_branch() -> None:
+    """关键项失败时仍可派发独立步骤。确认缩减后后续输入只包含保留的成果。"""
+    record = _group()
+    record.node("draft").state, record.node("draft").reason = "failed", "execution_failed"
+    evaluate(record)
+    assert [n.state for n in record.view.nodes] == ["failed", "ready", "blocked"]
+    other = record.node("other")
+    other.state, other.task_ref, other.round_number, other.task_revision = "completed", "task_ok", 2, 7
+    evaluate(record)
+    assert record.view.state == "waiting" and next_delay(record) is None
+    control(record, CollaborationControl(action="skip", step_key="draft", expected_revision=1, confirm_partial=True))
+    assert record.node("end").state == "ready"
+    assert [item.task_ref for item in record.branch("end").sources] == ["task_ok"]
+    assert record.branch("end").missing == ["draft"]
+
+
+def test_optional_failure_skips_but_revocation_does_not() -> None:
+    """一般失败允许部分交付；权限问题必须显式处理。"""
+    record = _group(required=False)
+    branch = record.node("draft")
+    branch.state, branch.reason = "failed", "authorization_revoked"
+    evaluate(record)
+    assert branch.state == "failed" and "retry" not in branch.actions
+    branch.reason = "execution_failed"
+    evaluate(record)
+    assert record.view.missing == ["draft"] and record.node("draft").state == "skipped"
+
+
+@pytest.mark.parametrize("reason", ["membership_revoked", "grant_expired", "dependency_unavailable"])
+def test_interruption_recovers_original_dispatch_only(reason: Interruption) -> None:
+    """重新核权只恢复观察，不能丢弃已受理的分支或改变其尝试次数。"""
+    record = _group(required=False)
+    branch = record.node("draft")
+    branch.state, branch.task_ref = "running", "task_original"
+    record.failures = 6
+    record.view = record.view.model_copy(update={"interruption": reason})
+    evaluate(record)
+    assert record.view.state == "waiting" and next_delay(record) is None
+    assert not any(node.actions for node in record.view.nodes)
+    with pytest.raises(AgentError):
+        control(record, CollaborationControl(action="retry", expected_revision=1, step_key="draft"))
+    control(record, CollaborationControl(action="recheck", expected_revision=1))
+    assert (record.view.interruption, record.failures, next_delay(record)) == (None, 0, 0)
+    assert branch.task_ref == "task_original" and branch.attempt == 1
+    assert record.node("end").state == "pending"
+
+
+def test_unknown_descendant_blocks_upstream_recalculation() -> None:
+    """重算前置步骤不能清除下游未核实的外部派发。"""
+    record = _group()
+    draft, end = record.node("draft"), record.node("end")
+    draft.state, draft.task_ref = "completed", "task_keep"
+    end.state, end.reason, end.task_ref = "failed", "operation_unknown", "task_unknown"
+    evaluate(record)
+    assert not draft.actions and end.actions == ["resume"]
+    with pytest.raises(AgentError):
+        control(record, CollaborationControl(action="retry", expected_revision=1, step_key="draft"))
+    control(record, CollaborationControl(action="resume", expected_revision=1, step_key="end", confirm_checked=True))
+    assert end.state == "failed" and end.reason == "operation_checked"
+    assert draft.task_ref == "task_keep" and end.task_ref == "task_unknown" and "retry" in draft.actions
+    end.attempt = 4
+    evaluate(record)
+    assert not draft.actions
+
+
+def test_failure_progress_must_be_checked_before_publishing_terminal_state() -> None:
+    """终态和末次派发记录之间读取中断时，下轮必须继续核查原任务，不能提前允许部分交付。"""
+    record = _group(required=False)
+    branch = record.node("draft")
+    branch.state, branch.task_ref = "running", "task_recorded"
+    tasks = AsyncMock()
+    tasks.get.return_value = SimpleNamespace(
+        state=TaskState.FAILED, reason="runtime_blocked", revision=9, round=SimpleNamespace(number=1),
+    )
+    tasks.progress.side_effect = [
+        TaskDependencyUnavailable("模拟派发查询中断"),
+        (SimpleNamespace(round_number=1, revision=9, events_truncated=False), [SimpleNamespace(state="unknown")]),
+    ]
+    conversations = Mock()
+    scheduler = CollaborationScheduler(Mock(), conversations, Mock(), Mock(), tasks=tasks)
+    actor = TaskOwner(source="workbench", namespace="tests", principal_id="subject")
+    with pytest.raises(TaskDependencyUnavailable):
+        asyncio.run(scheduler._observe(record, actor))
+    evaluate(record)
+    assert record.node("draft").state == "running" and not record.view.missing
+    asyncio.run(scheduler._observe(record, actor))
+    evaluate(record)
+    assert record.node("draft").reason == "operation_unknown" and record.node("draft").actions == ["resume"]
+    assert tasks.progress.await_count == 2 and record.node("end").state == "blocked"
+
+
+def test_capacity_check_outage_backs_off_before_dispatch() -> None:
+    """连续无法核对容量时应退避后询问，不能因身份查询成功而无限重置计数。"""
+    record = _group()
+    record.grant = Mock(deadline_at=datetime.now(UTC) + timedelta(hours=1))
+    subject = SimpleNamespace(trace_id="trace_capacity", identity_source="workbench", authorization_space_ref="tests",
+                              identity=SimpleNamespace(principal_id="subject"))
+    conversations = Mock()
+    conversations.prepare_message_execution = AsyncMock(return_value=subject)
+    conversations.parallel_limits.return_value = (4, 6)
+    tasks = Mock()
+    tasks.list = AsyncMock(side_effect=TaskDependencyUnavailable("容量暂不可查"))
+    identity, repository, execution = AsyncMock(), AsyncMock(), AsyncMock()
+    scheduler = CollaborationScheduler(repository, conversations, execution, identity, tasks=tasks)
+    for i in range(5):
+        asyncio.run(scheduler._drive(record, f"claim_{i}"))
+    assert [call.kwargs["delay"] for call in repository.save.await_args_list] == [1, 2, 4, 8, None]
+    assert record.view.interruption == "dependency_unavailable" and record.view.state == "waiting"
+    assert all(node.task_ref is None and not node.actions for node in record.view.nodes)
+    execution.execute.assert_not_awaited()
+    control(record, CollaborationControl(action="recheck", expected_revision=1))
+    tasks.list = AsyncMock(return_value=[])
+    asyncio.run(scheduler._drive(record, "recovered"))
+    execution.execute.assert_awaited_once()
+    assert not record.failures and record.node("draft").attempt == 1
+
+
+@pytest.mark.parametrize("outcome", ("unknown", "empty", "claimed"))
+def test_close_during_claim_never_polls_or_dispatches_again(outcome: str) -> None:
+    """提交时的取消可能变成未知回执。关闭后不得重新等待、领取或派发，重启仍可领取。"""
+
+    async def scenario() -> None:
+        entered = asyncio.Event()
+        again = asyncio.Event()
+
+        async def claim(_claim: str) -> GroupRecord | None:
+            if entered.is_set():
+                again.set()
+                return None
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                if outcome == "unknown":
+                    raise StorageCommitOutcomeUnknown("commit_cancelled") from None
+                return _group() if outcome == "claimed" else None
+            raise AssertionError("unreachable")
+
+        repository = Mock()
+        repository.claim = AsyncMock(side_effect=claim)
+        identity = AsyncMock()
+        scheduler = CollaborationScheduler(repository, Mock(), Mock(), identity, tasks=Mock())
+        async with asyncio.timeout(2):
+            await scheduler.astart()
+            await entered.wait()
+            await scheduler.aclose()
+            assert scheduler._loop is None and not again.is_set()
+            repository.claim.assert_awaited_once()
+            identity.current_task_identity.assert_not_awaited()
+            await scheduler.astart()
+            await again.wait()
+            await scheduler.aclose()
+            assert repository.claim.await_count == 2 and scheduler._loop is None
+
+    asyncio.run(scenario())
+
+@pytest.mark.parametrize(("stage", "delegations", "document"), [
+    ("manual", 2, True), ("intermediate", 0, False), ("delivery", 0, True),
+])
+def test_step_budget_and_delivery_without_upstream(
+    stage: BranchStage, delegations: int, document: bool,
+) -> None:
+    """缺失上游时不传播整体目标，预算与文件交付仍按受理时的分工裁决。"""
+    address = BranchAddress(group_ref="group_" + "a" * 32, key="draft", attempt=1, stage=stage,
+                            objective=None if stage == "manual" else "整体交付目标", missing=["prior"])
+    branch = BranchExecution.from_receipt(BranchReceipt(branch=address, adopted=[], lineage=[]))
+    assert branch is not None and branch.reference_goal is None and "prior" in branch.instructions()
+    limits = branch.limited(DEFAULT_RUNTIME_CONFIGURATION).limits
+    assert limits.delegations == min(DEFAULT_RUNTIME_CONFIGURATION.limits.delegations, delegations)
+    assert limits.model_calls <= 32 and limits.tool_calls <= 32
+    assert permits_document(branch, root=True) is document
+    assert not permits_document(branch, root=False)

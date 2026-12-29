@@ -1,0 +1,8 @@
+# Gateway 构建上下文默认拒绝，只开放运行入口、配置和当前 Go 依赖锁。
+**
+!deploy/
+!deploy/Caddyfile
+!deploy/gateway-entrypoint.sh
+!deploy/gateway/
+!deploy/gateway/go.mod
+!deploy/gateway/go.sum

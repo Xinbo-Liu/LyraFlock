@@ -1,0 +1,127 @@
+/* 文件选择使用模态侧栏，进度浮层随内容伸缩，保留对话的阅读宽度。 */
+.library-upload-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(36rem, 100vw); z-index: 21; max-width: 100vw; height: 100dvh; max-height: 100dvh; border: 0; border-left: 1px solid var(--line); border-radius: 0; padding: 0; color: var(--ink); background: #fff; box-shadow: -12px 0 48px #152c4c18; font: var(--type-ui); }
+.library-upload-drawer[open] { display: flex; flex-direction: column; }
+.library-upload-drawer[open]:not(:modal) { inset: 5.25rem 20px auto auto; position-anchor: --workbench-navigation;
+  top: calc(anchor(bottom, 4.75rem) + 8px); right: var(--workspace-padding); width: min(25rem, calc(100vw - 32px)); height: auto;
+  max-height: min(68dvh, 38rem); border: 1px solid var(--border); border-radius: 16px;
+  box-shadow: var(--float); }
+.library-upload-drawer::backdrop { background: #152c4c38; }
+.library-upload-drawer .upload-drawer-heading { display: flex; align-items: center; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.upload-drawer-heading > svg { width: 20px; height: 20px; color: var(--link); }
+.library-upload-drawer h2 { flex: 1; margin: 0; font: var(--type-heading); }
+.library-upload-drawer .upload-drawer-content { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 20px 24px; }
+.library-upload-drawer .upload-empty { margin: 0; padding: 8px 0; color: var(--subtle); text-align: center; }
+.library-upload-drawer:not(:modal) .upload-drawer-heading { padding: 12px 18px; }
+.library-upload-drawer:modal .upload-drawer-content { padding-bottom: 24px; scroll-padding-block: 20px; }
+.library-upload-drawer:modal :is(input, textarea, select, summary) { scroll-margin-block: 8px; }
+.library-upload-drawer:modal:has(.upload-rights) { width: min(46rem, 100vw); }
+.library-upload-drawer fieldset.upload-rights { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+@media (max-width: 370px) {
+  .library-upload-drawer fieldset.upload-rights { grid-template-columns: minmax(0, 1fr); }
+}
+.upload-rights > :is(.upload-digest, .upload-window, .usage-note, label:has(input[type=checkbox])) { grid-column: 1 / -1; }
+.upload-rights .upload-window { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr)); align-items: end; }
+.upload-rights label { min-width: 0; }
+.upload-rights input[type=datetime-local] { padding-inline: 8px; width: 100%; min-width: 0; }
+.upload-rights label:has(input[type=checkbox]) { display: flex; align-items: flex-start; gap: 10px; }
+.upload-rights input[type=checkbox] { margin: 5px 0 0; flex: none; }
+.upload-form .upload-files { display: grid; gap: 4px; margin: 0; padding: 0 0 0 22px;
+  max-height: min(20dvh, 10rem); overflow: auto; font: var(--type-data); overflow-wrap: anywhere; }
+.upload-form .upload-gate { color: var(--warning-ink); font: var(--type-data); padding: 10px 12px;
+  background: var(--warning-bg); border-radius: 8px; }
+.library-upload-drawer .upload-source-context { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 16px; overflow-wrap: anywhere; }
+.library-upload-drawer .upload-source-context > span { color: var(--muted); font: var(--type-caption); }
+
+.library-upload-drawer .upload-file-select { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 22px; padding: 16px; border: 1px dashed var(--strong-border); border-radius: 10px; text-align: center; }
+@media (min-height: 561px) {
+  .library-upload-drawer .upload-form:not(:has(.upload-rights)) textarea { min-height: 5.5rem; field-sizing: content; max-height: 30dvh; }
+  .library-upload-drawer .upload-form:not(:has(.upload-rights)) .upload-file-select:not(:has(strong)) {
+    flex-direction: column; padding-block: clamp(16px, 3.5dvh, 36px); }
+}
+.library-upload-drawer .upload-file-select > strong { max-width: 100%; overflow-wrap: anywhere; }
+.library-upload-drawer .upload-file-select > span:not(.control) { display: flex; flex-wrap: wrap; justify-content: center;
+  column-gap: 12px; color: var(--subtle); font: var(--type-data); }
+.library-upload-drawer .upload-file-select .control { flex: none; }
+.library-upload-drawer .upload-file-select:has(strong) { flex-flow: row wrap; justify-content: space-between; gap: 6px 12px; padding-block: 10px; }
+.library-upload-drawer .upload-file-select strong { flex: 1 1 10rem; text-align: left; }
+.library-upload-drawer .upload-file-select:has(strong) > span:not(.control) { order: 1; flex-basis: 100%; }
+.library-upload-drawer .upload-file-select input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.library-upload-drawer .upload-file-select:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.library-upload-drawer :is(.upload-permissions, .source-flow-details) { margin-top: 12px; font: var(--type-data); }
+.library-upload-drawer summary { color: var(--subtle); cursor: pointer; padding-block: 8px; }
+.upload-submit-bar > p { flex-basis: 100%; margin: 0; color: var(--ink); font: var(--type-data); overflow-wrap: anywhere; }
+.library-upload-drawer .upload-submit-bar { display: flex; justify-content: flex-end; flex-shrink: 0; flex-wrap: wrap; gap: 8px;
+  padding: 16px var(--panel-padding) max(16px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.library-upload-drawer fieldset { display: grid; gap: 14px; min-width: 0; padding: 16px 0 0;
+  margin: 8px 0; border: 0; border-top: 1px solid var(--line); }
+.library-upload-drawer legend { padding: 0 8px 0 0; font: var(--type-action); }
+.library-upload-drawer details p { margin: 8px 0; font: var(--type-ui); }
+.library-upload-drawer .source-ownership { font: var(--type-data); }
+@media (max-width: 640px) {
+  .library-upload-drawer { width: 100vw; }
+  .library-upload-drawer:modal { top: auto; height: fit-content; border-radius: var(--radius-panel) var(--radius-panel) 0 0; }
+  .library-upload-drawer[open]:not(:modal) { inset-inline: 16px; width: auto; max-height: 56dvh; }
+  .library-upload-drawer .upload-drawer-heading, .library-upload-drawer .upload-drawer-content { padding: 16px; }
+  .library-upload-drawer:not(:modal) .upload-drawer-heading { padding: 6px 14px; }
+}
+.upload-tray-trigger { min-width: 0; max-width: 100%; gap: 8px; background: var(--surface-hover); border-color: var(--strong-border); }
+.upload-tray-label { flex-shrink: 0; font: var(--type-caption); font-weight: var(--weight-strong); }
+.upload-tray-count { flex-shrink: 0; min-width: 20px; padding: 0 5px; border-radius: 6px;
+  background: var(--strong-border); color: var(--navy); font-variant-numeric: tabular-nums; font: var(--type-caption); }
+.upload-completion { display: inline-flex; align-items: center; gap: 8px; position: absolute; top: calc(100% + 8px); right: 0;
+  padding: 6px 8px 6px 14px; border: 1px solid var(--strong-border); border-radius: 12px; background: #fff; color: var(--navy);
+  box-shadow: 0 6px 24px #152c4c20; font: var(--type-caption); }
+.upload-form label { display: grid; gap: 6px; font: var(--type-data); }
+.upload-form form { display: grid; gap: 14px; }
+.upload-form form > :is(p, .error-banner) { margin: 0; }
+.upload-form .error-banner p { margin: 0; }
+.upload-form .error-banner p + :is(p, .control) { margin-top: 8px; }
+.upload-form textarea { resize: vertical; }
+.upload-form input:not([type=checkbox]):not([type=radio]) { width: 100%; min-width: 0; border: 1px solid var(--strong-border); padding: 9px; border-radius: 7px; }
+.upload-form form > button { margin-top: 14px; }
+.upload-form .form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+
+.upload-receipt { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border-radius: 11px; background: var(--surface-hover); }
+.upload-receipt.is-saved { background: var(--surface-hover); }
+.upload-receipt-mark { display: grid; place-items: center; flex: 0 0 24px; height: 24px; border-radius: 50%; background: var(--line); color: var(--subtle); }
+.is-saved .upload-receipt-mark { background: var(--link); color: white; }
+.upload-receipt + .upload-receipt { margin-top: 8px; }
+.upload-receipt p { margin: 0; }
+.upload-receipt .action-row, .upload-card .action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.upload-link { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0; border: 0; background: none;
+  color: var(--navy); text-decoration: none; cursor: pointer; font: var(--type-caption); font-weight: var(--weight-strong); }
+.upload-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.upload-link svg { width: 14px; height: 14px; }
+.upload-receipt + .upload-activities { margin-top: 16px; }
+.upload-card { padding: 4px 0; overflow-wrap: anywhere; }
+.upload-card + .upload-card, .upload-space-files + .upload-space-files { padding-top: 14px; margin-top: 12px; border-top: 1px solid var(--line); }
+.upload-card-heading { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(45%); align-items: start; gap: 12px; }
+.upload-card-heading h3 { margin: 0; }
+.upload-card p { margin: 6px 0 10px; }
+.upload-details { color: var(--subtle); font: var(--type-caption); }
+.upload-state { padding: 3px 9px; border-radius: 12px; background: var(--ice); color: var(--navy); font: var(--type-caption); }
+.upload-card--waiting .upload-state { background: var(--warning-bg); color: var(--warning-ink); }
+.upload-card--blocked .upload-state { background: var(--danger-bg); color: var(--control-danger); }
+.upload-details summary { width: fit-content; min-height: var(--control-height); }
+.upload-meter-row { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+.upload-meter-row progress { flex: 1; min-width: 0; height: 5px; accent-color: var(--link); }
+
+@media (max-height: 560px) {
+  .library-upload-drawer .upload-drawer-heading { padding: 4px 16px; }
+  .library-upload-drawer .upload-drawer-content { padding: 12px 16px; }
+  .library-upload-drawer .upload-source-context { margin-bottom: 10px; }
+  .library-upload-drawer .upload-form > details { display: inline-block; vertical-align: top; margin: 10px 18px 0 0; }
+  .library-upload-drawer .upload-form > details[open] { display: block; margin-right: 0; }
+  .library-upload-drawer .upload-file-select { gap: 6px 16px; padding: 10px; }
+  .library-upload-drawer .upload-form textarea { height: 4rem; }
+  .library-upload-drawer .upload-submit-bar { padding-block: 8px max(8px, env(safe-area-inset-bottom)); }
+}
+@media (max-width: 480px) {
+  .library-upload-drawer .upload-submit-bar .control { padding-inline: 9px; }
+  .library-upload-drawer .upload-submit-bar .control--quiet + .control--primary { min-width: 48%; }
+}
+.library-upload-drawer .upload-submit-bar .control--quiet { padding-inline: 0; margin-right: auto; color: var(--subtle); }
+@media (max-width: 360px) {
+  .library-upload-drawer .upload-submit-bar { gap: 8px; padding-inline: 12px; }
+  .library-upload-drawer .upload-submit-bar .control { font: var(--type-data); }
+}

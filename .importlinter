@@ -1,0 +1,326 @@
+# Canonical dependency graph roots; physical source paths are owned by tool.lyraflock.repository-layout.
+[importlinter]
+include_external_packages = True
+root_packages =
+    agent_contracts
+    agent_runtime
+    host_filesystem
+    app
+    internal_plugins
+    knowledge_base
+    model_gateway
+    runtime_control
+    safe_upstream
+    scripts
+    deploy
+    business_workbench
+    lyraflock_server
+
+
+[importlinter:contract:wheel_excludes_host_installers]
+name = wheel_excludes_host_installers
+type = forbidden
+source_modules =
+    agent_contracts
+    agent_runtime
+    runtime_control
+    host_filesystem
+    app
+    internal_plugins
+    knowledge_base
+    model_gateway
+    safe_upstream
+    business_workbench
+    lyraflock_server
+forbidden_modules =
+    deploy
+    scripts
+
+[importlinter:contract:core_independent_of_web]
+name = core_independent_of_web
+type = forbidden
+source_modules =
+    agent_contracts
+    agent_runtime
+    app
+    host_filesystem
+    internal_plugins
+    knowledge_base
+    model_gateway
+    runtime_control
+    safe_upstream
+forbidden_modules =
+    business_workbench
+    lyraflock_server
+
+[importlinter:contract:agent_execution_core]
+name = agent_execution_core
+type = forbidden
+source_modules =
+    agent_runtime
+forbidden_modules =
+    app
+    knowledge_base
+    model_gateway
+    runtime_control
+    deploy
+    business_workbench
+    lyraflock_server
+    fastapi
+    pydantic
+
+[importlinter:contract:host_runtime_control]
+name = host_runtime_control
+type = forbidden
+source_modules =
+    runtime_control
+forbidden_modules =
+    app
+    knowledge_base
+    model_gateway
+    deploy
+    business_workbench
+    lyraflock_server
+    fastapi
+
+[importlinter:contract:business_workbench_boundary]
+name = business_workbench_boundary
+type = forbidden
+allow_indirect_imports = True
+source_modules =
+    business_workbench
+forbidden_modules =
+    app.http.middleware
+    app.main
+    deploy
+    scripts
+    lyraflock_server
+    knowledge_base.adapters.postgres
+
+[importlinter:contract:knowledge_core_transport_boundary]
+name = knowledge_core_transport_boundary
+type = forbidden
+allow_indirect_imports = True
+source_modules =
+    knowledge_base.domain
+    knowledge_base.application
+    knowledge_base.ports
+forbidden_modules =
+    fastapi
+
+[importlinter:contract:neutral_contracts]
+name = neutral_contracts
+type = forbidden
+source_modules =
+    agent_contracts
+    host_filesystem
+forbidden_modules =
+    agent_runtime
+    app
+    knowledge_base
+    safe_upstream
+    model_gateway
+    fastapi
+    pydantic
+
+[importlinter:contract:domain_boundary]
+name = domain_boundary
+type = forbidden
+source_modules =
+    app.domain
+forbidden_modules =
+    app.http
+    app.filesystem
+    app.infrastructure
+    knowledge_base
+    safe_upstream
+    model_gateway
+    fastapi
+    sqlalchemy
+    redis
+
+[importlinter:contract:application_boundary]
+name = application_boundary
+type = forbidden
+source_modules =
+    app.application
+    app.evaluation
+forbidden_modules =
+    app.http
+    app.filesystem
+    app.infrastructure
+    app.composition
+    knowledge_base.adapters
+    knowledge_base.composition
+    safe_upstream
+    model_gateway
+
+[importlinter:contract:observability_core_boundary]
+name = observability_core_boundary
+type = forbidden
+source_modules =
+    app.observability
+forbidden_modules =
+    app.application
+
+[importlinter:contract:http_boundary]
+name = http_boundary
+type = forbidden
+allow_indirect_imports = True
+source_modules =
+    app.http
+forbidden_modules =
+    app.composition
+    app.infrastructure
+    knowledge_base
+    safe_upstream
+    model_gateway
+
+[importlinter:contract:gateway_boundary]
+name = gateway_boundary
+type = forbidden
+source_modules =
+    knowledge_base
+    safe_upstream
+    model_gateway
+forbidden_modules =
+    app
+    start
+
+[importlinter:contract:settings_boundary]
+name = settings_boundary
+type = layers
+layers =
+    app.settings.config
+    app.settings.loader
+    app.settings.deployment
+    app.settings.diagnostics | app.settings.invariant_view | app.settings.projection
+    app.settings.models
+    app.settings.invariants
+    app.settings.field_metadata
+
+[importlinter:contract:storage_generation_boundary]
+name = storage_generation_boundary
+type = forbidden
+allow_indirect_imports = True
+source_modules =
+    scripts.operations.storage_generation
+forbidden_modules =
+    app.http
+    app.application
+    app.composition
+    app.main
+    knowledge_base
+    safe_upstream
+    model_gateway
+
+[importlinter:contract:knowledge_base_layers]
+name = knowledge_base_layers
+type = layers
+layers =
+    knowledge_base.cli
+    knowledge_base.workers
+    knowledge_base.composition
+    knowledge_base.adapters
+    knowledge_base.application
+    knowledge_base.ports
+    knowledge_base.evaluation
+    knowledge_base.domain
+
+[importlinter:contract:postgres_driver_boundary]
+name = postgres_driver_boundary
+type = forbidden
+allow_indirect_imports = True
+source_modules =
+    agent_contracts
+    host_filesystem
+    app
+    deploy
+    business_workbench
+    lyraflock_server
+    knowledge_base
+    model_gateway
+    safe_upstream
+    scripts
+forbidden_modules =
+    psycopg
+    psycopg_pool
+ignore_imports =
+    knowledge_base.adapters.postgres.connection -> psycopg
+    app.infrastructure.postgres.connection -> psycopg
+    app.infrastructure.postgres.connection -> psycopg_pool
+unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:internal_plugin_boundary]
+name = internal_plugin_boundary
+type = forbidden
+source_modules =
+    internal_plugins
+forbidden_modules =
+    app
+    agent_runtime
+    knowledge_base
+    deploy
+    business_workbench
+    lyraflock_server
+    fastapi
+
+[importlinter:contract:generic_packages_do_not_depend_on_knowledge_base]
+name = generic_packages_do_not_depend_on_knowledge_base
+type = forbidden
+allow_indirect_imports = False
+source_modules =
+    agent_contracts
+    host_filesystem
+    app
+    model_gateway
+    safe_upstream
+forbidden_modules =
+    knowledge_base
+ignore_imports =
+    app.composition -> knowledge_base.**
+    app.composition.** -> knowledge_base.**
+    app.evaluation.** -> knowledge_base.application.evaluation.dataset_context
+    app.evaluation.** -> knowledge_base.application.agent_tools.evidence
+    app.evaluation.** -> knowledge_base.application.query.evaluation
+    app.evaluation.** -> knowledge_base.application.query.gold
+    app.evaluation.** -> knowledge_base.domain.query.observation
+    app.evaluation.** -> knowledge_base.evaluation.axis_result
+    app.evaluation.** -> knowledge_base.evaluation.calibration_execution
+    app.evaluation.** -> knowledge_base.evaluation.dataset
+    app.evaluation.** -> knowledge_base.evaluation.dataset_assets
+    app.evaluation.** -> knowledge_base.evaluation.evidence
+    app.evaluation.** -> knowledge_base.evaluation.execution_input
+    app.evaluation.** -> knowledge_base.evaluation.policy
+    app.evaluation.** -> knowledge_base.evaluation.query_observation
+    app.evaluation.** -> knowledge_base.evaluation.records
+    app.evaluation.** -> knowledge_base.evaluation.review
+    app.evaluation.** -> knowledge_base.ports.evaluation_storage
+    app.evaluation.** -> knowledge_base.ports.preview
+
+unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:task_store_independent_of_conversation_store]
+name = task_store_independent_of_conversation_store
+type = forbidden
+source_modules =
+    app.infrastructure.task_store
+forbidden_modules =
+    app.infrastructure.conversation_store
+
+[importlinter:contract:embedding_definition_independent]
+name = embedding_definition_independent
+type = forbidden
+source_modules =
+    knowledge_base.adapters.embedding_profile
+forbidden_modules =
+    knowledge_base.adapters.embedding_instance
+
+[importlinter:contract:probe_host_independent]
+name = probe_host_independent
+type = forbidden
+source_modules =
+    knowledge_base.adapters.governance.binding_probe_contract
+    knowledge_base.adapters.governance.binding_probe_linux
+forbidden_modules =
+    knowledge_base.adapters.governance.binding_probe

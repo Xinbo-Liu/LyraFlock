@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "entry_modules": [
+    "scripts.operations.runtime.backend_maintenance_probe",
+    "scripts.operations.runtime.deployment_self_check",
+    "scripts.operations.runtime.network_show",
+    "scripts.operations.runtime.plugin_management",
+    "scripts.operations.runtime.model_configuration",
+    "scripts.operations.runtime.tls_material_status",
+    "scripts.operations.runtime.tool_management"
+  ]
+}

@@ -1,0 +1,85 @@
+/* 附件文件卡和原件预览布局，含预览内的引文与切换入口。 */
+.attachment-file-card { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; border: 1px solid var(--border); border-radius: 10px; padding: 8px; background: #fff; }
+.attachment-file-open { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 160px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.attachment-file-open img { width: 56px; height: 48px; object-fit: cover; border-radius: 5px; }
+.attachment-file-open span { min-width: 0; }
+.attachment-file-open strong { display: block; overflow-wrap: anywhere; font: var(--type-action); }
+.attachment-file-open small { display: block; color: var(--muted); margin-top: 4px; }
+.attachment-file-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.attachment-preview { --preview-padding: 24px; width: min(60rem, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
+  margin: auto; overflow: auto; padding: 0 var(--preview-padding) var(--preview-padding); scroll-padding-top: 88px; }
+.attachment-preview .dialog-heading { position: sticky; top: 0; z-index: 2; padding-block: 12px; align-items: center; background: #fff;
+  border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.attachment-preview .dialog-heading h2 { margin: 0; flex: 1; min-width: 0; text-wrap: balance; }
+.attachment-preview .dialog-heading .control { flex: none; }
+.attachment-preview .dialog-heading .preview-download { color: var(--link); padding-inline: 6px; }
+.attachment-preview .preview-excerpt:has(> .citation-preview-navigation) {
+  display: grid; grid-template-columns: minmax(0, 1fr) fit-content(50%); gap: 4px 12px; align-items: center; }
+.preview-excerpt .citation-preview-navigation { margin: 0; }
+.preview-excerpt:has(> .citation-preview-navigation) .preview-location { grid-column: 2; grid-row: 1; margin: 0; }
+.preview-excerpt :is(blockquote, .muted) { grid-column: 1 / -1; }
+.preview-excerpt { background: var(--paper); border-radius: 10px; padding: 12px 16px; margin-bottom: 6px; }
+.library-preview .preview-access { margin-bottom: 12px; }
+@media (min-width: 880px) and (min-height: 560px) {
+  .attachment-preview:has(.library-preview) { width: min(68rem, calc(100vw - 48px)); }
+  .library-preview:has(.original-document) { display: grid; grid-template-columns: minmax(15rem, 29%) minmax(0, 1fr);
+    align-items: start; gap: var(--section-gap); }
+  .preview-reference { min-width: 0; }
+  .library-preview .preview-access { align-items: start; justify-content: space-between; gap: 4px; border: 0; }
+  .library-preview .file-image-viewport { max-height: calc(100dvh - 17rem); }
+}
+.preview-excerpt .muted { display: inline; margin: 0; color: var(--subtle); font: var(--type-data); }
+.preview-excerpt .preview-location { color: var(--subtle); margin: 6px 0 0; font: var(--type-data); }
+.preview-excerpt blockquote { margin: 4px 0 0; font: var(--type-ui); }
+.preview-excerpt blockquote + .muted { display: block; margin-top: 12px; }
+.preview-excerpt .control { min-width: var(--control-height); padding-inline: 8px; }
+.preview-access { gap: 6px 12px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.attachment-preview blockquote { white-space: pre-wrap; overflow-wrap: anywhere; }
+.file-image-viewport { overflow: auto; max-height: 72dvh; background: var(--surface-hover); }
+.file-image-canvas { display: block; position: relative; margin-inline: auto; border: 0; padding: 0;
+  background: white; cursor: zoom-in; }
+.file-image-canvas[data-zoomed=true] { cursor: zoom-out; }
+.file-image-canvas:focus-visible { outline-offset: -3px; }
+/* 原件先按适宽尺寸缩放，外框同步借用两侧余量，超过可用宽度后才平移。 */
+.document-viewport { --fit-width: clamp(36rem, 72dvh, 52rem); container-type: inline-size; min-width: 0;
+  max-width: calc(var(--fit-width) * max(1, var(--zoom))); margin-inline: auto; }
+.file-image-canvas { max-width: calc(var(--fit-width) * var(--zoom)); }
+.document-viewport .document-controls { gap: 6px 24px; margin-bottom: 8px; }
+.document-zoom, .pdf-controls { display: flex; align-items: center; gap: 6px; }
+.document-zoom > .control, .pdf-controls > .control { min-width: var(--control-height); padding-inline: 8px; }
+.document-zoom > .control:not(.control--quiet) { font: var(--type-heading); }
+.document-zoom .control--quiet > span + span { color: var(--link); }
+.pdf-controls .control-icon { display: none; }
+.file-image-viewport:focus-visible { outline-offset: -3px; }
+@container (max-width: 37rem) {
+  .document-viewport .document-controls { padding: 4px; gap: 6px 8px; }
+  .document-viewport .document-controls:has(.pdf-controls) { justify-content: space-evenly; }
+  .pdf-controls .control-icon { display: block; }
+  .pdf-controls button span { display: none; }
+  .pdf-controls, .pdf-controls + .document-zoom { gap: 4px; }
+  .document-zoom > .control, .pdf-controls > .control { padding-inline: 3px; }
+  .pdf-controls input[type="number"] { max-width: 2.75rem; text-align: center; appearance: textfield; }
+  .pdf-controls input::-webkit-inner-spin-button { appearance: none; }
+}
+@container (20rem < width < 26rem) {
+  .pdf-controls + .document-zoom .control--quiet { flex-direction: column; gap: 0; padding-block: 0; }
+  .pdf-controls + .document-zoom .control--quiet > span:first-child { font: var(--type-caption); }
+  .pdf-controls + .document-zoom [data-fit] { display: none; }
+}
+.file-image-canvas img { display: block; width: 100%; height: auto; }
+.file-image-region { position: absolute; box-sizing: border-box; border: 2px solid #be4a0d; background: #ffb46233; pointer-events: none; }
+.file-image-region--reference { border: 2px dashed #1557a8; background: #4495fa24; }
+.citation-preview-navigation { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+@media (max-width: 640px) {
+  .material-viewer .file-image-viewport { margin-inline: calc(4px - var(--workspace-padding)); }
+  .attachment-preview .file-image-viewport { margin-inline: calc(4px - var(--preview-padding)); }
+  .attachment-preview { --preview-padding: 16px; width: calc(100vw - 16px); max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+  .attachment-preview .dialog-heading { padding-block: 8px; align-items: center; gap: 10px; }
+  .attachment-preview .dialog-heading h2 { font: var(--type-subheading); text-wrap: pretty; }
+  .attachment-preview .dialog-heading .control { font: var(--type-data); padding-inline: 8px; }
+  .preview-excerpt { padding: 10px 12px; }
+  .preview-access { justify-content: space-between; }
+}
+@media (max-height: 480px) {
+  .attachment-preview .dialog-heading { position: static; }
+}

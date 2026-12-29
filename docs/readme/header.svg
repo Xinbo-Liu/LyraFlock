@@ -1,0 +1,73 @@
+<!-- 保留 LyraFlock 标志与星轨，展示面向个人与团队的自托管智能体平台定位。 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="248" viewBox="0 0 1120 248" role="img" aria-labelledby="heading details">
+<title id="heading">LyraFlock · 面向个人与团队的自托管智能体平台</title>
+<desc id="details">多个智能体沿不同轨道独立运行，通过任务连接协同工作。</desc>
+<defs>
+  <linearGradient id="navy" x1="0" y1="0" x2=".98" y2=".4">
+    <stop stop-color="#0c1b34"/><stop offset=".55" stop-color="#132b50"/><stop offset="1" stop-color="#10274b"/>
+  </linearGradient>
+  <radialGradient id="aura"><stop stop-color="#347fd7" stop-opacity=".53"/><stop offset="1" stop-color="#347fd7" stop-opacity="0"/></radialGradient>
+  <linearGradient id="panel" x2=".75" y2="1"><stop stop-color="#284873"/><stop offset="1" stop-color="#152f54"/></linearGradient>
+  <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#b6daff"/></pattern>
+  <linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".34" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity=".8"/></linearGradient>
+  <mask id="inside"><rect x="423" width="697" height="248" fill="url(#fade)"/></mask>
+  <clipPath id="board"><rect width="1120" height="248" rx="19"/></clipPath>
+</defs>
+<g clip-path="url(#board)">
+  <rect width="1120" height="248" fill="url(#navy)"/>
+  <ellipse cx="900" cy="130" rx="380" ry="265" fill="url(#aura)"/>
+  <rect x="425" width="695" height="248" mask="url(#inside)" fill="url(#dots)" opacity=".22"/>
+  <g fill="none" stroke="#a6cfff" stroke-width="1">
+    <ellipse cx="906" cy="147" rx="440" ry="104" transform="rotate(-20 906 147)" opacity=".18"/>
+    <ellipse cx="902" cy="147" rx="401" ry="90" transform="rotate(-20 902 147)" opacity=".23" stroke-dasharray="2 8"/>
+    <circle cx="873" cy="124" r="150" opacity=".12"/><circle cx="873" cy="124" r="170" opacity=".12"/>
+  </g>
+  <g fill="#c6dcff"><circle cx="583" cy="78" r="1.8"/><circle cx="633" cy="182" r="2.5"/><circle cx="1033" cy="75" r="2.4"/><circle cx="810" cy="217" r="1.8"/><circle cx="1073" cy="175" r="1.8"/></g>
+  <g fill="#ffdb9b"><path d="M1070 34q1.2 8 7 9-6 1.5-7 9-1-8-7-9 6-1 7-9"/><path d="M601 119q1 6 6 7-5 1-6 7-1-6-6-7 5-1 6-7"/></g>
+  <g transform="translate(873 124)">
+    <g fill="none" stroke="#83baff">
+      <circle r="91" opacity=".25" stroke-dasharray="3 7"/>
+      <circle r="110" opacity=".16"/>
+      <circle r="65" opacity=".38"/>
+      <ellipse rx="206" ry="69" transform="rotate(-16)" opacity=".66" stroke-width="1.1"/>
+      <ellipse rx="183" ry="79" transform="rotate(25)" opacity=".33" stroke-width="1.3"/>
+    </g>
+    <g stroke="#93c9ff" fill="none" stroke-width="1.75">
+      <path d="M-162-61 Q-108-75 -39-21M-172 68Q-87 78-38 25M39-30Q91-75 146-65M41 25Q112 68 153 64" opacity=".83"/>
+      <path d="M-162-61 Q-115-6-172 68 M146-65Q112-5 153 64" stroke-dasharray="3 6" opacity=".6"/>
+    </g>
+    <g fill="#bee0ff">
+      <circle cx="-93" cy="-53" r="3.2"/><circle cx="-75" cy="52" r="3"/>
+      <circle cx="80" cy="-55" r="3.2"/><circle cx="104" cy="53" r="3"/>
+      <circle cx="-107" cy="13" r="2"/><circle cx="123" cy="7" r="2.6"/>
+    </g>
+    <circle r="55" fill="#264e86" stroke="#92c9ff" stroke-width="1.2"/>
+    <circle r="46" fill="url(#panel)" stroke="#97cfff" stroke-width="1.1"/>
+    <g fill="none" transform="rotate(-30)"><ellipse rx="46" ry="16" stroke="#cae4ff" stroke-width="2"/><circle cx="36" cy="-10" r="4.6" fill="#f9d696"/></g>
+    <path d="M0-34Q4-5 30 0Q4 4 0 34Q-4 4-30 0Q-4-5 0-34" fill="#f8fbff"/>
+    <g fill="#162e54" stroke="#91bbf2" stroke-width="1.5">
+      <circle cx="-162" cy="-61" r="23"/><circle cx="-172" cy="68" r="23"/>
+      <circle cx="146" cy="-65" r="23"/><circle cx="153" cy="64" r="23"/>
+    </g>
+    <g fill="#cfe7ff">
+      <path d="M-162-75Q-160-63-149-61Q-160-59-162-47Q-164-59-175-61Q-164-63-162-75"/>
+      <path d="M-172 54Q-170 66-159 68Q-170 70-172 82Q-174 70-185 68Q-174 66-172 54"/>
+      <path d="M146-79Q148-67 159-65Q148-63 146-51Q144-63 133-65Q144-67 146-79" fill="#f7d091"/>
+      <path d="M153 50Q155 62 166 64Q155 66 153 78Q151 66 140 64Q151 62 153 50"/>
+    </g>
+    <g fill="#f6cf91"><circle cx="-21" cy="-89" r="4"/><circle cx="53" cy="77" r="3.5"/><circle cx="190" cy="-17" r="2.8"/></g>
+  </g>
+</g>
+<g transform="translate(54 55)">
+  <rect x="-1" y="-1" width="70" height="70" rx="20" fill="#304e72" stroke="#6485ae" stroke-width="1.2"/>
+  <svg width="68" height="68" viewBox="0 0 42 42">
+<svg class="mark" viewBox="0 0 42 42" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<rect width="42" height="42" rx="12" fill="#1b324f"/>
+<ellipse cx="21" cy="21.5" rx="17.4" ry="6.35" transform="rotate(-34 21 21.5)" stroke="#c0d8f5" stroke-width="1.2" fill="none"/>
+<path d="M21 6C22.7 17.2 24.5 19.1 34 21C24.5 22.7 22.8 24.8 21 36C19 24.8 17.3 22.8 8 21C17.3 19.1 19 17.2 21 6Z" fill="white"/>
+<circle cx="31.5" cy="10.5" r="2" fill="#f2cd8f"/></svg>
+  </svg>
+</g>
+<text x="140" y="109" fill="#f7fbff" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="62" letter-spacing="-2" font-weight="650">LyraFlock</text>
+<text x="54" y="187" fill="#e4f0ff" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="33" font-weight="500" letter-spacing=".25">面向个人与团队的自托管智能体平台</text>
+</svg>

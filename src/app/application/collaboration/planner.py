@@ -1,0 +1,132 @@
+"""基于模型能力的有限任务规划。模型只提出分工建议，受理、授权、工具选件及图校验由宿主持有。"""
+
+import json
+from functools import partial
+from hashlib import sha256
+
+from agent_contracts.runtime.execution_dispatch import ExternalCallDispatch
+from agent_runtime.errors import ModelInputTooLarge, ModelNotDispatched, ModelResponseInvalid, ModelUnavailable
+from app.application.agents.directory import AgentActor, AgentError
+from app.application.collaboration.access import CollaborationAccess
+from app.application.collaboration.inputs import check_source
+from app.application.collaboration.planning_model import PlanningJournal, PlanningKey, PlanningModel
+from app.application.collaboration.proposal import Candidate, build_request, to_plan
+from app.application.conversation.errors import ConversationServiceError
+from app.application.model_configuration.service import (
+    ModelConfigurationConflict,
+    ModelConfigurationInvalid,
+    ModelConfigurationUnavailable,
+)
+from app.application.tasks.authorization import task_identity_reference, task_owner
+from app.application.tasks.errors import TaskAuthorizationDenied, TaskDependencyUnavailable
+from app.schemas.agents import AgentChoice
+from app.schemas.context import TrustedContext
+from app.schemas.planning import PlanningRequest, PlanningResult
+
+
+class AutomaticPlanner:
+    """每次发起至多一次无工具调用，已确认的历史计划按原操作读取，模型不可递归创建任务。"""
+
+    def __init__(self, journal: PlanningJournal, access: CollaborationAccess, model: PlanningModel) -> None:
+        self._journal = journal
+        self._access = access
+        self._model = model
+
+    async def propose(self, context: TrustedContext, conversation: str, command: PlanningRequest) -> PlanningResult:
+        """会话已裁剪。按操作键读取原提案，仅新请求允许派发。"""
+        digest = sha256(json.dumps(command.model_dump(mode="json"), sort_keys=True,
+                                   separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+        key = PlanningKey(task_owner(context), conversation, command.operation_id, digest)
+        candidates = await self._candidates(context, command)
+        files = await self._inputs(context, conversation, command)
+        result = await self._journal.begin(key)
+        if result is None:
+            result = await self._generate(key, context, command, candidates, files)
+            await self._journal.finish(key, result)
+        return result
+
+    async def _candidates(self, context: TrustedContext, command: PlanningRequest) -> list[Candidate]:
+        """只使用当前可用的发布配置。指定身份、版本、手工固化的分工优先，不替换过期版本。"""
+        directory = self._access.conversations.agent_directory
+        if directory is None:
+            raise AgentError("collaboration_unavailable", 503)
+        explicit = command.participants
+        required = list(explicit) + [step.agent for step in command.fixed]
+        candidates: list[Candidate] = []
+        for card in await directory.catalog(AgentActor.from_context(context)):
+            profile = card.published_profile
+            if not card.can_use or profile is None or profile.collaboration != "auto" or not card.published_version:
+                continue
+            if "knowledge" in profile.capabilities and self._access.authorization.runtime is None:
+                continue
+            choice = AgentChoice(agent_id=card.agent_id, version=card.published_version)
+            if explicit and choice not in explicit:
+                continue
+            attachments = bool(card.published_usage and card.published_usage.allow_attachments)
+            candidates.append(Candidate(choice, profile, attachments))
+        if any(choice not in [option.choice for option in candidates] for choice in required):
+            raise AgentError("collaboration_agent_denied", 403)
+        candidates.sort(key=lambda option: (
+            required.index(option.choice) if option.choice in required else len(required),
+            option.profile.name not in command.goal,
+        ))
+        return candidates[:24]
+
+    async def _inputs(self, context: TrustedContext, conversation: str, command: PlanningRequest) -> list[str]:
+        """提前验证附件和已完成任务。模型仅看见名称，不读取文件内容或隐式历史。"""
+        names = []
+        for step in command.fixed:
+            await self._access.validate_step(context, conversation, "auto", step)
+        try:
+            for source in command.sources:
+                await check_source(self._access.tasks, task_owner(context), conversation, source)
+            for reference in command.attachment_refs:
+                item = await self._access.conversations.attachments.get(context, conversation, reference)
+                if item.state not in {"attached", "ready"}:
+                    raise AgentError("collaboration_attachment_unavailable", 409)
+                names.append(item.filename)
+        except ConversationServiceError as error:
+            raise AgentError("collaboration_attachment_unavailable", 403) from error
+        except TaskDependencyUnavailable as error:
+            raise AgentError("collaboration_source_unavailable", 503) from error
+        return names
+
+    async def _generate(self, key: PlanningKey, context: TrustedContext, command: PlanningRequest,
+                        choices: list[Candidate], files: list[str]) -> PlanningResult:
+        """二次授权覆盖模型排队等待。解析或权限失败时不派发任何图内任务。"""
+        if not choices:
+            return PlanningResult(status="manual", reason="no_candidates")
+        sent = False
+
+        async def register(call: ExternalCallDispatch) -> None:
+            """在网关准入之后、发送之前重核本次登录、候选、资料和会话。"""
+            nonlocal sent
+            await self._access.authorization.snapshot(key.owner, {
+                "identity_ref": task_identity_reference(context), "trace_id": context.trace_id,
+            })
+            if await self._candidates(context, command) != choices:
+                raise AgentError("agent_version_changed")
+            if await self._inputs(context, key.conversation, command) != files:
+                raise AgentError("collaboration_attachment_unavailable")
+            await self._journal.dispatch(key, call)
+            sent = True
+
+        try:
+            request = build_request(command, choices, files, context.trace_id)
+            turn = await self._model.propose(request, command.model_profile, register,
+                                       partial(self._journal.record_usage, key))
+            result = to_plan(command, choices, turn)
+            if result.plan is not None:
+                for step in result.plan.steps:
+                    await self._access.validate_step(context, key.conversation, "auto", step)
+            return result
+        except (AgentError, TaskAuthorizationDenied):
+            return PlanningResult(status="manual", reason="agent_changed")
+        except (ModelConfigurationConflict, ModelConfigurationInvalid, ModelConfigurationUnavailable):
+            return PlanningResult(status="manual", reason="model_changed")
+        except ModelInputTooLarge:
+            return PlanningResult(status="manual", reason="plan_too_large")
+        except (ModelResponseInvalid, ValueError):
+            return PlanningResult(status="manual", reason="plan_invalid")
+        except (ModelUnavailable, ModelNotDispatched, TimeoutError, TaskDependencyUnavailable, OSError):
+            return PlanningResult(status="manual", reason="planning_unknown" if sent else "model_unavailable")

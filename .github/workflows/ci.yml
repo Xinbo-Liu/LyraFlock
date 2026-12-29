@@ -1,0 +1,356 @@
+# 手工触发远端准出；与本地共用验证入口，真实镜像验收由显式输入选择。
+name: manual-validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      runtime_images:
+        description: 同时验收真实运行镜像
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: manual-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: "1"
+  POWERSHELL_TELEMETRY_OPTOUT: "1"
+  FORCE_COLOR: 0
+  CI_EVIDENCE_RETENTION_DAYS: "7"
+
+jobs:
+  validate:
+    name: Validate repository admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      ASSET_MODULES: '["backend/development", "frontend/workbench", "toolchain/powershell"]'
+      TEST_COVERAGE_MODE: full
+    outputs:
+      attempt: ${{ steps.checkpoint_identity.outputs.attempt }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+
+      - name: Prepare evidence storage preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'evidence-storage-preflight\n' > "$RUNNER_TEMP/evidence-storage-preflight.txt"
+
+      - name: Check evidence storage availability
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: evidence-storage-preflight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence-storage-preflight.txt
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Prepare external validation paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          validation_root="${RUNNER_TEMP}/lyraflock-validation-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_JOB}"
+          test ! -e "$validation_root"
+          echo "VALIDATION_ROOT=$validation_root" >> "$GITHUB_ENV"
+          admission_process_root="${validation_root}-process"
+          mkdir "$admission_process_root"
+          echo "ADMISSION_PROCESS_ROOT=$admission_process_root" >> "$GITHUB_ENV"
+          asset_root="${RUNNER_TEMP}/lyraflock-offline-assets"
+          mkdir -p "$asset_root"
+          echo "OFFLINE_ASSET_ROOT=$asset_root" >> "$GITHUB_ENV"
+          bootstrap_python="/usr/bin/python3"
+          test -x "$bootstrap_python"
+          "$bootstrap_python" -I -S -B - <<'PY'
+          import pathlib, re, sys
+          pinned = pathlib.Path(".python-version").read_bytes()
+          match = re.fullmatch(rb"([0-9]+)\.([0-9]+)\.[0-9]+(?:\r\n?|\n)?", pinned)
+          if match is None or tuple(map(int, match.groups())) != sys.version_info[:2]:
+              sys.exit(".python-version 必须是与引导解释器主、次版本一致的单行三段版本。")
+          PY
+          echo "ASSET_BOOTSTRAP_PYTHON=$bootstrap_python" >> "$GITHUB_ENV"
+
+      - &resolve_validation_asset_cache_identity
+        name: Resolve validation asset cache identity
+        id: validation_asset_cache_identity
+        shell: pwsh
+        run: |
+          $assetArguments = @()
+          foreach ($module in ($env:ASSET_MODULES | ConvertFrom-Json)) {
+            $assetArguments += @('--module', [string]$module)
+          }
+          $assetBootstrap = 'import runpy,sys; root=sys.argv.pop(1); sys.path.insert(0,root); runpy.run_module("scripts.assets",run_name="__main__")'
+          $identityJson = & $env:ASSET_BOOTSTRAP_PYTHON -I -S -B -c $assetBootstrap ([string]$PWD) 'cache-key' @assetArguments
+          if ($LASTEXITCODE -ne 0) { throw '验证资产缓存身份计算失败。' }
+          $identity = $identityJson | ConvertFrom-Json
+          if (
+            $identity.schema -ne 'lyraflockAssetCacheIdentity/v1' -or
+            $identity.cache_key -notmatch '^[0-9a-f]{64}$'
+          ) {
+            throw '验证资产缓存身份格式非法。'
+          }
+          "key=lyraflock-validation-assets-v1-linux-amd64-$($identity.cache_key)" |
+            Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - &restore_validation_asset_transport_cache
+        name: Restore validation asset transport cache
+        id: validation_asset_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/lyraflock-offline-assets
+          key: ${{ steps.validation_asset_cache_identity.outputs.key }}
+          restore-keys: lyraflock-validation-assets-v1-linux-amd64-
+
+      - &prepare_selected_validation_assets
+        name: Prepare selected validation assets
+        if: steps.validation_asset_cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $assetArguments = @('--asset-root', $env:OFFLINE_ASSET_ROOT)
+          foreach ($module in ($env:ASSET_MODULES | ConvertFrom-Json)) {
+            $assetArguments += @('--module', [string]$module)
+          }
+          # 非精确命中时按原锁补齐所选组；exec 始终完整复核实际消费组。
+          $assetBootstrap = 'import runpy,sys; root=sys.argv.pop(1); sys.path.insert(0,root); runpy.run_module("scripts.assets",run_name="__main__")'
+          & $env:ASSET_BOOTSTRAP_PYTHON -I -S -B -c $assetBootstrap ([string]$PWD) 'prepare' @assetArguments '--allow-download'
+          if ($LASTEXITCODE -ne 0) { throw '所选验证资产尚未完整准备。' }
+
+      - &save_validation_asset_transport_cache
+        name: Save validation asset transport cache
+        if: steps.validation_asset_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/lyraflock-offline-assets
+          key: ${{ steps.validation_asset_cache_identity.outputs.key }}
+
+      - name: Run repository admission
+        id: repository_admission
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $exitCode = 1
+          $logPath = Join-Path $env:ADMISSION_PROCESS_ROOT 'repository-admission.log'
+          if (Test-Path -LiteralPath $logPath) { throw '准出日志已存在，拒绝覆盖。' }
+          $assetArguments = @('--asset-root', $env:OFFLINE_ASSET_ROOT)
+          foreach ($module in ($env:ASSET_MODULES | ConvertFrom-Json)) {
+            $assetArguments += @('--module', [string]$module)
+          }
+          try {
+            $assetBootstrap = 'import runpy,sys; root=sys.argv.pop(1); sys.path.insert(0,root); runpy.run_module("scripts.assets",run_name="__main__")'
+            & $env:ASSET_BOOTSTRAP_PYTHON -I -S -B -c $assetBootstrap ([string]$PWD) 'exec' @assetArguments '--' pwsh -NoProfile -File ./scripts/validate_local.ps1 -EvidenceRoot $env:VALIDATION_ROOT -TestCoverageMode $env:TEST_COVERAGE_MODE -ProvisionCiPostgres 2>&1 | Tee-Object -FilePath $logPath
+            $exitCode = $LASTEXITCODE
+          } catch {
+            if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { $exitCode = $LASTEXITCODE }
+            Write-Warning '准出进程或日志采集失败；保留已取得的进程退出码。'
+          } finally {
+            try {
+              [ordered]@{
+                schema = 'repositoryAdmission/v1'
+                commit = $env:GITHUB_SHA
+                run_id = $env:GITHUB_RUN_ID
+                run_attempt = $env:GITHUB_RUN_ATTEMPT
+                exit_code = $exitCode
+              } | ConvertTo-Json | Set-Content -LiteralPath (
+                Join-Path $env:ADMISSION_PROCESS_ROOT 'repository-admission.json'
+              ) -Encoding utf8NoBOM
+            } catch {
+              if ($exitCode -eq 0) { $exitCode = 1 }
+              Write-Warning '准出进程结果记录失败；已有失败退出码保持不变。'
+            }
+          }
+          exit $exitCode
+
+      - name: Prepare admission checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ASSET_BOOTSTRAP_PYTHON" -I -S -B -c \
+            'import runpy,sys; root=sys.argv.pop(1); sys.path[:0]=[root,root+"/src"]; runpy.run_module("scripts.governance.ci_evidence_checkpoint",run_name="__main__")' \
+            "$GITHUB_WORKSPACE" pack \
+            --evidence-root "$VALIDATION_ROOT" --process-root "$ADMISSION_PROCESS_ROOT" \
+            --output "$RUNNER_TEMP/checkpoint.zip" --commit "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
+
+      - name: Retain successful admission checkpoint
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: admission-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/checkpoint.zip
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Record checkpoint attempt
+        id: checkpoint_identity
+        shell: bash
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+  admission-reports:
+    name: Prepare and retain admission reports
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      ADMISSION_ATTEMPT: ${{ needs.validate.outputs.attempt }}
+      TEST_COVERAGE_MODE: full
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Download admission checkpoint
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ "$ADMISSION_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          (( ADMISSION_ATTEMPT <= GITHUB_RUN_ATTEMPT ))
+          name="admission-${GITHUB_RUN_ID}-${ADMISSION_ATTEMPT}"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$name" \
+            --jq ".artifacts[] | select(.name == \"$name\" and .expired == false and .workflow_run.head_sha == \"$GITHUB_SHA\") | .id")"
+          [[ "$id" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/final-transport.zip"
+          unzip -p "$RUNNER_TEMP/final-transport.zip" checkpoint.zip > "$RUNNER_TEMP/final-checkpoint.zip"
+          test -s "$RUNNER_TEMP/final-checkpoint.zip"
+
+      - name: Prepare necessary admission reports
+        id: admission_reports
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python=/usr/bin/python3
+          report_root="$RUNNER_TEMP/lyraflock-report-input-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          report_output_root="$RUNNER_TEMP/lyraflock-report-output-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          report_bundle="$report_output_root/admission-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}.zip"
+          "$python" -I -S -B -c \
+            'import runpy,sys; root=sys.argv.pop(1); sys.path[:0]=[root,root+"/src"]; runpy.run_module("scripts.governance.ci_evidence_checkpoint",run_name="__main__")' \
+            "$GITHUB_WORKSPACE" extract --archive-path "$RUNNER_TEMP/final-checkpoint.zip" \
+            --output-dir "$report_root" --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" \
+            --attempt "$ADMISSION_ATTEMPT"
+          "$python" -I -S -B -c \
+            'import runpy,sys; root=sys.argv.pop(1); sys.path[:0]=[root,root+"/src"]; runpy.run_module("scripts.governance.prepare_ci_reports",run_name="__main__")' \
+            "$GITHUB_WORKSPACE" --evidence-root "$report_root" --process-root "$report_root" \
+            --output-path "$report_bundle" --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$ADMISSION_ATTEMPT" --outcome success --coverage-mode "$TEST_COVERAGE_MODE"
+          echo "CI_REPORT_BUNDLE=$report_bundle" >> "$GITHUB_ENV"
+
+      - name: Retain repository admission evidence
+        if: ${{ !cancelled() && steps.admission_reports.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: ${{ env.CI_REPORT_BUNDLE }}
+          retention-days: ${{ env.CI_EVIDENCE_RETENTION_DAYS }}
+          if-no-files-found: error
+          include-hidden-files: false
+          archive: false
+
+  runtime-image-candidate:
+    name: Validate real runtime images
+    if: ${{ inputs.runtime_images }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RUNTIME_IMAGE_BUILDER: lyraflock-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+      ASSET_MODULES: '["backend/runtime", "backend/build", "backend/components", "toolchain/buildx", "toolchain/powershell"]'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+
+      - name: Establish hosted runner control-path trust
+        shell: bash
+        run: |
+          set -euo pipefail
+          for control_directory in /usr/local/bin /opt; do
+            test -d "$control_directory"
+            test ! -L "$control_directory"
+            /usr/bin/sudo /usr/bin/chown --no-dereference root:root -- "$control_directory"
+            /usr/bin/sudo /usr/bin/chmod 0755 -- "$control_directory"
+            test "$(/usr/bin/stat --format='%u:%g:%a' -- "$control_directory")" = '0:0:755'
+          done
+
+      - name: Set up Python
+        id: runtime_python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version-file: .python-version
+
+      - name: Prepare external image evidence path
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence_root="${RUNNER_TEMP}/lyraflock-runtime-images-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          test ! -e "$evidence_root"
+          echo "RUNTIME_IMAGE_EVIDENCE_ROOT=$evidence_root" >> "$GITHUB_ENV"
+          echo "OFFLINE_ASSET_ROOT=${RUNNER_TEMP}/lyraflock-offline-assets" >> "$GITHUB_ENV"
+          echo "ASSET_BOOTSTRAP_PYTHON=${{ steps.runtime_python.outputs.python-path }}" >> "$GITHUB_ENV"
+
+      - *resolve_validation_asset_cache_identity
+      - *restore_validation_asset_transport_cache
+      - *prepare_selected_validation_assets
+      - *save_validation_asset_transport_cache
+
+      - name: Prepare source and Buildx for host network verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 宿主验收须进入 BuildKit 的网络命名空间，Git 和 Buildx 均按实际执行 UID 核验。
+          image_source="${RUNTIME_IMAGE_EVIDENCE_ROOT}-source"
+          git clone --quiet --no-local --no-tags --depth 1 -- "$GITHUB_WORKSPACE" "$image_source"
+          test "$(git -C "$image_source" rev-parse HEAD)" = "$GITHUB_SHA"
+          /usr/bin/sudo -n /usr/bin/chown --recursive --no-dereference root:root -- "$image_source"
+          /usr/bin/sudo -n /usr/bin/env "PYTHONPATH=$image_source/src:$image_source" \
+            "$ASSET_BOOTSTRAP_PYTHON" -P -S -B -m scripts.operations.container.install_buildx \
+            --asset-root "$OFFLINE_ASSET_ROOT"
+          echo "RUNTIME_IMAGE_SOURCE_ROOT=$image_source" >> "$GITHUB_ENV"
+
+      - name: Build and validate runtime images offline
+        shell: pwsh
+        run: |
+          $assetArguments = @('--asset-root', $env:OFFLINE_ASSET_ROOT)
+          foreach ($module in ($env:ASSET_MODULES | ConvertFrom-Json)) {
+            $assetArguments += @('--module', [string]$module)
+          }
+          $imageValidation = @'
+          $ErrorActionPreference = 'Stop'
+          . ./scripts/common/validation_environment.ps1
+          . ./scripts/common/backend_dependencies.ps1
+          Clear-ValidationExecutionOverrides
+          $env:PYTHONPATH = [string]::Join([IO.Path]::PathSeparator, @((Join-Path $PWD 'src'), [string]$PWD))
+          $toolchainOutput = @(python -P -S -B -m scripts.release.toolchain_identity)
+          if ($LASTEXITCODE -ne 0 -or $toolchainOutput.Count -ne 1) { throw '冻结工具链读取失败。' }
+          $toolchains = $toolchainOutput[0] | ConvertFrom-Json
+          $uvPath = (Get-Command uv -ErrorAction Stop).Path
+          if ((Get-UvSemanticVersion -VersionOutput (Get-NativeToolVersion $uvPath 'uv')) -cne $toolchains.uv) {
+            throw 'uv 工具链版本不匹配。'
+          }
+          $requirementsRoot = "${env:RUNTIME_IMAGE_EVIDENCE_ROOT}-dependencies"
+          $null = New-Item -ItemType Directory -Path $requirementsRoot -ErrorAction Stop
+          Initialize-BackendDependencies -RepositoryRoot ([string]$PWD) -UvPath $uvPath `
+            -RequirementsPath (Join-Path $requirementsRoot 'backend-requirements.txt') `
+            -PythonPath (Get-Command python -ErrorAction Stop).Path `
+            -PythonVersion $toolchains.python -Production -CommandRunner ${function:Invoke-ValidationCommandCore}
+          $imageSource = $env:RUNTIME_IMAGE_SOURCE_ROOT
+          $venvPython = Join-Path $PWD '.venv/bin/python'
+          Invoke-ValidationCommandCore '真实角色镜像构建验收' @(
+            '/usr/bin/sudo', '-n', '/usr/bin/env', "--chdir=$imageSource", "PYTHONPATH=$imageSource",
+            $venvPython, '-P', '-B', '-m', 'scripts.operations.container.ci_evidence',
+            'verify-runtime-images', '--evidence-root', $env:RUNTIME_IMAGE_EVIDENCE_ROOT, '--asset-root', $env:OFFLINE_ASSET_ROOT,
+            '--builder-name', $env:RUNTIME_IMAGE_BUILDER
+          )
+          '@
+          python -B -m scripts.assets exec @assetArguments -- pwsh -NoProfile -Command $imageValidation
+          if ($LASTEXITCODE -ne 0) { throw '离线角色镜像验证失败。' }

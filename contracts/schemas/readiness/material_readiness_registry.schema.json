@@ -1,0 +1,64 @@
+{
+  "$defs": {
+    "MaterialDomain": {
+      "description": "当前运行时真实外部集成使用的材料域。\n\n枚举值:\n    MODEL_SERVICE 表示日常问答模型 provider 的准入域。\n\n边界:\n    该枚举不承载 RAG、审批、身份或工程规划状态；未装配的能力由其运行边界直接声明。",
+      "enum": [
+        "model_service"
+      ],
+      "title": "MaterialDomain",
+      "type": "string"
+    },
+    "MaterialReadinessItem": {
+      "additionalProperties": false,
+      "description": "一个当前真实集成域的最小运行准入项。\n\n字段:\n    domain（MaterialDomain）表示材料所属领域。\n    real_integration_allowed（bool）表示是否允许该领域的真实外部集成。\n    block_reason_code（str | None）表示阻断状态的稳定内部原因码；放行状态必须为空。\n\n安全不变量:\n    本对象记录操作员的显式准入决策，不证明外部服务可用；配置校验、资源启动与 readiness 探测分别\n    证明当前部署能否实际调用。放行状态不能声明阻断原因，阻断状态必须声明原因。",
+      "properties": {
+        "block_reason_code": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "阻断原因码",
+          "title": "Block Reason Code"
+        },
+        "domain": {
+          "$ref": "#/$defs/MaterialDomain",
+          "description": "材料领域"
+        },
+        "real_integration_allowed": {
+          "description": "操作员是否显式准入真实集成",
+          "title": "Real Integration Allowed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "domain",
+        "real_integration_allowed"
+      ],
+      "title": "MaterialReadinessItem",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "已登记真实集成域的不可变材料准入快照。\n\n字段:\n    items（tuple[MaterialReadinessItem, ...]）表示各域唯一的准入项；实际集成要求的域未登记时由门禁阻断。",
+  "properties": {
+    "items": {
+      "description": "已登记真实集成域准入项",
+      "items": {
+        "$ref": "#/$defs/MaterialReadinessItem"
+      },
+      "title": "Items",
+      "type": "array"
+    }
+  },
+  "required": [
+    "items"
+  ],
+  "title": "MaterialReadinessRegistry",
+  "type": "object"
+}

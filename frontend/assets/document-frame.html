@@ -1,0 +1,18 @@
+<!-- Word 原文的独立样式容器，由当前账户页面通过专用端口提供原文件。 -->
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Word 原文预览</title>
+<style>
+  body { margin: 0; }
+  #document-content > .docx-wrapper { background: #eef2f7; align-items: safe center; padding-inline: clamp(8px, 3vw, 30px); }
+  /* 按预览框自身宽度重排正文。超宽表格保留局部滚动，原版式仍使用文档的纸张设置。 */
+  @media (max-width: 860px) {
+    #document-content:not(.original) > .docx-wrapper { background: #f5f7fa; padding: 0; }
+    #document-content:not(.original) section.docx { max-width: 100%; min-height: auto !important;
+      padding: clamp(16px, 5vw, 32px) !important; box-shadow: none; margin-bottom: 8px; }
+    #document-content:not(.original) section.docx > article { overflow-x: auto; overflow-wrap: anywhere; padding: 2px; }
+    #document-content:not(.original) article img { max-width: 100%; height: auto !important; }
+  }
+</style>
+</head><body><div id="document-styles"></div><main id="document-content"></main>
+<!-- word-renderer --></body></html>

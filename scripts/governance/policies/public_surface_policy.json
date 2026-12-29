@@ -1,0 +1,32 @@
+{
+  "gateway_proxy_prefixes": {
+    "assets": "/assets",
+    "api": "/business-workbench-api"
+  },
+  "forbidden_http_route_prefixes": [
+    {
+      "path_prefix": "/internal",
+      "reason": "private_namespace"
+    },
+    {
+      "path_prefix": "/healthz",
+      "reason": "loopback_only"
+    },
+    {
+      "path_prefix": "/readyz",
+      "reason": "loopback_only"
+    },
+    {
+      "path_prefix": "/metrics",
+      "reason": "internal_metrics"
+    },
+    {
+      "path_prefix": "/docs",
+      "reason": "disabled_api_explorer"
+    },
+    {
+      "path_prefix": "/redoc",
+      "reason": "disabled_api_explorer"
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "$defs": {
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "登记长度和可选摘要；服务端首次采用原件后固定内容身份。",
+  "properties": {
+    "filename": {
+      "maxLength": 240,
+      "minLength": 1,
+      "title": "Filename",
+      "type": "string"
+    },
+    "media_type": {
+      "enum": [
+        "image/png",
+        "image/jpeg",
+        "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      ],
+      "title": "Media Type",
+      "type": "string",
+      "x-max-image-pixels": 80000000
+    },
+    "request_key": {
+      "$ref": "#/$defs/WireSafeRef"
+    },
+    "sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "可选的客户端完整性校验值",
+      "title": "Sha256"
+    },
+    "size_bytes": {
+      "maximum": 67108864,
+      "minimum": 1,
+      "title": "Size Bytes",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "request_key",
+    "filename",
+    "media_type",
+    "size_bytes"
+  ],
+  "title": "AttachmentCreate",
+  "type": "object"
+}

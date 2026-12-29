@@ -1,0 +1,44 @@
+{
+  "$defs": {
+    "Digest": {
+      "maxLength": 128,
+      "minLength": 43,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "type": "string"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "会话创建响应 `data`。\n\n字段:\n    conversation_id（str）表示会话引用。\n    context_snapshot_ref（str）表示服务端生成的上下文快照引用。\n    context_snapshot_hash（str）表示上下文快照完整性摘要。\n    audit_ref（str）表示会话创建审计引用，不重复外层 `trace_id`。",
+  "properties": {
+    "audit_ref": {
+      "$ref": "#/$defs/WireSafeRef",
+      "description": "审计引用"
+    },
+    "context_snapshot_hash": {
+      "$ref": "#/$defs/Digest",
+      "description": "上下文快照摘要"
+    },
+    "context_snapshot_ref": {
+      "$ref": "#/$defs/WireSafeRef",
+      "description": "上下文快照引用"
+    },
+    "conversation_id": {
+      "$ref": "#/$defs/WireSafeRef",
+      "description": "会话引用"
+    }
+  },
+  "required": [
+    "conversation_id",
+    "context_snapshot_ref",
+    "context_snapshot_hash",
+    "audit_ref"
+  ],
+  "title": "ConversationCreateData",
+  "type": "object"
+}

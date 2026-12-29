@@ -1,0 +1,196 @@
+"""自动规划和任务调度共同使用真实会话、工作台成员及持久化操作记录。"""
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+
+from agent_contracts.runtime.execution_dispatch import (
+    ExternalCallDispatch,
+    ExternalCallKind,
+    record_external_dispatch,
+    record_model_usage,
+)
+from agent_contracts.runtime.native_model import ModelRequest, ModelTurn, ModelUsage, StructuredModelRequest
+from agent_contracts.tasks.models import TaskFinish
+from app.infrastructure.postgres import PostgresDatabase
+from tests.integration.business_workbench.parallel_support import ROOT, WorkbenchRuntime
+from tests.integration.business_workbench.test_collaboration import _await, _done
+from tests.integration.business_workbench.workbench_api_support import isolate_task_dependencies
+from tests.unit.tasks.support import native_assistant_turn, task_answer_turn
+
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("prevalidated_windows_private_acl")]
+
+
+def _request() -> dict[str, Any]:
+    """显式选择两个已发布角色，不允许目录中其他条目参与。"""
+    return {"operation_id": "coop_" + uuid4().hex, "goal": "整理春季活动的准备清单，汇总为团队简报。",
+            "participants": [{"agent_id": key, "version": 1} for key in ("writing", "report")]}
+
+
+async def _respond(content: str) -> ModelTurn:
+    """模拟网关的派发和用量回执，验证账号、合同和幂等状态均已登记。"""
+    invocation = "model_" + uuid4().hex
+    await record_external_dispatch(ExternalCallDispatch(ExternalCallKind.MODEL, invocation, "a" * 64))
+    await record_model_usage(invocation, ModelUsage(input_tokens=21, output_tokens=40))
+    return native_assistant_turn(content)
+
+
+def test_automatic_goal_matches_selected_agents_and_replays_once(
+    tmp_path: Path, postgres_test_databases: dict[str, PostgresDatabase], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """一次目标自动规划和汇总，重传不派发模型，重启后仍只读取原组。"""
+    model = isolate_task_dependencies(monkeypatch)
+    calls: list[str] = []
+
+    async def answer(request: ModelRequest) -> ModelTurn:
+        """规划模型只获得当前公开专长；执行模型仍走独立受理与任务来源核验。"""
+        if "拆解用户目标" in request.messages[0].content_text:
+            calls.append("plan")
+            assert not request.tools
+            payload = json.loads(request.messages[1].content_text)
+            assert [item["名称"] for item in payload["候选人"]] == ["写作助手", "报告撰写助手"]
+            assert payload["可交付成果"] == ["会话正文", "工作台文件"]
+            assert payload["附件"] == [] and payload["已选前置结果数"] == 0 and payload["执行时须全部参与"]
+            assert "permitted_accounts" not in str(payload) and "instructions" not in str(payload)
+            return await _respond(json.dumps({"decision": {"steps": [
+                {"agent": 1, "goal": "列出活动清单"}, {"agent": 2, "goal": "整理简报", "needs": [1]},
+            ]}}))
+        # 规划使用结构化结果。执行中每个步骤均可直接追问，不需用空正文换取工具。
+        assert not isinstance(request, StructuredModelRequest)
+        assert any(t.tool_ref == "task.ask_user" for t in request.tools)
+        if "整理简报" in request.messages[-1].content_text:
+            calls.append("report")
+            assert "交付步骤" in request.messages[0].content_text
+            assert any(command["goal"] in item.content_text for item in request.messages)
+            materials = [item for item in request.messages if item.tool_ref == "collaboration_inputs"]
+            assert len(materials) == 1
+            assert json.loads(materials[0].content_text) == {"drafts": [{"ordinal": 1, "text": "备好材料。"}]}
+            assert all("备好材料" not in m.content_text for m in request.messages if m.role == "assistant")
+            return await _respond("请团队成员按时备好材料。")
+        assert "中间步骤" in request.messages[0].content_text
+        objective, step = [m.content_text for m in request.messages if m.role == "user"]
+        assert command["goal"] in objective and step == "列出活动清单"
+        assert not any(m.tool_ref == "collaboration_inputs" for m in request.messages)
+        calls.append("draft")
+        return await _respond("备好材料。")
+
+    model.generate_turn.side_effect = answer
+    runtime = WorkbenchRuntime(tmp_path, postgres_test_databases)
+    quota = replace(runtime.plan.request_governance, message_account_rate_limit_per_minute=2,
+                    message_conversation_rate_limit_per_minute=2)
+    runtime.plan = replace(runtime.plan, request_governance=quota)
+    with runtime.start() as client:
+        path = f"/conversations/{client.create()}/collaborations"
+        command = _request()
+        response = client.post(path + "/plan", **command)
+        assert response["status"] == "planned", response
+        group = response["group"]["group_ref"]
+        assert client.post(path + "/plan", **command)["group"]["group_ref"] == group
+        result = _await(client, path + "/" + group, _done)
+        assert result["state"] == "completed", result["nodes"]
+        assert result["plan"]["mode"] == "auto"
+        assert client.submit(path + "/plan", command | {"goal": "已改动"}).status_code == 409
+    with runtime.start() as client:
+        assert client.post(path + "/plan", **command)["group"]["state"] == "completed"
+        # 已完成的两个分支用完本分钟账号额度。重新登录后可以重放，另开会话不能多发一条。
+        denied = client.submit(f"/conversations/{client.create()}/messages", {
+            "message_text": "不应派发", "idempotency_key_ref": "idem_account_limit", "parallel": True,
+        })
+        assert denied.status_code == 429 and 0 < int(denied.headers["retry-after"]) <= 60
+        assert calls == ["plan", "draft", "report"]
+
+
+def test_question_and_malformed_proposal_do_not_start_tasks(
+    tmp_path: Path, postgres_test_databases: dict[str, PostgresDatabase], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """追问、未授权角色、无效结构和未知结果均不启动执行任务，重传也不会第二次派发。"""
+    model = isolate_task_dependencies(monkeypatch)
+    replies = iter([
+        '{"question":"简报的目标读者是谁？"}',
+        '{"steps":[{"agent":6,"goal":"越权"}]}',
+        '{"steps":[{"agent":1,"goal":"读取","mcp":{"plugin_ids":["new"]}}]}',
+        '{"steps":[{"agent":1,"goal":"整理"},{"agent":2,"goal":"归纳","needs":[1]}]}',
+    ])
+
+    async def answer(request: ModelRequest) -> ModelTurn:
+        """响应四次不同的显式请求。"""
+        return await _respond('{"decision":' + next(replies) + '}')
+
+    model.generate_turn.side_effect = answer
+    runtime = WorkbenchRuntime(tmp_path, postgres_test_databases)
+    with runtime.start() as client:
+        path = f"/conversations/{client.create()}/collaborations"
+        forged = _request() | {"participants": [{"agent_id": "writing", "version": 77}]}
+        assert client.submit(path + "/plan", forged).status_code == 403
+        for expected in ("clarification", "manual", "manual", "planned"):
+            payload = _request() | {"execute": False}
+            reply = client.post(path + "/plan", **payload)
+            assert reply["status"] == expected, reply
+            assert client.post(path + "/plan", **payload) == reply
+            if expected == "clarification":
+                assert reply["question"] == "简报的目标读者是谁？"
+        assert client.get(path)["items"] == [] and not client.get("/tasks")["items"]
+        assert model.generate_turn.await_count == 4
+
+
+def test_rollout_limits_reject_new_requests_but_keep_history(
+    tmp_path: Path, postgres_test_databases: dict[str, PostgresDatabase], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """收紧新任务入口后，既有组可查可收束，目录关闭仍按原授权读取先前结果。"""
+    model = isolate_task_dependencies(monkeypatch)
+
+    async def answer(request: ModelRequest) -> ModelTurn:
+        """不允许关闭自动规划后发生任何实际的模型规划。"""
+        assert "拆解用户目标" not in request.messages[0].content_text
+        return await task_answer_turn(request, TaskFinish(answer="按约定完成。"))
+
+    model.generate_turn.side_effect = answer
+    runtime = WorkbenchRuntime(tmp_path, postgres_test_databases)
+    original = runtime.plan
+    runtime.plan = replace(original, conversation=replace(original.conversation, workbench_collaboration_mode="manual"))
+    command = {"operation_id": "coop_" + uuid4().hex, "goal": "安排活动",
+               "steps": [{"key": "a", "goal": "确认活动", "agent": {"agent_id": "writing", "version": 1}}]}
+    with runtime.start() as client:
+        chat = "/conversations/" + client.create()
+        path = chat + "/collaborations"
+        assert client.get("/agents")["collaboration_mode"] == "manual"
+        assert client.submit(path + "/plan", _request()).status_code == 409
+        assert client.submit(path, command | {"mode": "auto"}).status_code == 409
+        assert not client.get(path)["items"] and not model.generate_turn.called
+        group = client.post(path, **command)["group_ref"]
+        view = _await(client, path + "/" + group, _done)
+        assert view["state"] == "completed"
+        task = "/tasks/" + view["nodes"][0]["task_ref"]
+        assert client.get(task + "/progress")["branch"]["key"] == "a"
+    runtime.plan = replace(original, conversation=replace(original.conversation, workbench_collaboration_mode="paused"))
+    with runtime.start() as client:
+        assert client.get("/agents")["collaboration_mode"] == "paused"
+        assert client.post(path, **command)["group_ref"] == group
+        another = command | {"operation_id": "coop_" + uuid4().hex}
+        assert client.submit(path, another).status_code == 409
+        assert client.submit(path + "/plan", _request()).status_code == 409
+        assert client.get(path + "/" + group) == view
+        assert model.generate_turn.await_count == 1
+    runtime.plan = replace(original, conversation=replace(original.conversation, workbench_agents_enabled=False))
+    with runtime.start() as client:
+        boot = client.get("/bootstrap")
+        assert not boot["agents_enabled"] and boot["parallel_task_limit"] == 0
+        assert client.http.get(ROOT + "/agents").status_code == 503
+        assert client.submit(path, another).status_code == 503
+        assert client.submit(chat + "/messages", {
+            "message_text": "请回答", "idempotency_key_ref": "idempotent_paused",
+            "agent": {"agent_id": "writing", "version": 1},
+        }).status_code == 503
+        assert client.submit(chat + "/messages", {
+            "message_text": "请回答", "idempotency_key_ref": "idempotent_parallel_paused", "parallel": True,
+        }).status_code == 403
+        assert client.get(task)["agent"]["name"] == "写作助手"
+        assert "按约定完成" in str(client.get(task + "/result")["outputs"])
+        assert model.generate_turn.await_count == 1
+        ordinary = client.post(chat + "/messages", message_text="普通对话", idempotency_key_ref="idempotent_plain")
+        assert client.stream(ordinary["display"]["cards"][0]["task_ref"])["state"] == "completed"
+        assert model.generate_turn.await_count == 2

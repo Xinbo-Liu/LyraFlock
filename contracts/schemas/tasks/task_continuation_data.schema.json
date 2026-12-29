@@ -1,0 +1,37 @@
+{
+  "$defs": {
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "一次重试的固定受理回执；当前执行状态从任务读取。",
+  "properties": {
+    "accepted_revision": {
+      "title": "Accepted Revision",
+      "type": "integer"
+    },
+    "accepted_round_number": {
+      "title": "Accepted Round Number",
+      "type": "integer"
+    },
+    "previous_round_number": {
+      "title": "Previous Round Number",
+      "type": "integer"
+    },
+    "task_ref": {
+      "$ref": "#/$defs/WireSafeRef"
+    }
+  },
+  "required": [
+    "task_ref",
+    "previous_round_number",
+    "accepted_round_number",
+    "accepted_revision"
+  ],
+  "title": "TaskContinuationData",
+  "type": "object"
+}

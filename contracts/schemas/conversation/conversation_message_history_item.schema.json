@@ -1,0 +1,407 @@
+{
+  "$defs": {
+    "ConversationMessageDisplay": {
+      "additionalProperties": false,
+      "description": "消息前端展示模型。\n\n字段:\n    cards（list[DisplayCard]）表示受理回执的任务关联卡片或已核权结果的业务卡片。\n    attachments（list[MessageAttachment]）表示随用户消息发送的会话文件。",
+      "properties": {
+        "attachments": {
+          "description": "此消息附送的会话文件",
+          "items": {
+            "$ref": "#/$defs/MessageAttachment"
+          },
+          "maxItems": 8,
+          "title": "Attachments",
+          "type": "array"
+        },
+        "cards": {
+          "description": "展示卡片",
+          "items": {
+            "$ref": "#/$defs/DisplayCard"
+          },
+          "maxItems": 20,
+          "title": "Cards",
+          "type": "array"
+        }
+      },
+      "title": "ConversationMessageDisplay",
+      "type": "object"
+    },
+    "DisplayAction": {
+      "additionalProperties": false,
+      "description": "消息展示交互按钮。\n\n字段:\n    action_ref（str）表示按钮引用，用于关联同一展示卡片中的交互按钮。\n    label（str）表示按钮主文本。\n    description（str）表示按钮辅助说明。\n    submit_text（str）表示点击按钮后提交到消息入口的文本。",
+      "properties": {
+        "action_ref": {
+          "$ref": "#/$defs/WireSafeRef",
+          "description": "按钮引用"
+        },
+        "description": {
+          "description": "按钮说明",
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "label": {
+          "description": "按钮文本",
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "submit_text": {
+          "description": "按钮提交文本",
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Submit Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_ref",
+        "label",
+        "description",
+        "submit_text"
+      ],
+      "title": "DisplayAction",
+      "type": "object"
+    },
+    "DisplayCard": {
+      "additionalProperties": false,
+      "description": "展示会话消息中的受理提示或业务结果。关联任务的卡片保留消息产生时的任务轮次。\n\n插件结果卡片可附带摘要。读取明细时使用原会话的结果引用，服务端核对结果归属与当前权限。",
+      "properties": {
+        "actions": {
+          "description": "交互按钮",
+          "items": {
+            "$ref": "#/$defs/DisplayAction"
+          },
+          "maxItems": 20,
+          "title": "Actions",
+          "type": "array"
+        },
+        "card_ref": {
+          "$ref": "#/$defs/WireSafeRef",
+          "description": "卡片引用"
+        },
+        "result_contract_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "指定明细阅读方式的原结果合同"
+        },
+        "result_path": {
+          "description": "插件指定的默认完整结果读取路径",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "minimum": 0,
+                "type": "integer"
+              }
+            ]
+          },
+          "title": "Result Path",
+          "type": "array"
+        },
+        "result_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "原会话已采用的完整工具结果引用"
+        },
+        "result_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "success",
+                "empty",
+                "degraded",
+                "failed",
+                "unavailable"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "原查询的业务结果状态",
+          "title": "Result Status"
+        },
+        "rows": {
+          "description": "表格行",
+          "items": {
+            "$ref": "#/$defs/DisplayRow"
+          },
+          "maxItems": 100,
+          "title": "Rows",
+          "type": "array"
+        },
+        "source_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "原查询报告的来源数，未知时省略",
+          "title": "Source Count"
+        },
+        "source_tool": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "产出该组结果的原工具"
+        },
+        "task_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "统一任务引用；受理不表示答案已经完成"
+        },
+        "task_round_number": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "消息绑定的任务轮次，历史不随当前轮次改写",
+          "title": "Task Round Number"
+        },
+        "text": {
+          "description": "卡片正文",
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "title": {
+          "description": "卡片标题",
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "card_ref",
+        "title",
+        "text"
+      ],
+      "title": "DisplayCard",
+      "type": "object"
+    },
+    "DisplayRow": {
+      "maxProperties": 40,
+      "minProperties": 1,
+      "patternProperties": {
+        "^[^\\r\\n]+$": {
+          "$ref": "#/$defs/DisplayRowValue"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 64,
+        "minLength": 1
+      },
+      "type": "object"
+    },
+    "DisplayRowValue": {
+      "anyOf": [
+        {
+          "maxLength": 4000,
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "MessageAttachment": {
+      "additionalProperties": false,
+      "description": "已随用户消息发送的原件，下载仍须会话授权。",
+      "properties": {
+        "attachment_ref": {
+          "$ref": "#/$defs/WireSafeRef"
+        },
+        "filename": {
+          "maxLength": 240,
+          "minLength": 1,
+          "title": "Filename",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attachment_ref",
+        "filename"
+      ],
+      "title": "MessageAttachment",
+      "type": "object"
+    },
+    "MessageFinishReason": {
+      "description": "公开会话使用的消息结束原因枚举。",
+      "enum": [
+        "completed",
+        "length_limit",
+        "task_handoff",
+        "cancelled",
+        "error",
+        "timeout",
+        "content_filtered"
+      ],
+      "title": "MessageFinishReason",
+      "type": "string"
+    },
+    "MessageRole": {
+      "description": "会话消息发言方枚举。",
+      "enum": [
+        "user",
+        "assistant"
+      ],
+      "title": "MessageRole",
+      "type": "string"
+    },
+    "QuestionReplyReference": {
+      "additionalProperties": false,
+      "description": "补答消息指向原问题，关系来自受理回执而非消息正文。",
+      "properties": {
+        "question_step_ref": {
+          "$ref": "#/$defs/WireSafeRef"
+        },
+        "round_number": {
+          "minimum": 1,
+          "title": "Round Number",
+          "type": "integer"
+        },
+        "task_ref": {
+          "$ref": "#/$defs/WireSafeRef"
+        }
+      },
+      "required": [
+        "task_ref",
+        "round_number",
+        "question_step_ref"
+      ],
+      "title": "QuestionReplyReference",
+      "type": "object"
+    },
+    "WireDateTime": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "会话历史中的可恢复消息。\n\n字段:\n    message_id（str）表示消息引用。\n    role（MessageRole）表示用户或助手发言方。\n    created_at（datetime）表示服务端记录的创建时间。\n    finish_reason（MessageFinishReason）表示消息结束原因。\n    citation_count（int）表示消息关联引用数量。\n    task_count（int）表示消息关联任务数量。\n    text（str）表示前端可恢复展示的用户可见文本。\n    display（ConversationMessageDisplay）记录用户附送的原件或已授权回答的展示卡片。",
+  "properties": {
+    "citation_count": {
+      "description": "引用数量",
+      "minimum": 0,
+      "title": "Citation Count",
+      "type": "integer"
+    },
+    "created_at": {
+      "$ref": "#/$defs/WireDateTime",
+      "description": "创建时间"
+    },
+    "display": {
+      "$ref": "#/$defs/ConversationMessageDisplay",
+      "description": "展示模型"
+    },
+    "finish_reason": {
+      "$ref": "#/$defs/MessageFinishReason",
+      "description": "消息结束原因"
+    },
+    "message_id": {
+      "$ref": "#/$defs/WireSafeRef",
+      "description": "消息引用"
+    },
+    "reply_to_question": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/QuestionReplyReference"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "role": {
+      "$ref": "#/$defs/MessageRole",
+      "description": "消息发言方"
+    },
+    "task_count": {
+      "description": "任务数量",
+      "minimum": 0,
+      "title": "Task Count",
+      "type": "integer"
+    },
+    "text": {
+      "default": "",
+      "description": "用户可见文本",
+      "maxLength": 64000,
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "message_id",
+    "role",
+    "finish_reason",
+    "citation_count",
+    "task_count"
+  ],
+  "title": "ConversationMessageHistoryItem",
+  "type": "object"
+}

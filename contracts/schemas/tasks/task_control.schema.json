@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "description": "控制操作携带观察到的版本，避免旧页面覆盖新的任务状态。",
+  "properties": {
+    "expected_revision": {
+      "minimum": 1,
+      "title": "Expected Revision",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "expected_revision"
+  ],
+  "title": "TaskControl",
+  "type": "object"
+}

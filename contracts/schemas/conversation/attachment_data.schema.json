@@ -1,0 +1,87 @@
+{
+  "$defs": {
+    "WireDateTime": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "原件可用性与内容识别独立；未采用的草稿带明确到期时间。",
+  "properties": {
+    "attachment_ref": {
+      "$ref": "#/$defs/WireSafeRef"
+    },
+    "conversation_id": {
+      "$ref": "#/$defs/WireSafeRef"
+    },
+    "expires_at": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WireDateTime"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "filename": {
+      "title": "Filename",
+      "type": "string"
+    },
+    "media_type": {
+      "enum": [
+        "image/png",
+        "image/jpeg",
+        "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      ],
+      "title": "Media Type",
+      "type": "string"
+    },
+    "sha256": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Sha256"
+    },
+    "size_bytes": {
+      "title": "Size Bytes",
+      "type": "integer"
+    },
+    "state": {
+      "enum": [
+        "pending",
+        "ready",
+        "attached"
+      ],
+      "title": "State",
+      "type": "string"
+    }
+  },
+  "required": [
+    "attachment_ref",
+    "conversation_id",
+    "filename",
+    "media_type",
+    "size_bytes",
+    "sha256",
+    "state",
+    "expires_at"
+  ],
+  "title": "AttachmentData",
+  "type": "object"
+}

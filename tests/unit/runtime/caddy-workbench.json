@@ -1,0 +1,401 @@
+{
+  "admin": {
+    "disabled": true,
+    "config": {
+      "persist": false
+    }
+  },
+  "logging": {
+    "logs": {
+      "access": {
+        "writer": {
+          "output": "stdout"
+        },
+        "encoder": {
+          "fields": {
+            "request": {
+              "filter": "delete"
+            },
+            "resp_headers": {
+              "filter": "delete"
+            },
+            "user_id": {
+              "filter": "delete"
+            },
+            "uuid": {
+              "filter": "delete"
+            }
+          },
+          "format": "filter",
+          "wrap": {
+            "format": "json"
+          }
+        },
+        "include": [
+          "http.log.access.access"
+        ]
+      },
+      "default": {
+        "exclude": [
+          "http.log.access.access"
+        ]
+      }
+    }
+  },
+  "apps": {
+    "http": {
+      "servers": {
+        "srv0": {
+          "listen": [
+            ":8080"
+          ],
+          "read_timeout": 15000000000,
+          "read_header_timeout": 5000000000,
+          "write_timeout": 60000000000,
+          "idle_timeout": 120000000000,
+          "max_header_bytes": 64000,
+          "routes": [
+            {
+              "handle": [
+                {
+                  "defaults": [
+                    "OTHER"
+                  ],
+                  "destinations": [
+                    "{safe_http_method}"
+                  ],
+                  "handler": "map",
+                  "mappings": [
+                    {
+                      "input": "GET",
+                      "outputs": [
+                        "GET"
+                      ]
+                    },
+                    {
+                      "input": "POST",
+                      "outputs": [
+                        "POST"
+                      ]
+                    },
+                    {
+                      "input": "PUT",
+                      "outputs": [
+                        "PUT"
+                      ]
+                    },
+                    {
+                      "input": "PATCH",
+                      "outputs": [
+                        "PATCH"
+                      ]
+                    },
+                    {
+                      "input": "DELETE",
+                      "outputs": [
+                        "DELETE"
+                      ]
+                    }
+                  ],
+                  "source": "{http.request.method}"
+                },
+                {
+                  "handler": "log_append",
+                  "key": "event_name",
+                  "value": "http.edge.request.completed"
+                },
+                {
+                  "handler": "log_append",
+                  "key": "direction",
+                  "value": "edge"
+                },
+                {
+                  "handler": "log_append",
+                  "key": "http_method",
+                  "value": "{safe_http_method}"
+                }
+              ]
+            },
+            {
+              "match": [
+                {
+                  "remote_ip": {
+                    "ranges": [
+                      "127.0.0.1/32",
+                      "192.0.2.10/32"
+                    ]
+                  }
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "headers",
+                          "response": {
+                            "deferred": true,
+                            "delete": [
+                              "Server"
+                            ],
+                            "set": {
+                              "Cache-Control": [
+                                "no-store"
+                              ],
+                              "Referrer-Policy": [
+                                "no-referrer"
+                              ],
+                              "X-Content-Type-Options": [
+                                "nosniff"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "group": "group2",
+                      "handle": [
+                        {
+                          "handler": "subroute",
+                          "routes": [
+                            {
+                              "handle": [
+                                {
+                                  "handler": "log_append",
+                                  "key": "route_class",
+                                  "value": "events"
+                                },
+                                {
+                                  "handler": "log_append",
+                                  "key": "trace_id",
+                                  "value": "{http.response.header.X-Trace-Id}"
+                                },
+                                {
+                                  "handler": "headers",
+                                  "response": {
+                                    "set": {
+                                      "Cache-Control": [
+                                        "no-store"
+                                      ],
+                                      "Content-Encoding": [
+                                        "identity"
+                                      ],
+                                      "X-Accel-Buffering": [
+                                        "no"
+                                      ]
+                                    }
+                                  }
+                                },
+                                {
+                                  "flush_interval": -1,
+                                  "handler": "reverse_proxy",
+                                  "headers": {
+                                    "request": {
+                                      "delete": [
+                                        "Forwarded",
+                                        "X-Forwarded-*",
+                                        "X-Real-IP"
+                                      ]
+                                    }
+                                  },
+                                  "transport": {
+                                    "compression": false,
+                                    "dial_timeout": 3000000000,
+                                    "protocol": "http",
+                                    "read_timeout": 60000000000,
+                                    "response_header_timeout": 15000000000,
+                                    "write_timeout": 10000000000
+                                  },
+                                  "upstreams": [
+                                    {
+                                      "dial": "backend:8000"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ],
+                      "match": [
+                        {
+                          "path_regexp": {
+                            "name": "answer_stream",
+                            "pattern": "^/business-workbench-api/v1/tasks/[A-Za-z0-9][A-Za-z0-9._:-]{0,255}/rounds/[1-9][0-9]*/stream$"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "group": "group2",
+                      "handle": [
+                        {
+                          "handler": "subroute",
+                          "routes": [
+                            {
+                              "handle": [
+                                {
+                                  "handler": "log_append",
+                                  "key": "route_class",
+                                  "value": "workbench"
+                                },
+                                {
+                                  "handler": "log_append",
+                                  "key": "trace_id",
+                                  "value": "{http.response.header.X-Trace-Id}"
+                                },
+                                {
+                                  "handler": "reverse_proxy",
+                                  "headers": {
+                                    "request": {
+                                      "delete": [
+                                        "Forwarded",
+                                        "X-Forwarded-*",
+                                        "X-Real-IP"
+                                      ]
+                                    }
+                                  },
+                                  "transport": {
+                                    "compression": false,
+                                    "dial_timeout": 3000000000,
+                                    "protocol": "http",
+                                    "read_timeout": 55000000000,
+                                    "response_header_timeout": 50000000000,
+                                    "write_timeout": 10000000000
+                                  },
+                                  "upstreams": [
+                                    {
+                                      "dial": "backend:8000"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ],
+                      "match": [
+                        {
+                          "path": [
+                            "/",
+                            "/assets/*",
+                            "/business-workbench-api",
+                            "/business-workbench-api/*"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "handle": [
+                        {
+                          "handler": "log_append",
+                          "key": "route_class",
+                          "value": "allowed_unknown"
+                        },
+                        {
+                          "handler": "log_append",
+                          "key": "trace_id",
+                          "value": "{http.request.uuid}"
+                        },
+                        {
+                          "handler": "headers",
+                          "response": {
+                            "set": {
+                              "X-Trace-Id": [
+                                "{http.request.uuid}"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "body": "Not Found",
+                          "handler": "static_response",
+                          "status_code": 404
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "log_append",
+                          "key": "route_class",
+                          "value": "source_denied"
+                        },
+                        {
+                          "handler": "log_append",
+                          "key": "trace_id",
+                          "value": "{http.request.uuid}"
+                        },
+                        {
+                          "handler": "headers",
+                          "response": {
+                            "set": {
+                              "X-Trace-Id": [
+                                "{http.request.uuid}"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "body": "Forbidden",
+                          "handler": "static_response",
+                          "status_code": 403
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "tls_connection_policies": [
+            {
+              "certificate_selection": {
+                "any_tag": [
+                  "cert0"
+                ]
+              },
+              "protocol_min": "tls1.2",
+              "protocol_max": "tls1.3"
+            }
+          ],
+          "automatic_https": {
+            "disable": true
+          },
+          "logs": {
+            "default_logger_name": "access"
+          },
+          "protocols": [
+            "h1",
+            "h2"
+          ]
+        }
+      }
+    },
+    "tls": {
+      "certificates": {
+        "load_files": [
+          {
+            "certificate": "/run/lyraflock-ai-edge-tls/server.crt",
+            "key": "/run/lyraflock-ai-edge-tls/server.key",
+            "tags": [
+              "cert0"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

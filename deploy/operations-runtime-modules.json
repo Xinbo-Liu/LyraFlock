@@ -1,0 +1,8 @@
+{
+  "version": 2,
+  "entry_modules": [
+    "scripts.operations.runtime.config_preflight",
+    "scripts.operations.runtime.tls_edge_probe",
+    "scripts.operations.runtime.volume_layout"
+  ]
+}

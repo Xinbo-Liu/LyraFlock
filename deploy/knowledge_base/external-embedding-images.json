@@ -1,0 +1,13 @@
+{
+  "sha256:b0cd2968a2a73b39043c52d6eb9c7ec9aed10ea205a4a68b07eebeac0e0b1198": {
+    "sha256:9badd3eed14ab6af50cde5f53c91b9ab8abe65cc9366252418e2d73752f64164": "tei-embedding-runtime-1.9.4",
+    "sha256:bfbf3f7e5e4f6cf964a93ab64065de157c5d64ffb95e3b39fe58cb72d676990c": "tei-embedding-runtime-1.9.3"
+  },
+  "sha256:fccdf3f56882a247cdc58db315271087ac81d3ac093bdf6403799d63c4a1509a": {
+    "sha256:9badd3eed14ab6af50cde5f53c91b9ab8abe65cc9366252418e2d73752f64164": "tei-embedding-runtime-1.9.4",
+    "sha256:bfbf3f7e5e4f6cf964a93ab64065de157c5d64ffb95e3b39fe58cb72d676990c": "tei-embedding-runtime-1.9.3"
+  },
+  "sha256:8fb4c4ed0d24a08cf8a27088cd531ef9121354ed4aff263cbc61f89a6446aa26": {
+    "sha256:8ce0330d3eae11511627a5b3eeef7001f76970ad3633d771147b57915c021dd7": "tei-cpu-1.9.4"
+  }
+}

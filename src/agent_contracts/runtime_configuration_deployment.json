@@ -1,0 +1,527 @@
+{
+  "deployment_export_fields": {
+    "LYRAFLOCK_AI_APP_NAME": {
+      "field_name": "app_name",
+      "group": "Server",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "omitted"
+    },
+    "LYRAFLOCK_AI_APP_VERSION": {
+      "field_name": "app_version",
+      "group": "Server",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "omitted"
+    },
+    "LYRAFLOCK_AI_AUDIT_RETENTION_SECONDS": {
+      "field_name": "audit_retention_seconds",
+      "group": "Audit",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_BIND_HOST": {
+      "field_name": "bind_host",
+      "group": "Server",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "omitted"
+    },
+    "LYRAFLOCK_AI_BUILD_COMMIT": {
+      "field_name": "build_commit",
+      "group": "Server",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "omitted"
+    },
+    "LYRAFLOCK_AI_BUILD_TIME": {
+      "field_name": "build_time",
+      "group": "Server",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "omitted"
+    },
+    "LYRAFLOCK_AI_CONVERSATION_DELETED_RETENTION_SECONDS": {
+      "field_name": "conversation_deleted_retention_seconds",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_CONVERSATION_DETAIL_DEFAULT_MESSAGE_LIMIT": {
+      "field_name": "conversation_detail_default_message_limit",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_CONVERSATION_DETAIL_MAX_MESSAGE_LIMIT": {
+      "field_name": "conversation_detail_max_message_limit",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_CONVERSATION_LIST_DEFAULT_LIMIT": {
+      "field_name": "conversation_list_default_limit",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_CONVERSATION_LIST_MAX_LIMIT": {
+      "field_name": "conversation_list_max_limit",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_CONVERSATION_MAX_MESSAGES": {
+      "field_name": "conversation_max_messages",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_CONVERSATION_POSTGRES_SECRET_FILE": {
+      "field_name": "conversation_postgres_secret_file",
+      "group": "Storage",
+      "input_kind": "secret_file_reference",
+      "local_path": true,
+      "value_kind": "path_reference"
+    },
+    "LYRAFLOCK_AI_DEPLOY_PLATFORM": {
+      "field_name": "deploy_platform",
+      "group": "Server",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "omitted"
+    },
+    "LYRAFLOCK_AI_DEPLOY_PROFILE": {
+      "field_name": "deploy_profile",
+      "group": "Server",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "omitted"
+    },
+    "LYRAFLOCK_AI_ENVIRONMENT": {
+      "field_name": "environment",
+      "group": "Server",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "omitted"
+    },
+    "LYRAFLOCK_AI_LOG_LEVEL": {
+      "allowed_values": [
+        "critical",
+        "error",
+        "warning",
+        "info"
+      ],
+      "field_name": "log_level",
+      "group": "Server",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "literal"
+    },
+    "LYRAFLOCK_AI_MANAGED_ARTIFACT_RETENTION_DAYS": {
+      "field_name": "managed_artifact_retention_days",
+      "group": "Audit",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_MESSAGE_ACCOUNT_RATE_LIMIT_PER_MINUTE": {
+      "field_name": "message_account_rate_limit_per_minute",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_MESSAGE_CONCURRENCY_LEASE_SECONDS": {
+      "field_name": "message_concurrency_lease_seconds",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_MESSAGE_CONVERSATION_CONCURRENCY_LIMIT": {
+      "field_name": "message_conversation_concurrency_limit",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_MESSAGE_CONVERSATION_RATE_LIMIT_PER_MINUTE": {
+      "field_name": "message_conversation_rate_limit_per_minute",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_MESSAGE_EXECUTION_DEADLINE_SECONDS": {
+      "field_name": "message_execution_deadline_seconds",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_MESSAGE_GLOBAL_CONCURRENCY_LIMIT": {
+      "field_name": "message_global_concurrency_limit",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_MESSAGE_IDEMPOTENCY_IN_PROGRESS_TTL_SECONDS": {
+      "field_name": "message_idempotency_in_progress_ttl_seconds",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_MESSAGE_IDEMPOTENCY_RETENTION_SECONDS": {
+      "field_name": "message_idempotency_retention_seconds",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_MESSAGE_LEASE_HEARTBEAT_SECONDS": {
+      "field_name": "message_lease_heartbeat_seconds",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_MESSAGE_RATE_WINDOW_SECONDS": {
+      "field_name": "message_rate_window_seconds",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_MODEL_GATEWAY_ADDITIONAL_MODELS": {
+      "field_name": "model_gateway_additional_models",
+      "group": "Model",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "omitted"
+    },
+    "LYRAFLOCK_AI_MODEL_GATEWAY_CREDENTIAL_FILE": {
+      "field_name": "model_gateway_credential_file",
+      "group": "Model",
+      "input_kind": "secret_file_reference",
+      "local_path": true,
+      "value_kind": "path_reference"
+    },
+    "LYRAFLOCK_AI_MODEL_GATEWAY_MAX_CONCURRENCY": {
+      "field_name": "model_gateway_max_concurrency",
+      "group": "Model",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_MODEL_GATEWAY_PROVIDER_OPTIONS": {
+      "field_name": "model_gateway_provider_options",
+      "group": "Model",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "omitted"
+    },
+    "LYRAFLOCK_AI_MODEL_GATEWAY_PROVIDER_REF": {
+      "field_name": "model_gateway_provider_ref",
+      "group": "Model",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "omitted"
+    },
+    "LYRAFLOCK_AI_MODEL_GATEWAY_TEMPERATURE": {
+      "field_name": "model_gateway_temperature",
+      "group": "Model",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "number"
+    },
+    "LYRAFLOCK_AI_MODEL_GATEWAY_TIMEOUT_SECONDS": {
+      "field_name": "model_gateway_timeout_seconds",
+      "group": "Model",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "number"
+    },
+    "LYRAFLOCK_AI_MODEL_RESOURCE_LOCK_DIRECTORY": {
+      "field_name": "model_resource_lock_directory",
+      "group": "Model",
+      "input_kind": "value",
+      "local_path": true,
+      "value_kind": "path_reference"
+    },
+    "LYRAFLOCK_AI_PLUGIN_CONFIGURATION_FILE": {
+      "field_name": "plugin_configuration_file",
+      "group": "Server",
+      "input_kind": "value",
+      "local_path": true,
+      "value_kind": "path_reference"
+    },
+    "LYRAFLOCK_AI_PORT": {
+      "field_name": "port",
+      "group": "Server",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_RELOAD": {
+      "field_name": "reload",
+      "group": "Server",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "boolean"
+    },
+    "LYRAFLOCK_AI_SERVICE_CODE": {
+      "field_name": "service_code",
+      "group": "Server",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "omitted"
+    },
+    "LYRAFLOCK_AI_STORAGE_BACKUP_KEY_FILE": {
+      "field_name": "storage_backup_key_file",
+      "group": "Storage",
+      "input_kind": "secret_file_reference",
+      "local_path": true,
+      "value_kind": "path_reference"
+    },
+    "LYRAFLOCK_AI_STORAGE_BLOCK_RATIO": {
+      "field_name": "storage_block_ratio",
+      "group": "Storage",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "number"
+    },
+    "LYRAFLOCK_AI_STORAGE_DISK_BLOCK_FREE_BYTES": {
+      "field_name": "storage_disk_block_free_bytes",
+      "group": "Storage",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_STORAGE_DISK_BLOCK_FREE_RATIO": {
+      "field_name": "storage_disk_block_free_ratio",
+      "group": "Storage",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "number"
+    },
+    "LYRAFLOCK_AI_STORAGE_DISK_WARNING_FREE_BYTES": {
+      "field_name": "storage_disk_warning_free_bytes",
+      "group": "Storage",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_STORAGE_DISK_WARNING_FREE_RATIO": {
+      "field_name": "storage_disk_warning_free_ratio",
+      "group": "Storage",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "number"
+    },
+    "LYRAFLOCK_AI_STORAGE_GENERATION": {
+      "field_name": "storage_generation",
+      "group": "Storage",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "omitted"
+    },
+    "LYRAFLOCK_AI_STORAGE_MAINTENANCE_BATCH_SIZE": {
+      "field_name": "storage_maintenance_batch_size",
+      "group": "Storage",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_STORAGE_MAINTENANCE_INTERVAL_SECONDS": {
+      "field_name": "storage_maintenance_interval_seconds",
+      "group": "Storage",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_STORAGE_MAINTENANCE_MAX_BATCHES": {
+      "field_name": "storage_maintenance_max_batches",
+      "group": "Storage",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_STORAGE_MAX_BYTES": {
+      "field_name": "storage_max_bytes",
+      "group": "Storage",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_STORAGE_WARNING_RATIO": {
+      "field_name": "storage_warning_ratio",
+      "group": "Storage",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "number"
+    },
+    "LYRAFLOCK_AI_TASK_ACTIVE_CHILDREN": {
+      "field_name": "task_active_children",
+      "group": "Agent",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_TASK_DELEGATION_DEPTH": {
+      "field_name": "task_delegation_depth",
+      "group": "Agent",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_TASK_DELEGATION_LIMIT": {
+      "field_name": "task_delegation_limit",
+      "group": "Agent",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_TASK_INPUT_LIMIT_BYTES": {
+      "field_name": "task_input_limit_bytes",
+      "group": "Agent",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_TASK_MODEL_CALL_LIMIT": {
+      "field_name": "task_model_call_limit",
+      "group": "Agent",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_TASK_TIMEOUT_SECONDS": {
+      "field_name": "task_timeout_seconds",
+      "group": "Agent",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_TASK_TOOL_CALL_LIMIT": {
+      "field_name": "task_tool_call_limit",
+      "group": "Agent",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_WB_IDENTITY_POSTGRES_SECRET_FILE": {
+      "field_name": "wb_identity_postgres_secret_file",
+      "group": "Storage",
+      "input_kind": "secret_file_reference",
+      "local_path": true,
+      "value_kind": "path_reference"
+    },
+    "LYRAFLOCK_AI_WB_OCR_POSTGRES_SECRET_FILE": {
+      "field_name": "wb_ocr_postgres_secret_file",
+      "group": "Storage",
+      "input_kind": "secret_file_reference",
+      "local_path": true,
+      "value_kind": "path_reference"
+    },
+    "LYRAFLOCK_AI_WB_UPLOAD_POSTGRES_SECRET_FILE": {
+      "field_name": "wb_upload_postgres_secret_file",
+      "group": "Storage",
+      "input_kind": "secret_file_reference",
+      "local_path": true,
+      "value_kind": "path_reference"
+    },
+    "LYRAFLOCK_AI_WORKBENCH_ACCOUNT_ACTIVE_TASKS": {
+      "field_name": "workbench_account_active_tasks",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    },
+    "LYRAFLOCK_AI_WORKBENCH_AGENTS_ENABLED": {
+      "field_name": "workbench_agents_enabled",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "boolean"
+    },
+    "LYRAFLOCK_AI_WORKBENCH_COLLABORATION_MODE": {
+      "allowed_values": [
+        "paused",
+        "manual",
+        "auto"
+      ],
+      "field_name": "workbench_collaboration_mode",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "literal"
+    },
+    "LYRAFLOCK_AI_WORKBENCH_CONVERSATION_ACTIVE_TASKS": {
+      "field_name": "workbench_conversation_active_tasks",
+      "group": "Conversation",
+      "input_kind": "value",
+      "local_path": false,
+      "value_kind": "integer"
+    }
+  },
+  "operator_environment_defaults": {
+    "LYRAFLOCK_AI_AUDIT_RETENTION_SECONDS": "604800",
+    "LYRAFLOCK_AI_CONVERSATION_DELETED_RETENTION_SECONDS": "604800",
+    "LYRAFLOCK_AI_CONVERSATION_DETAIL_DEFAULT_MESSAGE_LIMIT": "100",
+    "LYRAFLOCK_AI_CONVERSATION_DETAIL_MAX_MESSAGE_LIMIT": "200",
+    "LYRAFLOCK_AI_CONVERSATION_LIST_DEFAULT_LIMIT": "50",
+    "LYRAFLOCK_AI_CONVERSATION_LIST_MAX_LIMIT": "100",
+    "LYRAFLOCK_AI_CONVERSATION_MAX_MESSAGES": "2000",
+    "LYRAFLOCK_AI_ENVIRONMENT": "local",
+    "LYRAFLOCK_AI_MANAGED_ARTIFACT_RETENTION_DAYS": "7",
+    "LYRAFLOCK_AI_MESSAGE_ACCOUNT_RATE_LIMIT_PER_MINUTE": "60",
+    "LYRAFLOCK_AI_MESSAGE_CONCURRENCY_LEASE_SECONDS": "120",
+    "LYRAFLOCK_AI_MESSAGE_CONVERSATION_CONCURRENCY_LIMIT": "1",
+    "LYRAFLOCK_AI_MESSAGE_CONVERSATION_RATE_LIMIT_PER_MINUTE": "20",
+    "LYRAFLOCK_AI_MESSAGE_EXECUTION_DEADLINE_SECONDS": "45",
+    "LYRAFLOCK_AI_MESSAGE_GLOBAL_CONCURRENCY_LIMIT": "4",
+    "LYRAFLOCK_AI_MESSAGE_IDEMPOTENCY_IN_PROGRESS_TTL_SECONDS": "180",
+    "LYRAFLOCK_AI_MESSAGE_IDEMPOTENCY_RETENTION_SECONDS": "604800",
+    "LYRAFLOCK_AI_MESSAGE_LEASE_HEARTBEAT_SECONDS": "30",
+    "LYRAFLOCK_AI_MESSAGE_RATE_WINDOW_SECONDS": "60",
+    "LYRAFLOCK_AI_MODEL_GATEWAY_ADDITIONAL_MODELS": "",
+    "LYRAFLOCK_AI_MODEL_GATEWAY_MAX_CONCURRENCY": "1",
+    "LYRAFLOCK_AI_MODEL_GATEWAY_PROVIDER_OPTIONS": "",
+    "LYRAFLOCK_AI_MODEL_GATEWAY_PROVIDER_REF": "",
+    "LYRAFLOCK_AI_MODEL_GATEWAY_TEMPERATURE": "0.2",
+    "LYRAFLOCK_AI_MODEL_GATEWAY_TIMEOUT_SECONDS": "30",
+    "LYRAFLOCK_AI_MODEL_RESOURCE_LOCK_DIRECTORY": "",
+    "LYRAFLOCK_AI_STORAGE_BLOCK_RATIO": "0.95",
+    "LYRAFLOCK_AI_STORAGE_DISK_BLOCK_FREE_BYTES": "1073741824",
+    "LYRAFLOCK_AI_STORAGE_DISK_BLOCK_FREE_RATIO": "0.05",
+    "LYRAFLOCK_AI_STORAGE_DISK_WARNING_FREE_BYTES": "2147483648",
+    "LYRAFLOCK_AI_STORAGE_DISK_WARNING_FREE_RATIO": "0.1",
+    "LYRAFLOCK_AI_STORAGE_MAINTENANCE_BATCH_SIZE": "100",
+    "LYRAFLOCK_AI_STORAGE_MAINTENANCE_INTERVAL_SECONDS": "3600",
+    "LYRAFLOCK_AI_STORAGE_MAINTENANCE_MAX_BATCHES": "10",
+    "LYRAFLOCK_AI_STORAGE_MAX_BYTES": "4294967296",
+    "LYRAFLOCK_AI_STORAGE_WARNING_RATIO": "0.8",
+    "LYRAFLOCK_AI_TASK_ACTIVE_CHILDREN": "2",
+    "LYRAFLOCK_AI_TASK_DELEGATION_DEPTH": "2",
+    "LYRAFLOCK_AI_TASK_DELEGATION_LIMIT": "4",
+    "LYRAFLOCK_AI_TASK_INPUT_LIMIT_BYTES": "262144",
+    "LYRAFLOCK_AI_TASK_MODEL_CALL_LIMIT": "96",
+    "LYRAFLOCK_AI_TASK_TIMEOUT_SECONDS": "3600",
+    "LYRAFLOCK_AI_TASK_TOOL_CALL_LIMIT": "192",
+    "LYRAFLOCK_AI_WORKBENCH_ACCOUNT_ACTIVE_TASKS": "6",
+    "LYRAFLOCK_AI_WORKBENCH_AGENTS_ENABLED": "true",
+    "LYRAFLOCK_AI_WORKBENCH_COLLABORATION_MODE": "auto",
+    "LYRAFLOCK_AI_WORKBENCH_CONVERSATION_ACTIVE_TASKS": "4"
+  },
+  "schema": "lyraflockRuntimeConfigurationDeployment/v3"
+}

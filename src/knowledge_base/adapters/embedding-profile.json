@@ -1,0 +1,16 @@
+{
+  "dimension": 1024,
+  "distance": "Cosine",
+  "document_instruction": "",
+  "document_max_tokens": 512,
+  "model_component": "qwen3-embedding-0.6b",
+  "normalize": true,
+  "protocol": "tei_internal_http_v1",
+  "query_instruction": "Instruct: Retrieve passages that answer the question using the provided documents.\nQuery:{query}",
+  "query_max_tokens": 256,
+  "repository": "Qwen/Qwen3-Embedding-0.6B",
+  "revision": "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+  "runtime_component": "tei-embedding-runtime-1.9.4",
+  "schema_version": 1,
+  "vector_profile_digest": "sha256:f6ed626b648a053673deff7f1e93d261ea38ee1826f1629f590b00cb006cbb5f"
+}

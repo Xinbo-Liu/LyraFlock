@@ -1,0 +1,61 @@
+{
+  "$defs": {
+    "WireDateTime": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "健康检查 `data` 结构。\n\n字段:\n    service（str）表示脱敏服务标识。\n    version（str）表示当前应用版本。\n    build_commit（str）表示当前运行版本的短提交号。\n    build_time（str）表示构建时间；未注入时为空字符串。\n    status（HealthStatus）表示服务健康状态。\n    checked_at（datetime）表示服务端生成的 UTC 检查时间。",
+  "properties": {
+    "build_commit": {
+      "default": "local",
+      "description": "短提交号",
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Build Commit",
+      "type": "string"
+    },
+    "build_time": {
+      "default": "",
+      "description": "构建时间",
+      "maxLength": 80,
+      "minLength": 0,
+      "title": "Build Time",
+      "type": "string"
+    },
+    "checked_at": {
+      "$ref": "#/$defs/WireDateTime",
+      "description": "检查时间"
+    },
+    "service": {
+      "description": "脱敏服务标识",
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Service",
+      "type": "string"
+    },
+    "status": {
+      "const": "ok",
+      "description": "健康状态",
+      "title": "Status",
+      "type": "string"
+    },
+    "version": {
+      "description": "应用版本",
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "service",
+    "version",
+    "status"
+  ],
+  "title": "HealthData",
+  "type": "object"
+}

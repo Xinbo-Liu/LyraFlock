@@ -1,0 +1,178 @@
+# 仅声明已支持的平台与模块用途；版本、文件成员和摘要仍读取各自原锁。
+[platforms."linux/amd64"]
+python_platform = "x86_64-manylinux_2_35"
+builder_python_platform = "x86_64-manylinux_2_36"
+backend_python_platform = "x86_64-musllinux_1_2"
+npm_os = "linux"
+npm_cpu = "x64"
+npm_libc = "glibc"
+
+[platforms."windows/amd64"]
+python_platform = "x86_64-pc-windows-msvc"
+npm_os = "win32"
+npm_cpu = "x64"
+
+[modules."backend/runtime"]
+kind = "python"
+requires = ["toolchain/uv", "toolchain/python", "toolchain/packaging", "toolchain/uv-build"]
+
+[modules."backend/development"]
+kind = "python"
+dependency_groups = ["dev"]
+requires = ["toolchain/uv", "toolchain/python", "toolchain/packaging", "toolchain/uv-build"]
+
+[modules."backend/build"]
+kind = "python"
+platforms = ["linux/amd64"]
+python_purpose = "backend"
+extras = ["knowledge-base-import-build"]
+requires = ["toolchain/packaging", "backend/build-system", "backend/system-packages"]
+
+[modules."backend/system-packages"]
+kind = "system-packages"
+profile = "alpine"
+platforms = ["linux/amd64"]
+
+[modules."knowledge-base/system-packages"]
+kind = "system-packages"
+profile = "debian"
+platforms = ["linux/amd64"]
+
+[modules."backend/build-system"]
+kind = "build-backend"
+platforms = ["linux/amd64"]
+tool = "uv-build"
+python_purpose = "backend"
+archive_platform = "linux/amd64/musllinux_1_2"
+requires = ["toolchain/packaging"]
+
+[modules."knowledge-base/import-build"]
+kind = "python"
+platforms = ["linux/amd64"]
+python_purpose = "builder"
+extras = ["knowledge-base-import-build"]
+requires = ["toolchain/uv", "toolchain/python", "toolchain/packaging", "toolchain/uv-build"]
+
+[modules."knowledge-base/docling"]
+kind = "docling"
+platforms = ["linux/amd64"]
+
+[modules."knowledge-base/components"]
+kind = "components"
+platforms = ["linux/amd64"]
+
+[modules."knowledge-base/build-components"]
+kind = "build-components"
+platforms = ["linux/amd64"]
+
+[modules."knowledge-base/project-service"]
+kind = "project-image"
+build_input = "project"
+image_code = "project-service"
+platforms = ["linux/amd64"]
+requires = ["toolchain/uv", "knowledge-base/system-packages"]
+
+[modules."knowledge-base/docling-worker"]
+kind = "project-image"
+build_input = "parser"
+image_code = "docling-worker"
+platforms = ["linux/amd64"]
+requires = ["toolchain/uv", "knowledge-base/system-packages"]
+
+[modules."backend/components"]
+kind = "supply-components"
+platforms = ["linux/amd64"]
+
+[modules."backend/gateway-build"]
+kind = "go-cache"
+tool = "caddy"
+builder_image = "gateway_builder"
+build_module = "deploy/gateway"
+platforms = ["linux/amd64"]
+
+[modules."knowledge-base/models"]
+kind = "models"
+
+[modules."knowledge-base/clamav-signatures"]
+kind = "signature-database"
+database = "clamav"
+
+[modules."frontend/workbench"]
+kind = "npm"
+lock = "frontend/package-lock.json"
+requires = ["toolchain/node", "toolchain/npm"]
+
+[modules."toolchain/packaging"]
+kind = "packaging"
+
+[modules."toolchain/uv"]
+kind = "tool"
+tool = "uv"
+[modules."toolchain/uv".entrypoints."linux/amd64"]
+uv = "{archive_stem}/uv"
+uvx = "{archive_stem}/uvx"
+[modules."toolchain/uv".entrypoints."windows/amd64"]
+uv = "uv.exe"
+uvx = "uvx.exe"
+
+[modules."toolchain/python"]
+kind = "tool"
+tool = "python"
+[modules."toolchain/python".entrypoints."linux/amd64"]
+python = "python/bin/python"
+[modules."toolchain/python".entrypoints."windows/amd64"]
+python = "python/python.exe"
+
+[modules."toolchain/node"]
+kind = "tool"
+tool = "node"
+[modules."toolchain/node".entrypoints."linux/amd64"]
+node = "{archive_stem}/bin/node"
+[modules."toolchain/node".entrypoints."windows/amd64"]
+node = "{archive_stem}/node.exe"
+
+[modules."toolchain/npm"]
+kind = "tool"
+tool = "npm"
+[modules."toolchain/npm".entrypoints."linux/amd64"]
+npm = "package/bin/npm-cli.js"
+npx = "package/bin/npx-cli.js"
+[modules."toolchain/npm".entrypoints."windows/amd64"]
+npm = "package/bin/npm-cli.js"
+npx = "package/bin/npx-cli.js"
+
+[modules."toolchain/powershell"]
+kind = "tool"
+tool = "powershell"
+[modules."toolchain/powershell".entrypoints."linux/amd64"]
+pwsh = "pwsh"
+[modules."toolchain/powershell".entrypoints."windows/amd64"]
+pwsh = "pwsh.exe"
+
+[modules."toolchain/oras"]
+kind = "tool"
+tool = "oras"
+[modules."toolchain/oras".entrypoints."linux/amd64"]
+oras = "oras"
+[modules."toolchain/oras".entrypoints."windows/amd64"]
+oras = "oras.exe"
+
+[modules."toolchain/buildx"]
+kind = "buildx"
+tool = "buildx"
+platforms = ["linux/amd64"]
+native_format = "executable"
+[modules."toolchain/buildx".entrypoints."linux/amd64"]
+buildx = "docker-buildx"
+
+[modules."toolchain/caddy"]
+kind = "tool"
+tool = "caddy"
+platforms = ["linux/amd64"]
+[modules."toolchain/caddy".entrypoints."linux/amd64"]
+caddy = "caddy"
+
+[modules."toolchain/uv-build"]
+kind = "build-backend"
+tool = "uv-build"
+requires = ["toolchain/packaging"]

@@ -1,0 +1,499 @@
+{
+  "$defs": {
+    "CapabilityCategory": {
+      "description": "能力类别枚举。",
+      "enum": [
+        "chat",
+        "business",
+        "material",
+        "system"
+      ],
+      "title": "CapabilityCategory",
+      "type": "string"
+    },
+    "CapabilityItem": {
+      "additionalProperties": false,
+      "description": "能力目录项。\n\n字段:\n    capability_id（str）表示能力目录中的稳定公开引用。\n    category（CapabilityCategory）表示能力所属类别。\n    title（str）表示用户可见能力名称。\n    summary（str）表示当前能力范围摘要。\n    status（CapabilityStatus）表示能力当前可用或受限状态。\n    entrypoint（str）表示能力的公开入口引用，不暴露真实 URL、系统路径、代码路径或内部实现。\n    limitations（list[str]）表示关联的公开限制项引用。\n    example_messages（list[str]）表示安全示例或受限边界示例文本。",
+      "properties": {
+        "capability_id": {
+          "description": "能力引用",
+          "minLength": 1,
+          "title": "Capability Id",
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/CapabilityCategory",
+          "description": "能力类别"
+        },
+        "entrypoint": {
+          "description": "入口引用",
+          "minLength": 1,
+          "title": "Entrypoint",
+          "type": "string"
+        },
+        "example_messages": {
+          "description": "示例文本",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 6,
+          "title": "Example Messages",
+          "type": "array"
+        },
+        "kind": {
+          "default": "system",
+          "description": "能力类型",
+          "enum": [
+            "conversation",
+            "tool",
+            "material",
+            "system"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "limitations": {
+          "description": "限制引用",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Limitations",
+          "type": "array"
+        },
+        "plugin_id": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "所属插件；内置能力为空",
+          "title": "Plugin Id"
+        },
+        "status": {
+          "$ref": "#/$defs/CapabilityStatus",
+          "description": "能力状态"
+        },
+        "summary": {
+          "description": "能力摘要",
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Summary",
+          "type": "string"
+        },
+        "title": {
+          "description": "能力名称",
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "capability_id",
+        "category",
+        "title",
+        "summary",
+        "status",
+        "entrypoint"
+      ],
+      "title": "CapabilityItem",
+      "type": "object"
+    },
+    "CapabilityLimitation": {
+      "additionalProperties": false,
+      "description": "能力受限边界。\n\n字段:\n    limitation_id（str）表示限制项稳定公开引用。\n    title（str）表示用户可见限制名称。\n    reason（str）表示当前受限原因。\n    user_guidance（str）表示用户下一步可执行的补充方式。\n    blocked_by（list[str]）表示阻断该能力的公开来源引用。",
+      "properties": {
+        "blocked_by": {
+          "description": "阻断引用",
+          "items": {
+            "$ref": "#/$defs/WireSafeRef"
+          },
+          "maxItems": 32,
+          "title": "Blocked By",
+          "type": "array"
+        },
+        "limitation_id": {
+          "$ref": "#/$defs/WireSafeRef",
+          "description": "限制引用"
+        },
+        "reason": {
+          "description": "受限原因",
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "title": {
+          "description": "限制名称",
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "user_guidance": {
+          "description": "用户指引",
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "User Guidance",
+          "type": "string"
+        }
+      },
+      "required": [
+        "limitation_id",
+        "title",
+        "reason",
+        "user_guidance"
+      ],
+      "title": "CapabilityLimitation",
+      "type": "object"
+    },
+    "CapabilityStatus": {
+      "description": "能力公开状态枚举，与当前冻结 wire 的可用/受限两态保持一致。",
+      "enum": [
+        "available",
+        "limited"
+      ],
+      "title": "CapabilityStatus",
+      "type": "string"
+    },
+    "ConversationMessageDisplay": {
+      "additionalProperties": false,
+      "description": "消息前端展示模型。\n\n字段:\n    cards（list[DisplayCard]）表示受理回执的任务关联卡片或已核权结果的业务卡片。\n    attachments（list[MessageAttachment]）表示随用户消息发送的会话文件。",
+      "properties": {
+        "attachments": {
+          "description": "此消息附送的会话文件",
+          "items": {
+            "$ref": "#/$defs/MessageAttachment"
+          },
+          "maxItems": 8,
+          "title": "Attachments",
+          "type": "array"
+        },
+        "cards": {
+          "description": "展示卡片",
+          "items": {
+            "$ref": "#/$defs/DisplayCard"
+          },
+          "maxItems": 20,
+          "title": "Cards",
+          "type": "array"
+        }
+      },
+      "title": "ConversationMessageDisplay",
+      "type": "object"
+    },
+    "DisplayAction": {
+      "additionalProperties": false,
+      "description": "消息展示交互按钮。\n\n字段:\n    action_ref（str）表示按钮引用，用于关联同一展示卡片中的交互按钮。\n    label（str）表示按钮主文本。\n    description（str）表示按钮辅助说明。\n    submit_text（str）表示点击按钮后提交到消息入口的文本。",
+      "properties": {
+        "action_ref": {
+          "$ref": "#/$defs/WireSafeRef",
+          "description": "按钮引用"
+        },
+        "description": {
+          "description": "按钮说明",
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "label": {
+          "description": "按钮文本",
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "submit_text": {
+          "description": "按钮提交文本",
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Submit Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_ref",
+        "label",
+        "description",
+        "submit_text"
+      ],
+      "title": "DisplayAction",
+      "type": "object"
+    },
+    "DisplayCard": {
+      "additionalProperties": false,
+      "description": "展示会话消息中的受理提示或业务结果。关联任务的卡片保留消息产生时的任务轮次。\n\n插件结果卡片可附带摘要。读取明细时使用原会话的结果引用，服务端核对结果归属与当前权限。",
+      "properties": {
+        "actions": {
+          "description": "交互按钮",
+          "items": {
+            "$ref": "#/$defs/DisplayAction"
+          },
+          "maxItems": 20,
+          "title": "Actions",
+          "type": "array"
+        },
+        "card_ref": {
+          "$ref": "#/$defs/WireSafeRef",
+          "description": "卡片引用"
+        },
+        "result_contract_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "指定明细阅读方式的原结果合同"
+        },
+        "result_path": {
+          "description": "插件指定的默认完整结果读取路径",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "minimum": 0,
+                "type": "integer"
+              }
+            ]
+          },
+          "title": "Result Path",
+          "type": "array"
+        },
+        "result_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "原会话已采用的完整工具结果引用"
+        },
+        "result_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "success",
+                "empty",
+                "degraded",
+                "failed",
+                "unavailable"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "原查询的业务结果状态",
+          "title": "Result Status"
+        },
+        "rows": {
+          "description": "表格行",
+          "items": {
+            "$ref": "#/$defs/DisplayRow"
+          },
+          "maxItems": 100,
+          "title": "Rows",
+          "type": "array"
+        },
+        "source_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "原查询报告的来源数，未知时省略",
+          "title": "Source Count"
+        },
+        "source_tool": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "产出该组结果的原工具"
+        },
+        "task_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "统一任务引用；受理不表示答案已经完成"
+        },
+        "task_round_number": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "消息绑定的任务轮次，历史不随当前轮次改写",
+          "title": "Task Round Number"
+        },
+        "text": {
+          "description": "卡片正文",
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "title": {
+          "description": "卡片标题",
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "card_ref",
+        "title",
+        "text"
+      ],
+      "title": "DisplayCard",
+      "type": "object"
+    },
+    "DisplayRow": {
+      "maxProperties": 40,
+      "minProperties": 1,
+      "patternProperties": {
+        "^[^\\r\\n]+$": {
+          "$ref": "#/$defs/DisplayRowValue"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 64,
+        "minLength": 1
+      },
+      "type": "object"
+    },
+    "DisplayRowValue": {
+      "anyOf": [
+        {
+          "maxLength": 4000,
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "MessageAttachment": {
+      "additionalProperties": false,
+      "description": "已随用户消息发送的原件，下载仍须会话授权。",
+      "properties": {
+        "attachment_ref": {
+          "$ref": "#/$defs/WireSafeRef"
+        },
+        "filename": {
+          "maxLength": 240,
+          "minLength": 1,
+          "title": "Filename",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attachment_ref",
+        "filename"
+      ],
+      "title": "MessageAttachment",
+      "type": "object"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "能力目录响应 `data`。\n\n字段:\n    catalog_ref（str）表示能力目录版本引用。\n    summary（str）表示用户可见能力摘要。\n    items（list[CapabilityItem]）表示当前可公开的能力目录项。\n    limitations（list[CapabilityLimitation]）表示当前公开受限边界。\n    display（ConversationMessageDisplay）表示可复用于会话消息的展示卡片。",
+  "properties": {
+    "catalog_ref": {
+      "$ref": "#/$defs/WireSafeRef",
+      "description": "能力目录引用"
+    },
+    "display": {
+      "$ref": "#/$defs/ConversationMessageDisplay",
+      "description": "展示模型"
+    },
+    "items": {
+      "description": "能力目录项",
+      "items": {
+        "$ref": "#/$defs/CapabilityItem"
+      },
+      "maxItems": 512,
+      "minItems": 1,
+      "title": "Items",
+      "type": "array"
+    },
+    "limitations": {
+      "description": "受限边界",
+      "items": {
+        "$ref": "#/$defs/CapabilityLimitation"
+      },
+      "maxItems": 100,
+      "title": "Limitations",
+      "type": "array"
+    },
+    "summary": {
+      "description": "能力摘要",
+      "maxLength": 1000,
+      "minLength": 1,
+      "title": "Summary",
+      "type": "string"
+    }
+  },
+  "required": [
+    "catalog_ref",
+    "summary",
+    "items"
+  ],
+  "title": "CapabilityCatalogData",
+  "type": "object"
+}

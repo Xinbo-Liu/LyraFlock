@@ -1,0 +1,43 @@
+# 固定受跟踪文本的 LF 规范化。
+* text=auto eol=lf
+
+.gitattributes text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.ini text eol=lf
+*.js text eol=lf
+*.jsonl text eol=lf
+*.json text eol=lf
+*.jsx text eol=lf
+*.md text eol=lf
+*.mjs text eol=lf
+*.mts text eol=lf
+*.ps1 text eol=lf
+*.psm1 text eol=lf
+*.py text eol=lf
+*.sql text eol=lf
+*.toml text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.txt text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.sh text eol=lf
+*.cmd text eol=lf
+*.bat text eol=lf
+.gitignore text eol=lf
+.importlinter text eol=lf
+.node-version text eol=lf
+.nvmrc text eol=lf
+*.lock text eol=lf
+deploy/Caddyfile text eol=lf
+deploy/env.template text eol=lf
+deploy/*.Dockerfile text eol=lf
+deploy/*.Dockerfile.dockerignore text eol=lf
+deploy/gateway-entrypoint.sh text eol=lf
+.dockerignore text eol=lf
+
+# 这些原件的内部偏移和压缩字节必须原样保留。
+*.pdf binary
+*.xlsx binary
+*.png binary

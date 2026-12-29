@@ -1,0 +1,14 @@
+<!-- 从项目首页进入按使用、管理和开发组织的文档中心。 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 134 48" width="134" height="48" role="img" aria-label="文档中心">
+<title>文档中心</title>
+<style>
+.btn{fill:#f6f8fc;stroke:#c8d5e5}
+.label{color:#25456c}
+@media(prefers-color-scheme: dark){.btn{fill:#162436;stroke:#40536c}.label{color:#e4eeff}}
+</style>
+<rect class="btn" x="3.5" y="3.5" width="127" height="41" rx="9"/>
+<g class="label">
+  <g transform="translate(21 14.5) scale(.79)" stroke="currentColor" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></g>
+  <text x="48" y="29.7" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="16" font-weight="500" fill="currentColor">文档中心</text>
+</g>
+</svg>

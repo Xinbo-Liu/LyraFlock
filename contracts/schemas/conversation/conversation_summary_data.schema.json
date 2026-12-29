@@ -1,0 +1,59 @@
+{
+  "$defs": {
+    "WireDateTime": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "会话历史列表项。\n\n字段:\n    conversation_id（str）表示会话引用。\n    created_at（datetime）表示会话创建时间。\n    updated_at（datetime）表示会话最近更新时间。\n    message_count（int）表示会话消息数量。\n    last_message_preview（str）表示最近一条可读用户可见消息的短摘要；没有可读文本时为空字符串。\n    title（str）表示首条用户消息规范化后最多 20 字符的标题，空会话为“新对话”。",
+  "properties": {
+    "conversation_id": {
+      "$ref": "#/$defs/WireSafeRef",
+      "description": "会话引用"
+    },
+    "created_at": {
+      "$ref": "#/$defs/WireDateTime",
+      "description": "创建时间"
+    },
+    "last_message_preview": {
+      "default": "",
+      "description": "可读历史摘要或空字符串",
+      "maxLength": 80,
+      "title": "Last Message Preview",
+      "type": "string"
+    },
+    "message_count": {
+      "description": "消息数量",
+      "minimum": 0,
+      "title": "Message Count",
+      "type": "integer"
+    },
+    "title": {
+      "description": "首条用户消息规范化后的标题；空会话为新对话",
+      "maxLength": 20,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "updated_at": {
+      "$ref": "#/$defs/WireDateTime",
+      "description": "更新时间"
+    }
+  },
+  "required": [
+    "conversation_id",
+    "message_count",
+    "title"
+  ],
+  "title": "ConversationSummaryData",
+  "type": "object"
+}

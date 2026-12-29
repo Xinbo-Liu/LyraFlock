@@ -1,0 +1,188 @@
+{
+  "$defs": {
+    "ConversationMessageKnowledge": {
+      "additionalProperties": false,
+      "description": "原请求中的稳定空间和来源集合，重传不能重新选择当前活动资料。",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/MessageKnowledgeMode",
+          "default": "auto",
+          "description": "本条消息资料使用方式"
+        },
+        "source_refs": {
+          "description": "所选来源引用，界面排列不改变请求身份",
+          "items": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "space_ref": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "所选知识空间引用",
+          "title": "Space Ref"
+        }
+      },
+      "title": "ConversationMessageKnowledge",
+      "type": "object"
+    },
+    "ConversationMessageMcp": {
+      "additionalProperties": false,
+      "description": "规范化服务集合；空集合表示不发起新的 MCP 查询。",
+      "properties": {
+        "plugin_ids": {
+          "items": {
+            "$ref": "#/$defs/McpReference"
+          },
+          "maxItems": 256,
+          "title": "Plugin Ids",
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "title": "ConversationMessageMcp",
+      "type": "object"
+    },
+    "McpReference": {
+      "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$",
+      "type": "string"
+    },
+    "MessageKnowledgeMode": {
+      "description": "自动查证、明确资料用途或关闭文件库的请求枚举。",
+      "enum": [
+        "auto",
+        "required",
+        "disabled"
+      ],
+      "title": "MessageKnowledgeMode",
+      "type": "string"
+    },
+    "ModelProfileSelection": {
+      "additionalProperties": false,
+      "description": "用户明确选择的档位及看到它时的实例修订。",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/ReasoningMode"
+        },
+        "model_ref": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Model Ref",
+          "type": "string"
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mode",
+        "model_ref",
+        "revision"
+      ],
+      "title": "ModelProfileSelection",
+      "type": "object"
+    },
+    "ReasoningMode": {
+      "description": "平台认识的思考选项，各模型只开放已经声明的子集。",
+      "enum": [
+        "off",
+        "low",
+        "medium",
+        "xhigh"
+      ],
+      "title": "ReasoningMode",
+      "type": "string"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "独立任务沿用会话的资料选择范围，不接收身份、组织或授权结论。",
+  "properties": {
+    "attachment_refs": {
+      "items": {
+        "$ref": "#/$defs/WireSafeRef"
+      },
+      "maxItems": 8,
+      "title": "Attachment Refs",
+      "type": "array"
+    },
+    "conversation_id": {
+      "$ref": "#/$defs/WireSafeRef"
+    },
+    "goal": {
+      "anyOf": [
+        {
+          "maxLength": 16000,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Goal"
+    },
+    "knowledge": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConversationMessageKnowledge"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "mcp": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConversationMessageMcp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "model_profile": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ModelProfileSelection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "request_key": {
+      "$ref": "#/$defs/WireSafeRef"
+    }
+  },
+  "required": [
+    "request_key",
+    "conversation_id"
+  ],
+  "title": "TaskCreate",
+  "type": "object"
+}

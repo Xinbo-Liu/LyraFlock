@@ -1,0 +1,369 @@
+{
+  "$defs": {
+    "AmendTaskInteraction": {
+      "additionalProperties": false,
+      "description": "主动补充原任务，绑定所见轮次，普通执行进度不改变目标。",
+      "properties": {
+        "kind": {
+          "const": "amend_task",
+          "default": "amend_task",
+          "title": "Kind",
+          "type": "string"
+        },
+        "round_number": {
+          "minimum": 1,
+          "title": "Round Number",
+          "type": "integer"
+        },
+        "task_ref": {
+          "$ref": "#/$defs/WireSafeRef"
+        }
+      },
+      "required": [
+        "task_ref",
+        "round_number"
+      ],
+      "title": "AmendTaskInteraction",
+      "type": "object"
+    },
+    "AnswerTaskInteraction": {
+      "additionalProperties": false,
+      "description": "补答绑定用户实际看到的原任务、轮次与问题。",
+      "properties": {
+        "answer": {
+          "$ref": "#/$defs/TaskQuestionAnswerInput"
+        },
+        "expected_revision": {
+          "minimum": 1,
+          "title": "Expected Revision",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "answer_task",
+          "default": "answer_task",
+          "title": "Kind",
+          "type": "string"
+        },
+        "question_step_ref": {
+          "$ref": "#/$defs/WireSafeRef"
+        },
+        "round_number": {
+          "minimum": 1,
+          "title": "Round Number",
+          "type": "integer"
+        },
+        "task_ref": {
+          "$ref": "#/$defs/WireSafeRef"
+        }
+      },
+      "required": [
+        "task_ref",
+        "round_number",
+        "question_step_ref",
+        "expected_revision",
+        "answer"
+      ],
+      "title": "AnswerTaskInteraction",
+      "type": "object"
+    },
+    "ConversationMessageKnowledge": {
+      "additionalProperties": false,
+      "description": "原请求中的稳定空间和来源集合，重传不能重新选择当前活动资料。",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/MessageKnowledgeMode",
+          "default": "auto",
+          "description": "本条消息资料使用方式"
+        },
+        "source_refs": {
+          "description": "所选来源引用，界面排列不改变请求身份",
+          "items": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "space_ref": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "所选知识空间引用",
+          "title": "Space Ref"
+        }
+      },
+      "title": "ConversationMessageKnowledge",
+      "type": "object"
+    },
+    "ConversationMessageMcp": {
+      "additionalProperties": false,
+      "description": "规范化服务集合；空集合表示不发起新的 MCP 查询。",
+      "properties": {
+        "plugin_ids": {
+          "items": {
+            "$ref": "#/$defs/McpReference"
+          },
+          "maxItems": 256,
+          "title": "Plugin Ids",
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "title": "ConversationMessageMcp",
+      "type": "object"
+    },
+    "McpReference": {
+      "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$",
+      "type": "string"
+    },
+    "MessageKnowledgeMode": {
+      "description": "自动查证、明确资料用途或关闭文件库的请求枚举。",
+      "enum": [
+        "auto",
+        "required",
+        "disabled"
+      ],
+      "title": "MessageKnowledgeMode",
+      "type": "string"
+    },
+    "ModelProfileSelection": {
+      "additionalProperties": false,
+      "description": "用户明确选择的档位及看到它时的实例修订。",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/ReasoningMode"
+        },
+        "model_ref": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Model Ref",
+          "type": "string"
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mode",
+        "model_ref",
+        "revision"
+      ],
+      "title": "ModelProfileSelection",
+      "type": "object"
+    },
+    "NewTaskInteraction": {
+      "additionalProperties": false,
+      "description": "明确把本条消息作为新目标，不由模型猜测它是否补答历史任务。",
+      "properties": {
+        "expected_control_version": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Control Version"
+        },
+        "kind": {
+          "const": "new_task",
+          "default": "new_task",
+          "title": "Kind",
+          "type": "string"
+        },
+        "origin_task_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "selected_task_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "NewTaskInteraction",
+      "type": "object"
+    },
+    "ReasoningMode": {
+      "description": "平台认识的思考选项，各模型只开放已经声明的子集。",
+      "enum": [
+        "off",
+        "low",
+        "medium",
+        "xhigh"
+      ],
+      "title": "ReasoningMode",
+      "type": "string"
+    },
+    "TaskQuestionAnswerInput": {
+      "additionalProperties": false,
+      "description": "卡片选择与自由文本分别提交，选项标签由原问题决定。",
+      "properties": {
+        "selected_option_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(?![\\s\\S])",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Selected Option Id"
+        },
+        "text": {
+          "default": "",
+          "maxLength": 16000,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "title": "TaskQuestionAnswerInput",
+      "type": "object"
+    },
+    "WireIdempotencyRef": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "发送会话消息的请求体。\n\n字段:\n    message_text（str | None）用于新目标或主动补充。补答由 interaction.answer 提交选项身份与自由文本，\n        服务端按原选项生成会话回答记录。请求幂等身份使用规范摘要。\n    idempotency_key_ref（str | None）表示脱敏幂等引用，不得超过 128 字符，且不得包含 URL、路径或连接串。\n    knowledge（ConversationMessageKnowledge | None）表示本次资料选择；新目标携带或沿用短窗附件时，\n        仅显式选库才联用知识资料；无附件且未声明资料选择时采用会话默认范围。补答继承原任务范围。",
+  "properties": {
+    "attachment_refs": {
+      "description": "本次选择的会话私有附件",
+      "items": {
+        "$ref": "#/$defs/WireSafeRef"
+      },
+      "maxItems": 8,
+      "title": "Attachment Refs",
+      "type": "array"
+    },
+    "idempotency_key_ref": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WireIdempotencyRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "幂等引用"
+    },
+    "interaction": {
+      "description": "开始新目标、补充当前任务或回答原问题",
+      "discriminator": {
+        "mapping": {
+          "amend_task": "#/$defs/AmendTaskInteraction",
+          "answer_task": "#/$defs/AnswerTaskInteraction",
+          "new_task": "#/$defs/NewTaskInteraction"
+        },
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/NewTaskInteraction"
+        },
+        {
+          "$ref": "#/$defs/AnswerTaskInteraction"
+        },
+        {
+          "$ref": "#/$defs/AmendTaskInteraction"
+        }
+      ],
+      "title": "Interaction"
+    },
+    "knowledge": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConversationMessageKnowledge"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "本次资料选择；附件仅在显式选库时联用知识资料，无附件且未声明资料选择时采用会话默认范围"
+    },
+    "mcp": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConversationMessageMcp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "本次 MCP 服务选择；新任务未声明或为空时不发起 MCP 查询，补答继承原选择"
+    },
+    "message_text": {
+      "anyOf": [
+        {
+          "maxLength": 4000,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "新目标或主动补充的文字。回应追问通过 interaction.answer 提交",
+      "title": "Message Text"
+    },
+    "model_profile": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ModelProfileSelection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "新任务的模型档位与配置修订"
+    }
+  },
+  "title": "ConversationMessageCreate",
+  "type": "object"
+}

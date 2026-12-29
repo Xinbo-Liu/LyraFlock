@@ -1,0 +1,14 @@
+<!-- 从项目首页跳到快速开始，选择使用已有站点或自行部署。 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 134 48" width="134" height="48" role="img" aria-label="快速开始">
+<title>快速开始</title>
+<style>
+.btn{fill:#193c6b;stroke:#193c6b}
+.label{color:#ffffff}
+@media(prefers-color-scheme: dark){.btn{fill:#c5deff;stroke:#c5deff}.label{color:#142f50}}
+</style>
+<rect class="btn" x="3.5" y="3.5" width="127" height="41" rx="9"/>
+<g class="label">
+  <g transform="translate(94 14.5) scale(.79)" stroke="currentColor" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></g>
+  <text x="22" y="29.7" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="16" font-weight="600" fill="currentColor">快速开始</text>
+</g>
+</svg>

@@ -1,0 +1,50 @@
+/* 回收站持有页签、保留提示、空状态与回收目录布局；空间选择和业务操作继续由所属模块提供。 */
+.recycle-page { position: relative; container-type: inline-size; }
+.recycle-section { min-width: 0; max-width: 62rem; }
+.recycle-section .danger-confirm .reference span { display: inline-block; max-width: 100%; font-variant-numeric: tabular-nums; user-select: all; }
+.recycle-section .danger-confirm .reference { margin-top: 18px; font: var(--type-data); overflow-wrap: anywhere; }
+.recycle-status.restored { padding: 18px; background: var(--success-bg); font: var(--type-ui); border-radius: 10px; }
+.recycle-table td[data-label="恢复截止"] { color: var(--navy); font: var(--type-ui); font-variant-numeric: tabular-nums; }
+.material-trash .knowledge-scope-bar { align-items: center; background: var(--paper); border: 0; }
+.material-trash .knowledge-scope-current strong { font: var(--type-action); overflow-wrap: anywhere; }
+.recycle-toolbar { display: flex; align-items: center; justify-content: start; flex-wrap: wrap; gap: 12px 24px; margin: 24px 0; }
+.recycle-actions, .recycle-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.recycle-pagination { margin-top: 18px; }
+.recycle-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 16px 0; color: var(--success-ink); font: var(--type-data); }
+.recycle-error { margin: 16px 0; color: var(--control-danger); font: var(--type-data); }
+.recycle-empty { margin: 0; padding: clamp(32px, 6dvh, 64px) 18px;
+  text-align: center; color: var(--muted); font: var(--type-data); }
+.recycle-empty h2 { margin: 0; color: var(--ink); font: var(--type-heading); }
+.recycle-empty p { margin: 8px 0 0; font: var(--type-data); }
+.recycle-table-wrap { min-width: 0; overflow: auto; }
+.recycle-table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+.recycle-table td, .recycle-table th { padding: 12px; border-bottom: 1px solid var(--border); white-space: normal; overflow-wrap: anywhere; font: var(--type-data); }
+.recycle-table th { font: var(--type-data); font-weight: var(--weight-medium); }
+.recycle-table td > .control { margin-block: 3px; }
+.recycle-table .control + .control { margin-inline-start: 8px; }
+.recycle-table td > strong { font: var(--type-action); }
+.recycle-table td:first-child { width: 26%; }
+.recycle-table :is([data-label="回收时间"], [data-label="恢复截止"]) { text-wrap: balance; }
+.recycle-table :is(th, td):last-child { min-width: 13rem; text-align: right; }
+.recycle-table td:last-child > small { text-align: left; }
+.recycle-table small { display: block; margin-top: 6px; }
+.material-trash .recycle-table td { vertical-align: middle; }
+.material-trash .recycle-table details { margin-top: 6px; }
+
+.material-trash > p { color: var(--subtle); }
+.material-trash > .action-row { padding: 12px 0; }
+@container (max-width: 800px) {
+  .recycle-toolbar { gap: 8px 16px; margin: 14px 0; }
+  .recycle-toolbar strong { font: var(--type-data); color: var(--subtle); }
+  .recycle-table td[data-label="恢复截止"] { font: var(--type-action); }
+  .recycle-table, .recycle-table tbody, .recycle-table tr, .recycle-table td { display: block; width: 100%; }
+  .recycle-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+  .recycle-table tbody { display: grid; gap: 12px; }
+  .recycle-table tr { padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-panel); }
+  .recycle-table td { padding: 6px 0; border: 0; }
+  .recycle-table td:first-child { width: 100%; }
+  .recycle-table td:last-child { min-width: 0; text-align: start; padding-bottom: 0; margin-top: 4px; border-top: 1px solid var(--line); }
+  .recycle-table td:last-child::before { display: none; }
+  .material-trash .recycle-table td:empty { display: none; }
+  .recycle-table td:not(:first-child, :last-child)::before { content: attr(data-label); display: inline-block; margin-inline-end: 12px; color: var(--muted); font: var(--type-caption); }
+}

@@ -1,0 +1,507 @@
+{
+  "schema": "databaseDescriptions/v1",
+  "store": "workbench_accounts",
+  "objects": [
+    {
+      "kind": "column",
+      "identity": "account.account_ref",
+      "description": "账号稳定主键；改密、身份调整和停用均保留其资料归属与原操作责任。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account.authorization_revision",
+      "description": "组织、部门、角色或启停状态变化时递增，旧浏览器会话必须重新认证。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account.authorization_space_ref",
+      "description": "账号授权分区。跨组织变更时轮换，修改密码不会改变历史操作主体。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account.credential_revision",
+      "description": "密码修订号；重置或修改密码递增并撤销该账号全部会话，不改变业务权限。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account.department_ref",
+      "description": "服务端管理的当前部门引用；资料读取仍受当前组织和 ACL 限制。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account.enabled",
+      "description": "账号启停事实；停用撤销其全部会话，后台操作重新核对该事实。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account.login_attempts",
+      "description": "该账号当前窗口的尝试数，每分钟最多五次；成功登录或改密只重置此账号预算。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account.login_window_at",
+      "description": "该账号登录及改密失败预算窗口起点，UTC Unix epoch 微秒整数。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account.organization_context_ref",
+      "description": "当前组织由服务端确定。浏览器自报的组织不能替换此值。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account.password_hash",
+      "description": "包含参数和盐的 Argon2id 密码编码哈希；不保存明文密码，验证使用相同编码参数。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account.role",
+      "description": "固定角色：平台管理员可管理和读取全部资料，组织管理员可管理和读取本组织全部资料，普通成员按资料分享范围访问。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account.username",
+      "description": "全实例唯一的工作台登录名。会话和任务归属使用稳定账号标识。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account_audit.account_ref",
+      "description": "变更目标的稳定账号外键，供管理员筛选该账号的历史。",
+      "sources": [
+        "src/business_workbench/account_audit.py",
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account_audit.action",
+      "description": "已提交的动作类别，区分创建账号、身份调整、自助改密和密码重置。",
+      "sources": [
+        "src/business_workbench/account_audit.py",
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account_audit.actor_ref",
+      "description": "会话主体的稳定账号键。宿主初始化、恢复或重置凭据时为空。",
+      "sources": [
+        "src/business_workbench/account_audit.py",
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account_audit.audit_ref",
+      "description": "单次已提交变更的稳定审计引用，同一时刻的多条记录以该引用区分。",
+      "sources": [
+        "src/business_workbench/account_audit.py",
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account_audit.occurred_at",
+      "description": "服务端记录动作发生的 UTC 微秒时间，用于排序与七天保留窗口。",
+      "sources": [
+        "src/business_workbench/account_audit.py",
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account_audit.previous_revision",
+      "description": "该动作提交前的修订号。创建账号时为零，身份调整与凭据动作分别使用授权修订和凭据修订。",
+      "sources": [
+        "src/business_workbench/account_audit.py",
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account_audit.revision",
+      "description": "提交后的修订号，等于前一个修订号加一。与目标账号和动作组成唯一键。",
+      "sources": [
+        "src/business_workbench/account_audit.py",
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "account_audit.trace_id",
+      "description": "工作台请求的服务端反馈号。宿主发起的维护操作由服务端生成独立反馈号。",
+      "sources": [
+        "src/business_workbench/account_audit.py",
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "login_budget.attempts",
+      "description": "实例当前窗口的尝试总数，每分钟最多六十次；单账号成功不清零实例预算。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "login_budget.singleton",
+      "description": "实例防滥用预算唯一行；独立于每账号失败预算，未知用户名不会创建新预算行。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "login_budget.window_at",
+      "description": "当前登录预算窗口的起始时刻，以 UTC Unix epoch 微秒整数保存。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "mcp_preference.account_ref",
+      "description": "稳定账号主键，引用 account.account_ref；读取与修改均从当前会话确定账号。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "mcp_preference.organization_context_ref",
+      "description": "保存选择时账号所属的组织，与账号及服务标识共同确定一项偏好；跨组织后只读取当前组织的选择，原组织偏好仍保留。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "mcp_preference.plugin_id",
+      "description": "MCP 服务目录中的服务标识；存在该行表示默认选中，取消选择删除该行，服务暂不可用不删除偏好。",
+      "sources": [
+        "src/business_workbench/accounts.py",
+        "src/business_workbench/plugins.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "operation_origin.account_ref",
+      "description": "受理操作时已认证的工作台账户引用，后续归属查询使用原值。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "operation_origin.authorization_space_ref",
+      "description": "受理候选绑定的原授权分区。账号转入其他组织后，旧操作仍受原分区约束。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "operation_origin.bound_at",
+      "description": "来源绑定写入时刻，以 UTC Unix epoch 微秒整数保存。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "operation_origin.department_ref",
+      "description": "受理候选时固定的部门权限上限。后续调动不扩展旧操作的可用权限。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "operation_origin.operation_ref",
+      "description": "已受理知识操作的引用；与 request_digest 共同定位原始调用绑定。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "operation_origin.organization_context_ref",
+      "description": "受理时已核验的组织上下文引用；防止工作台操作跨组织换绑。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "operation_origin.request_digest",
+      "description": "该操作完整规范请求的 32 字节 SHA-256；不同请求摘要不能沿用原操作来源。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "operation_origin.role",
+      "description": "受理时的原管理角色上限；后台同时检查当前管理角色。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "operation_origin.scope_refs",
+      "description": "受理时的业务范围集合，按规范排序 JSON 保存；后台使用原范围与当前范围交集。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "session.account_ref",
+      "description": "关联会话所属账号的稳定外键。账号关联须使用此引用，修订号只在对应账号内解释。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "session.authorization_revision",
+      "description": "会话签发时授权修订；须与所属账号当前授权修订一致。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "session.created_at",
+      "description": "会话建立时刻，UTC Unix epoch 微秒整数；绝对会话期限从此时计算。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "session.credential_revision",
+      "description": "会话签发时密码修订；须与所属账号当前密码修订一致。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "session.csrf_token",
+      "description": "与当前会话绑定的 CSRF 校验值；修改请求须与对应 Header 一致，不作为账户密码。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "session.expires_at",
+      "description": "会话的绝对到期时刻，以 UTC Unix epoch 微秒整数保存。会话持续活动时同样受八小时上限约束。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "session.session_ref",
+      "description": "浏览器会话的稳定公开引用；Cookie 凭据摘要与该引用分开保存。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "session.token_digest",
+      "description": "随机浏览器 Cookie Token 的 UTF-8 字节 SHA-256，保存完整小写十六进制文本用于查找会话；原始 Cookie Token 不入库。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "session.used_at",
+      "description": "最近有效使用时刻，UTC Unix epoch 微秒整数；空闲期限据此判断。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "session_revocation.revoked_at",
+      "description": "撤销发生时刻，以 UTC Unix epoch 微秒整数保存。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "column",
+      "identity": "session_revocation.session_ref",
+      "description": "已明确撤销的浏览器会话引用；用于查询撤销事实，不保存凭据。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "constraint",
+      "identity": "account_audit.account_audit_account_ref_fkey",
+      "description": "账户审计的 account_ref 引用 wb_identity.account(account_ref)，指向被操作账户；actor_ref 另记操作者且不由此外键约束。仍有审计引用时不能直接物理删除被操作账户。",
+      "sources": [
+        "src/business_workbench/account_audit.py#AUDIT_DDL"
+      ]
+    },
+    {
+      "kind": "constraint",
+      "identity": "operation_origin.operation_origin_account_ref_fkey",
+      "description": "操作受理来源以 account_ref 引用 wb_identity.account(account_ref)，保存原受理主体的账户归属；仍有来源记录引用时不能直接物理删除该账户。",
+      "sources": [
+        "src/business_workbench/accounts.py#POSTGRES_DDL"
+      ]
+    },
+    {
+      "kind": "constraint",
+      "identity": "session.session_account_ref_fkey",
+      "description": "浏览器会话以 account_ref 引用 wb_identity.account(account_ref)，绑定登录账户的稳定身份；仍有会话引用时不能直接物理删除该账户。",
+      "sources": [
+        "src/business_workbench/accounts.py#POSTGRES_DDL"
+      ]
+    },
+    {
+      "kind": "schema",
+      "identity": "wb_identity",
+      "description": "存储工作台账号、浏览器会话和原始操作主体。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "index",
+      "identity": "account_audit_time",
+      "description": "按发生时刻与审计引用倒序读取最新记录，并支持时间窗口清理。",
+      "sources": [
+        "src/business_workbench/account_audit.py",
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "index",
+      "identity": "account_audit_trace",
+      "description": "由工作台反馈号定位对应的账号变更。",
+      "sources": [
+        "src/business_workbench/account_audit.py",
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "index",
+      "identity": "session_account",
+      "description": "按账号和创建时间读取有限会话，签发时只淘汰本账号超过上限的会话。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "index",
+      "identity": "session_expiry",
+      "description": "按浏览器会话绝对到期时刻清理过期记录，不延长空闲或绝对有效期。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "account",
+      "description": "工作台账号、凭据和账号预算。稳定账号标识关联会话，凭据和授权修订独立维护。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "account_audit",
+      "description": "工作台账户变更的事务审计。已提交动作与账号修订在同一事务落库，平台管理员可按反馈号或账号查询最近七天的记录。",
+      "sources": [
+        "src/business_workbench/account_audit.py",
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "login_budget",
+      "description": "实例级防滥用窗口；每账号预算保存在账号行，二者在同一短事务占用。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "mcp_preference",
+      "description": "每个账号按组织分别保存的 MCP 服务默认选择，供聊天初始化服务选择；实际调用仍核对当前服务状态与授权。",
+      "sources": [
+        "src/business_workbench/accounts.py",
+        "src/business_workbench/plugins.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "operation_origin",
+      "description": "受理候选与原主体及权限上限的不可变绑定；控制库实际受理摘要选择唯一候选，后台不得用当前登录替换。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "session",
+      "description": "按稳定账号外键保存浏览器会话。Cookie 只保存随机凭据，数据库保存摘要、CSRF、双修订和截止时间。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    },
+    {
+      "kind": "table",
+      "identity": "session_revocation",
+      "description": "已撤销工作台会话的引用及发生时刻，用于明确撤销与恢复后核验。",
+      "sources": [
+        "src/business_workbench/accounts.py"
+      ]
+    }
+  ]
+}

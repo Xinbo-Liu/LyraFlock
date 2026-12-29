@@ -1,0 +1,36 @@
+{
+  "additionalProperties": false,
+  "description": "定位原会话已采用的结果页；参数不能扩大原轮或当前权限。",
+  "properties": {
+    "data_path": {
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "minimum": 0,
+            "type": "integer"
+          }
+        ]
+      },
+      "title": "Data Path",
+      "type": "array"
+    },
+    "limit": {
+      "default": 128,
+      "maximum": 16000,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "start": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Start",
+      "type": "integer"
+    }
+  },
+  "title": "ToolResultRead",
+  "type": "object"
+}

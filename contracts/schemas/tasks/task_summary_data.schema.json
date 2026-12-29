@@ -1,0 +1,405 @@
+{
+  "$defs": {
+    "ConversationMessageMcp": {
+      "additionalProperties": false,
+      "description": "规范化服务集合；空集合表示不发起新的 MCP 查询。",
+      "properties": {
+        "plugin_ids": {
+          "items": {
+            "$ref": "#/$defs/McpReference"
+          },
+          "maxItems": 256,
+          "title": "Plugin Ids",
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "title": "ConversationMessageMcp",
+      "type": "object"
+    },
+    "McpReference": {
+      "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$",
+      "type": "string"
+    },
+    "ModelGeneration": {
+      "additionalProperties": false,
+      "description": "完整生成策略；思考与正文共用总输出额度，超时包含调用排队。",
+      "properties": {
+        "frequency_penalty": {
+          "title": "Frequency Penalty",
+          "type": "number"
+        },
+        "max_output_tokens": {
+          "title": "Max Output Tokens",
+          "type": "integer"
+        },
+        "min_p": {
+          "title": "Min P",
+          "type": "number"
+        },
+        "mode": {
+          "$ref": "#/$defs/ReasoningMode"
+        },
+        "presence_penalty": {
+          "title": "Presence Penalty",
+          "type": "number"
+        },
+        "preserve_thinking": {
+          "title": "Preserve Thinking",
+          "type": "boolean"
+        },
+        "repetition_penalty": {
+          "title": "Repetition Penalty",
+          "type": "number"
+        },
+        "seed": {
+          "title": "Seed",
+          "type": "integer"
+        },
+        "temperature": {
+          "title": "Temperature",
+          "type": "number"
+        },
+        "timeout_seconds": {
+          "title": "Timeout Seconds",
+          "type": "number"
+        },
+        "top_k": {
+          "title": "Top K",
+          "type": "integer"
+        },
+        "top_p": {
+          "title": "Top P",
+          "type": "number"
+        }
+      },
+      "required": [
+        "mode",
+        "max_output_tokens",
+        "timeout_seconds",
+        "temperature",
+        "top_p",
+        "presence_penalty",
+        "top_k",
+        "min_p",
+        "repetition_penalty",
+        "frequency_penalty",
+        "seed",
+        "preserve_thinking"
+      ],
+      "title": "ModelGeneration",
+      "type": "object"
+    },
+    "ReasoningMode": {
+      "description": "平台认识的思考选项，各模型只开放已经声明的子集。",
+      "enum": [
+        "off",
+        "low",
+        "medium",
+        "xhigh"
+      ],
+      "title": "ReasoningMode",
+      "type": "string"
+    },
+    "TaskControlDecisionData": {
+      "additionalProperties": false,
+      "description": "当前控制决定与原公开原因，不包含问题、草稿或内部异常。",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/WireDateTime"
+        },
+        "kind": {
+          "enum": [
+            "user_cancelled",
+            "task_superseded",
+            "continue_task",
+            "answer_task",
+            "amend_task"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "previous_reason_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Reason Code"
+        },
+        "round_number": {
+          "title": "Round Number",
+          "type": "integer"
+        },
+        "successor_task_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WireSafeRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind",
+        "at",
+        "round_number"
+      ],
+      "title": "TaskControlDecisionData",
+      "type": "object"
+    },
+    "TaskModelConfigurationData": {
+      "additionalProperties": false,
+      "description": "任务实际参数的公开投影，不返回服务端点、凭据或私有推理。",
+      "properties": {
+        "generation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelGeneration"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Revision"
+        },
+        "temperature": {
+          "title": "Temperature",
+          "type": "number"
+        },
+        "timeout_seconds": {
+          "title": "Timeout Seconds",
+          "type": "number"
+        }
+      },
+      "required": [
+        "revision",
+        "generation",
+        "timeout_seconds",
+        "temperature"
+      ],
+      "title": "TaskModelConfigurationData",
+      "type": "object"
+    },
+    "TaskQuestionOption": {
+      "additionalProperties": false,
+      "description": "一个问题内稳定的建议选项；标签是用户确认后提交的可读答案。",
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "label": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "option_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(?![\\s\\S])",
+          "title": "Option Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "option_id",
+        "label"
+      ],
+      "title": "TaskQuestionOption",
+      "type": "object"
+    },
+    "WireDateTime": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "任务元数据及可选补答问题；调用计量来自当前执行轮，问题读取仍须核来源权限。",
+  "properties": {
+    "control_decision": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TaskControlDecisionData"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "conversation_id": {
+      "$ref": "#/$defs/WireSafeRef"
+    },
+    "created_at": {
+      "$ref": "#/$defs/WireDateTime"
+    },
+    "goal": {
+      "title": "Goal",
+      "type": "string"
+    },
+    "mcp": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConversationMessageMcp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "model_calls": {
+      "title": "Model Calls",
+      "type": "integer"
+    },
+    "model_profile": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TaskModelConfigurationData"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "question": {
+      "anyOf": [
+        {
+          "maxLength": 4000,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Question"
+    },
+    "question_options": {
+      "items": {
+        "$ref": "#/$defs/TaskQuestionOption"
+      },
+      "maxItems": 6,
+      "title": "Question Options",
+      "type": "array"
+    },
+    "question_step_ref": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WireSafeRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "reason_code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reason Code"
+    },
+    "revision": {
+      "title": "Revision",
+      "type": "integer"
+    },
+    "round_number": {
+      "title": "Round Number",
+      "type": "integer"
+    },
+    "state": {
+      "enum": [
+        "queued",
+        "running",
+        "waiting_input",
+        "completed",
+        "cancelled",
+        "revoked",
+        "failed"
+      ],
+      "title": "State",
+      "type": "string"
+    },
+    "task_ref": {
+      "$ref": "#/$defs/WireSafeRef"
+    },
+    "tool_calls": {
+      "title": "Tool Calls",
+      "type": "integer"
+    },
+    "trace_id": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WireSafeRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "updated_at": {
+      "$ref": "#/$defs/WireDateTime"
+    }
+  },
+  "required": [
+    "task_ref",
+    "conversation_id",
+    "goal",
+    "state",
+    "revision",
+    "created_at",
+    "updated_at",
+    "round_number",
+    "model_calls",
+    "tool_calls"
+  ],
+  "title": "TaskSummaryData",
+  "type": "object"
+}

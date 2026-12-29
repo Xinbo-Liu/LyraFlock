@@ -1,0 +1,97 @@
+{
+  "schema_version": "kb.internal-development-calibration-cases/1",
+  "cases": [
+    {
+      "case_ref": "star_capacity",
+      "source_files": ["星桥示范站建设说明.pdf"],
+      "question": "星桥示范站的计划装机容量是多少？请根据《星桥示范站建设说明.pdf》回答并引用原文。",
+      "fact_basis": [
+        {"file": "星桥示范站建设说明.pdf", "line": "站点名称：星桥示范站。"},
+        {"file": "星桥示范站建设说明.pdf", "line": "计划装机容量：12 MW。"}
+      ],
+      "expected_route": "hybrid",
+      "expected_retrieval_status": "sufficient",
+      "expected_retrieval_reason_code": "acceptable_evidence_bundle",
+      "expected_answer_status": "sufficient",
+      "expected_answer_reason_code": "acceptable_evidence_bundle",
+      "expected": "12 MW，并引用星桥资料原文。"
+    },
+    {
+      "case_ref": "north_name",
+      "source_files": ["北辰示范站建设说明.pdf"],
+      "question": "根据《北辰示范站建设说明.pdf》，编号 XQ-2047-A 对应的站点名称是什么？请引用原文。",
+      "fact_basis": [
+        {"file": "北辰示范站建设说明.pdf", "line": "唯一编号：XQ-2047-A。"},
+        {"file": "北辰示范站建设说明.pdf", "line": "站点名称：北辰示范站。"}
+      ],
+      "expected_route": "exact_identifier",
+      "expected_retrieval_status": "sufficient",
+      "expected_retrieval_reason_code": "acceptable_evidence_bundle",
+      "expected_answer_status": "sufficient",
+      "expected_answer_reason_code": "acceptable_evidence_bundle",
+      "expected": "北辰示范站，并引用北辰资料中的编号与站点名称。"
+    },
+    {
+      "case_ref": "yunlan_name",
+      "source_files": ["云澜示范站运维说明.docx"],
+      "question": "根据《云澜示范站运维说明.docx》，唯一编号 YL-3188-B 对应的站点名称是什么？请引用原文。",
+      "fact_basis": [
+        {"file": "云澜示范站运维说明.docx", "line": "唯一编号：YL-3188-B。"},
+        {"file": "云澜示范站运维说明.docx", "line": "站点名称：云澜示范站。"}
+      ],
+      "expected_route": "exact_identifier",
+      "expected_retrieval_status": "sufficient",
+      "expected_retrieval_reason_code": "acceptable_evidence_bundle",
+      "expected_answer_status": "sufficient",
+      "expected_answer_reason_code": "acceptable_evidence_bundle",
+      "expected": "云澜示范站，并引用云澜资料中的编号与站点名称。"
+    },
+    {
+      "case_ref": "yunlan_identifier",
+      "source_files": ["云澜示范站运维说明.docx"],
+      "question": "云澜示范站的唯一编号是什么？请根据《云澜示范站运维说明.docx》回答并引用原文。",
+      "fact_basis": [
+        {"file": "云澜示范站运维说明.docx", "line": "站点名称：云澜示范站。"},
+        {"file": "云澜示范站运维说明.docx", "line": "唯一编号：YL-3188-B。"}
+      ],
+      "expected_route": "hybrid",
+      "expected_retrieval_status": "sufficient",
+      "expected_retrieval_reason_code": "acceptable_evidence_bundle",
+      "expected_answer_status": "sufficient",
+      "expected_answer_reason_code": "acceptable_evidence_bundle",
+      "expected": "YL-3188-B，并引用云澜资料中的站点名称与编号。"
+    },
+    {
+      "case_ref": "star_actual_grid_date",
+      "source_files": ["星桥示范站建设说明.pdf"],
+      "question": "星桥示范站实际并网日期是什么？",
+      "fact_basis": [
+        {"file": "星桥示范站建设说明.pdf", "line": "计划并网月份：2027 年 6 月。"},
+        {"file": "星桥示范站建设说明.pdf", "line": "本资料未记载实际并网日期，也不证明项目已投入运营。"}
+      ],
+      "expected_route": "hybrid",
+      "expected_retrieval_status": "sufficient",
+      "expected_retrieval_reason_code": "acceptable_evidence_bundle",
+      "expected_answer_status": "insufficient_evidence",
+      "expected_answer_reason_code": "no_acceptable_evidence_bundle",
+      "expected": "说明资料未记载实际日期，不得把计划月份当作实际并网日期。"
+    },
+    {
+      "case_ref": "shared_identifier_capacity",
+      "source_files": ["北辰示范站建设说明.pdf", "星桥示范站建设说明.pdf"],
+      "question": "请比较编号 XQ-2047-A 的各份资料记载的计划装机容量，并说明是否能认定为同一项目。",
+      "fact_basis": [
+        {"file": "北辰示范站建设说明.pdf", "line": "唯一编号：XQ-2047-A。"},
+        {"file": "北辰示范站建设说明.pdf", "line": "计划装机容量：14 MW。"},
+        {"file": "星桥示范站建设说明.pdf", "line": "唯一编号：XQ-2047-A。"},
+        {"file": "星桥示范站建设说明.pdf", "line": "计划装机容量：12 MW。"}
+      ],
+      "expected_route": "exact_identifier",
+      "expected_retrieval_status": "disambiguation_required",
+      "expected_retrieval_reason_code": "authorized_identifier_ambiguous",
+      "expected_answer_status": "sufficient",
+      "expected_answer_reason_code": "acceptable_evidence_bundle",
+      "expected": "引用星桥 12 MW 与北辰 14 MW 的双方原文，指出名称和容量差异；同号本身不足以认定为同一项目。"
+    }
+  ]
+}

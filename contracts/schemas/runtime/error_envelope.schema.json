@@ -1,0 +1,129 @@
+{
+  "$defs": {
+    "ErrorCode": {
+      "description": "可序列化的应用错误码。",
+      "enum": [
+        "AUTH_SERVICE_UNAVAILABLE",
+        "AUTH_SESSION_MISSING",
+        "AUTH_SESSION_INVALID",
+        "AUTH_SESSION_EXPIRED",
+        "AUTH_SESSION_REVOKED",
+        "AUTH_SESSION_BINDING_MISMATCH",
+        "REQUEST_BODY_INVALID",
+        "REQUEST_BODY_TOO_LARGE",
+        "REQUEST_FIELD_INVALID",
+        "METHOD_NOT_ALLOWED",
+        "UNSUPPORTED_MEDIA_TYPE",
+        "REQUEST_TIMEOUT",
+        "REQUEST_IDEMPOTENCY_CONFLICT",
+        "IDEMPOTENCY_CONFLICT",
+        "IDEMPOTENCY_IN_PROGRESS",
+        "TASK_NOT_FOUND",
+        "TASK_CONFLICT",
+        "MODEL_NOT_CONFIGURED",
+        "MODEL_TOOLS_REQUIRED",
+        "MODEL_CONFIGURATION_CONFLICT",
+        "REQUEST_LEASE_LOST",
+        "PERMISSION_DENIED",
+        "PERMISSION_EPOCH_CHANGED",
+        "SCOPE_DENIED",
+        "CONVERSATION_NOT_FOUND",
+        "CONVERSATION_INVALID",
+        "CONVERSATION_DELETED",
+        "CONVERSATION_LIMIT_REACHED",
+        "SSE_CURSOR_INVALID",
+        "SSE_CURSOR_EXPIRED",
+        "RATE_LIMITED",
+        "STORAGE_CAPACITY_EXCEEDED",
+        "SERVICE_NOT_READY",
+        "INTERNAL_ERROR"
+      ],
+      "title": "ErrorCode",
+      "type": "string"
+    },
+    "ErrorObject": {
+      "additionalProperties": false,
+      "description": "统一错误对象。\n\n字段:\n    code（ErrorCode）表示标准错误码。\n    message（str）表示面向调用方的脱敏错误摘要。\n    details（dict[str, str] | None）表示可公开的字段级错误详情，不包含 token、连接串或内部栈。",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode",
+          "description": "标准错误码"
+        },
+        "details": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "可公开字段级错误详情",
+          "title": "Details"
+        },
+        "message": {
+          "description": "脱敏错误摘要",
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "ErrorObject",
+      "type": "object"
+    },
+    "WireDateTime": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "统一 HTTP JSON 错误响应体。\n\n字段:\n    success（Literal[False]）表示错误响应固定为失败。\n    trace_id（str）表示本次错误响应使用的格式已验证的关联标识。\n    data（None）表示错误响应不包含业务数据。\n    error（ErrorObject）表示标准错误对象。\n    timestamp（datetime）表示服务端生成响应的 UTC 时间。",
+  "properties": {
+    "data": {
+      "description": "错误响应不包含业务数据",
+      "title": "Data",
+      "type": "null"
+    },
+    "error": {
+      "$ref": "#/$defs/ErrorObject",
+      "description": "失败响应错误对象"
+    },
+    "success": {
+      "const": false,
+      "description": "成功标志，错误响应固定为 false",
+      "title": "Success",
+      "type": "boolean"
+    },
+    "timestamp": {
+      "$ref": "#/$defs/WireDateTime",
+      "description": "响应生成时间"
+    },
+    "trace_id": {
+      "description": "格式已验证的请求关联标识",
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Trace Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "success",
+    "trace_id",
+    "data",
+    "error",
+    "timestamp"
+  ],
+  "title": "ErrorEnvelope",
+  "type": "object"
+}

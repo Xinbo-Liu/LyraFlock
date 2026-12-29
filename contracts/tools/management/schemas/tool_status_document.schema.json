@@ -1,0 +1,204 @@
+{
+  "$defs": {
+    "ToolInstanceEntry": {
+      "additionalProperties": false,
+      "description": "实例绑定与操作配置的投影；资源表示装配事实，不含用户授权或实时健康结论。",
+      "properties": {
+        "authorization_state": {
+          "const": "not_evaluated",
+          "default": "not_evaluated",
+          "title": "Authorization State",
+          "type": "string"
+        },
+        "available_operations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Available Operations",
+          "type": "array"
+        },
+        "bound": {
+          "title": "Bound",
+          "type": "boolean"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "model_visibility": {
+          "const": "not_evaluated",
+          "default": "not_evaluated",
+          "title": "Model Visibility",
+          "type": "string"
+        },
+        "resources": {
+          "additionalProperties": {
+            "enum": [
+              "initialized",
+              "unavailable",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "title": "Resources",
+          "type": "object"
+        },
+        "supported": {
+          "title": "Supported",
+          "type": "boolean"
+        },
+        "tool_ref": {
+          "title": "Tool Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_ref",
+        "supported",
+        "enabled",
+        "bound",
+        "available_operations",
+        "resources"
+      ],
+      "title": "ToolInstanceEntry",
+      "type": "object"
+    },
+    "ToolInstanceSnapshot": {
+      "additionalProperties": false,
+      "description": "组合根发布的诊断样本；sampled_at 为状态更新时间，失败或关闭时可沿用先前装配内容。\n\n资源只表示最近记录的装配事实；本样本不作为授权、运行快照或任务恢复输入。",
+      "properties": {
+        "configuration_hash": {
+          "title": "Configuration Hash",
+          "type": "string"
+        },
+        "definition_hash": {
+          "title": "Definition Hash",
+          "type": "string"
+        },
+        "instance_ref": {
+          "title": "Instance Ref",
+          "type": "string"
+        },
+        "process_id": {
+          "title": "Process Id",
+          "type": "integer"
+        },
+        "process_identity": {
+          "title": "Process Identity",
+          "type": "string"
+        },
+        "sampled_at": {
+          "format": "date-time",
+          "title": "Sampled At",
+          "type": "string"
+        },
+        "schema": {
+          "const": "lyraflockToolInstance/v1",
+          "default": "lyraflockToolInstance/v1",
+          "title": "Schema",
+          "type": "string"
+        },
+        "software_definition_hash": {
+          "title": "Software Definition Hash",
+          "type": "string"
+        },
+        "software_identity": {
+          "title": "Software Identity",
+          "type": "string"
+        },
+        "startup_ref": {
+          "title": "Startup Ref",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "starting",
+            "ready",
+            "stopped",
+            "failed"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "tools": {
+          "items": {
+            "$ref": "#/$defs/ToolInstanceEntry"
+          },
+          "title": "Tools",
+          "type": "array"
+        }
+      },
+      "required": [
+        "software_identity",
+        "instance_ref",
+        "startup_ref",
+        "process_id",
+        "process_identity",
+        "definition_hash",
+        "software_definition_hash",
+        "configuration_hash",
+        "sampled_at",
+        "state",
+        "tools"
+      ],
+      "title": "ToolInstanceSnapshot",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "核对就绪样本的实例、软件及存活进程身份；verified 不表示依赖实时健康。",
+  "properties": {
+    "exit_code": {
+      "default": 0,
+      "enum": [
+        0,
+        1,
+        2
+      ],
+      "title": "Exit Code",
+      "type": "integer"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Reason"
+    },
+    "schema": {
+      "const": "lyraflockToolStatus/v1",
+      "default": "lyraflockToolStatus/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "snapshot": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ToolInstanceSnapshot"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "status": {
+      "enum": [
+        "verified",
+        "unverifiable"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "status",
+    "reason"
+  ],
+  "title": "ToolStatusDocument",
+  "type": "object"
+}

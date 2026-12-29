@@ -1,0 +1,34 @@
+#!/bin/sh
+# 固定单次任务分发器：不读取 PATH、环境 payload 或兼容别名。
+if [ "$#" -eq 2 ] && [ "$2" = --diagnose-task ]; then
+    case "$1" in
+        kb-access-change-publish-once)
+            exec /opt/lyraflock-kb/venv/bin/python -m knowledge_base.workers.access_change_publish_once --diagnose-task
+            ;;
+        kb-qdrant-control-once)
+            exec /opt/lyraflock-kb/venv/bin/python -m knowledge_base.workers.qdrant_control_once --diagnose-task
+            ;;
+        *) exit 64 ;;
+    esac
+fi
+if [ "$#" -ne 1 ]; then
+    exit 64
+fi
+
+case "$1" in
+    kb-access-change-publish-once)
+        exec /opt/lyraflock-kb/venv/bin/python -m knowledge_base.workers.access_change_publish_once
+        ;;
+    kb-deletion-once)
+        exec /opt/lyraflock-kb/venv/bin/python -m app.composition.knowledge_maintenance
+        ;;
+    kb-qdrant-control-once)
+        exec /opt/lyraflock-kb/venv/bin/python -m knowledge_base.workers.qdrant_control_once
+        ;;
+    kb-import-build-worker)
+        exec /usr/local/libexec/lyraflock-kb/kb-import-build-worker-v1
+        ;;
+    *)
+        exit 64
+        ;;
+esac

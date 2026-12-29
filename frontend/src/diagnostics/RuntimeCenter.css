@@ -1,0 +1,138 @@
+/* 运行概况的摘要、日志筛选与时间线布局；输入和按钮外观由共享控件定义。 */
+.runtime-center { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; container-type: inline-size; }
+.runtime-note { color: var(--subtle); font: var(--type-data); }
+.runtime-system > summary { font: var(--type-action); }
+.runtime-system > summary strong { color: var(--warning-ink); }
+.runtime-system[open] > summary { margin-bottom: 14px; }
+.runtime-system .runtime-summary { margin-block: 12px; }
+.runtime-system .runtime-summary small { font: var(--type-data); text-wrap: pretty; }
+.runtime-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 20px 0; }
+.runtime-summary article { padding: 16px; background: var(--paper); border: 1px solid var(--border); border-radius: 12px; }
+.runtime-summary h2 { margin: 0 0 8px; color: var(--subtle); font: var(--type-action); }
+.runtime-summary strong { display: block; font: var(--type-heading); }
+.runtime-summary small { display: block; margin-top: 8px; color: var(--subtle); }
+.runtime-center .limited-box { margin-bottom: 12px; background: var(--warning-bg); color: var(--warning-ink); font: var(--type-data); text-wrap: pretty; }
+.runtime-center .limited-box strong { font: var(--type-action); }
+.runtime-center .limited-box ul { margin: 6px 0 0; padding-inline-start: 22px; }
+.runtime-readiness { margin-block: 12px 4px; font: var(--type-data); }
+.runtime-readiness summary { cursor: pointer; font-weight: var(--weight-medium); }
+.runtime-readiness .runtime-note { margin: 8px 0; text-wrap: pretty; }
+.runtime-readiness > summary { font: var(--type-action); }
+.readiness-header { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; margin: 8px 0; color: var(--subtle); }
+.readiness-header label { min-height: var(--control-height); cursor: pointer; }
+.runtime-readiness:not(:has(:checked)) table { max-width: 38rem; }
+.runtime-readiness:not(:has(:checked)) tr > :last-child { display: none; }
+.runtime-readiness tr:has(.readiness-issue) { background: var(--warning-bg); }
+.runtime-readiness .readiness-issue { color: var(--warning-ink); font-weight: var(--weight-strong); }
+.runtime-readiness table { width: 100%; border-collapse: collapse; text-align: left; font: var(--type-data); }
+.runtime-readiness th, .runtime-readiness td { overflow-wrap: anywhere; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+.runtime-readiness th { color: var(--subtle); font-weight: var(--weight-medium); }
+.runtime-timeline { padding: 0; list-style: none; }
+.runtime-timeline > li { padding: 12px 16px; margin: 8px 0; border: 1px solid var(--border); border-left: 3px solid var(--muted); border-radius: 8px; font: var(--type-data); }
+.runtime-timeline :is(li.level-error, li.level-critical) { border-left-color: var(--control-danger); }
+.runtime-timeline :is(.level-error, .level-critical) .runtime-event-title span { color: var(--control-danger); }
+.runtime-timeline :is(.level-error, .level-critical) .runtime-event-result > span:first-child { color: var(--control-danger); font-weight: var(--weight-strong); }
+.runtime-timeline li.level-warning { border-left-color: var(--warning-ink); }
+.runtime-event-title, .runtime-event-result, .runtime-event-refs { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; }
+.runtime-event-title strong { font: var(--type-subheading); }
+.runtime-event-title span { color: var(--subtle); font: var(--type-data); }
+.runtime-event-title time { color: var(--ink); font: var(--type-data); }
+.runtime-event-title time, .runtime-log-help time { display: inline-block; max-width: 100%; font-variant-numeric: tabular-nums; text-wrap: balance; }
+.runtime-timeline p { margin: 6px 0; }
+.runtime-event-refs > span { max-width: 100%; }
+.runtime-event-refs { margin-top: 10px; font: var(--type-data); }
+.runtime-timeline > li > .control { text-align: left; font: var(--type-data); }
+.runtime-event-result:not(:empty) { margin-top: 6px; }
+.runtime-event-result:empty, .runtime-event-refs:empty { display: none; }
+.runtime-timeline summary { width: fit-content; cursor: pointer; color: var(--link); }
+.runtime-timeline details { margin-top: 6px; }
+@container (min-width: 54rem) {
+  .runtime-timeline > li { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); column-gap: 20px; align-items: baseline; }
+  .runtime-timeline > li > * { grid-column: 1 / -1; min-width: 0; }
+  .runtime-timeline > li > .control { justify-self: start; }
+  .runtime-event-title:has(+ .runtime-event-result:not(:empty)) { grid-column: 1; }
+  .runtime-event-title time { order: -1; }
+  .runtime-timeline .runtime-event-result:not(:empty) { grid-column: 2; margin: 0; }
+}
+.runtime-decision { color: var(--navy); font-weight: var(--weight-strong); }
+
+.runtime-empty { margin: 12px 0; background: #fff; border-radius: var(--radius-control); padding: clamp(16px, 4dvh, 48px) 12px; text-align: center; color: var(--subtle); font: var(--type-ui); text-wrap: balance; }
+.runtime-empty strong { display: block; color: var(--ink); font: var(--type-subheading); margin-bottom: 6px; }
+.runtime-log-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 12px; }
+.runtime-log-heading:not(:first-child) { margin-top: 16px; }
+.runtime-log-heading h2 { margin: 0; font: var(--type-heading); }
+.runtime-center > details + .runtime-log-controls { margin-top: 16px; }
+.runtime-log-controls { margin-bottom: var(--item-gap); padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--paper); }
+.runtime-filters > summary { font: var(--type-action); overflow-wrap: anywhere; }
+.runtime-filters > summary span { color: var(--subtle); font: var(--type-data); }
+.runtime-filters[open] > summary { margin-bottom: 12px; }
+.runtime-log-controls form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; max-width: 68rem; }
+.runtime-log-controls form > .action-row { justify-self: start; }
+.runtime-log-controls form:not(:has(.runtime-reference-filters[open])) > .action-row { grid-area: 1 / 2; }
+.runtime-basic-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.runtime-filter-field { min-width: 0; display: grid; gap: 6px; color: var(--subtle); font: var(--type-data); }
+.runtime-filter-field > .field-control { width: 100%; }
+.runtime-reference-filters { grid-column: 1 / -1; font: var(--type-data); }
+.runtime-reference-filters > summary { width: fit-content; padding-block: 4px; font: var(--type-action); }
+.runtime-reference-filters[open] { border-block-start: 1px solid var(--border); padding-block: 12px; }
+.runtime-filter-count { margin-inline-start: 10px; color: var(--muted); font: var(--type-caption); }
+.runtime-reference-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+@container (min-width: 62rem) {
+  .runtime-reference-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; }
+}
+.runtime-filter-hint { margin: 4px 0 0; color: var(--subtle); font: var(--type-data); }
+.runtime-log-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font: var(--type-data); }
+.runtime-log-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.runtime-follow { display: inline-flex; align-items: center; gap: 7px; min-height: var(--control-height); cursor: pointer; }
+.runtime-follow input { margin: 0; accent-color: var(--control-accent); }
+.runtime-log-day { color: var(--subtle); font: var(--type-data); }
+.runtime-log-status { min-width: 0; font: var(--type-action); color: var(--navy); }
+.runtime-log-help { margin-top: 6px; font: var(--type-data); }
+.runtime-log-help .runtime-note { margin: 10px 0 0; max-width: 46rem; color: var(--subtle); font: var(--type-data); }
+.runtime-export { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
+.runtime-log-facts { margin: 12px 0; display: grid; gap: 6px; }
+.runtime-log-facts > div { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.runtime-log-facts dt { flex-basis: 7em; color: var(--subtle); }
+.runtime-log-facts dd { flex: 1 1 15rem; margin: 0; max-width: 34rem; text-wrap: pretty; }
+.runtime-log-facts time { font: inherit; font-variant-numeric: tabular-nums; }
+.runtime-log-help strong { color: var(--navy); }
+.runtime-log-help details { margin-top: 8px; }
+@container (max-width: 780px) {
+  .runtime-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .runtime-summary article { padding: 12px; }
+  .runtime-summary article:last-child { grid-column: 1 / -1; }
+  .runtime-log-controls { padding: 16px; }
+  .runtime-log-controls form { grid-template-columns: minmax(0, 1fr); }
+  .runtime-log-controls form:not(:has(.runtime-reference-filters[open])) > .action-row { grid-area: auto; }
+  .runtime-basic-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .runtime-log-actions { flex: 1 1 auto; }
+}
+@container (max-width: 540px) {
+  .runtime-summary strong { font: var(--type-subheading); }
+  .runtime-basic-filters select { padding-inline: 8px; gap: 4px; }
+  .runtime-reference-fields { grid-template-columns: minmax(0, 1fr); }
+  .runtime-log-controls form > .action-row .control { flex: 1 1 auto; }
+  .runtime-event-title { gap: 4px 8px; }
+  .runtime-event-title time { margin-inline-start: auto; }
+  .runtime-readiness :is(table, tbody) { display: block; }
+  .runtime-readiness thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .runtime-readiness tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px 12px;
+    padding: 10px 8px; border-top: 1px solid var(--line); }
+  .runtime-readiness td { padding: 0; border: 0; }
+  .runtime-readiness td:first-child { font-weight: var(--weight-medium); }
+  .runtime-readiness .reference { grid-column: 1 / -1; }
+  .runtime-log-controls { padding: 12px; }
+  .runtime-empty { padding: 12px 8px; }
+  .runtime-export { margin-top: 4px; }
+  .runtime-export span { text-wrap: pretty; }
+  .runtime-log-facts > div { display: block; }
+  .runtime-log-toolbar { gap: 8px; }
+  .runtime-log-actions { justify-content: space-between; }
+}
+@container (max-width: 320px) {
+  .runtime-basic-filters, .runtime-summary { grid-template-columns: minmax(0, 1fr); }
+}
+@media (any-pointer: coarse) {
+  .runtime-follow, .runtime-filters > summary, .runtime-reference-filters > summary, .runtime-log-help > summary { min-height: 44px; align-content: center; }
+}

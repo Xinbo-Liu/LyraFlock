@@ -1,0 +1,82 @@
+# 只从候选锁登记的 linux/amd64 基础镜像和离线制品输入构建一次性解析任务。
+FROM python:3.12.10-slim-bookworm@sha256:97983fa8cc88343512862c62307159a82261c3528dc025f79e5a3f7af43e50b4
+
+COPY deploy/install_system_packages.py /system-package-installer.py
+COPY deploy/system-packages.lock.json /system-packages.lock.json
+RUN --mount=type=bind,source=build-inputs/system-packages,target=/system-input --network=none \
+    python -I -B /system-package-installer.py --lock /system-packages.lock.json \
+        --input-root /system-input --profile debian \
+    && rm /system-package-installer.py /system-packages.lock.json
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    DOCLING_ALLOW_EXTERNAL_PLUGINS=0 \
+    OMP_NUM_THREADS=2 \
+    MKL_NUM_THREADS=2 \
+    OPENBLAS_NUM_THREADS=2 \
+    NUMEXPR_NUM_THREADS=2 \
+    TORCH_NUM_THREADS=2
+
+WORKDIR /app
+
+# 与项目服务使用同一份离线 pip，解析依赖和项目包均安装在独立环境。
+RUN --mount=type=bind,source=build-inputs/system-packages,target=/system-input --network=none \
+    /usr/local/bin/python -m venv --without-pip /opt/lyraflock-kb/venv \
+    && /usr/local/bin/python -m pip --python /opt/lyraflock-kb/venv/bin/python install \
+       --no-index --no-deps /system-input/python/*.whl
+
+# 两类候选登记的离线输入由仓库外上下文生成器形成；缺失、额外文件或摘要不一致都会失败。
+COPY build-inputs/docling-wheelhouse/ /build-input/wheelhouse/
+COPY build-inputs/docling-wheel-inventory.json /build-input/wheel-inventory.json
+COPY build-inputs/docling-models/ /opt/lyraflock-kb/models/docling/
+COPY build-inputs/docling-model-inventory.json /build-input/model-inventory.json
+COPY deploy/knowledge_base/verify_docling_build_inputs.py /build-input/deploy/knowledge_base/verify_docling_build_inputs.py
+
+# 依赖、模型与项目 wheel 分层登记；基础镜像、前置指令和构建时间身份相同时，项目 wheel 变化可复用前置层。
+RUN --mount=type=tmpfs,target=/tmp --network=none \
+    TMPDIR=/tmp XDG_CACHE_HOME=/tmp/cache TORCHINDUCTOR_CACHE_DIR=/tmp/torch \
+    /opt/lyraflock-kb/venv/bin/python /build-input/deploy/knowledge_base/verify_docling_build_inputs.py \
+    && rm -rf /build-input/wheelhouse /root/.cache/pip \
+    && find /opt/lyraflock-kb/models/docling -type d -exec chmod 0555 {} + \
+    && find /opt/lyraflock-kb/models/docling -type f -exec chmod 0444 {} +
+
+# PDF 模型会延迟载入另一批依赖。独立构建层复用已验 wheel 和模型，不接触用户文件。
+RUN --mount=type=bind,source=deploy/knowledge_base/precompile_docling_pdf.py,target=/build-input/deploy/knowledge_base/precompile_docling_pdf.py,readonly \
+    --mount=type=tmpfs,target=/tmp --network=none \
+    cd /build-input && TMPDIR=/tmp XDG_CACHE_HOME=/tmp/cache TORCHINDUCTOR_CACHE_DIR=/tmp/torch \
+    /opt/lyraflock-kb/venv/bin/python -B -m deploy.knowledge_base.precompile_docling_pdf
+
+RUN groupadd --gid 10021 kb-parser \
+    && useradd --uid 10021 --gid 10021 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin kb-parser \
+    && mkdir -p /run/lyraflock-kb/document-parser /work \
+    && chown 10021:10021 /run/lyraflock-kb/document-parser /work \
+    && chmod 0700 /run/lyraflock-kb/document-parser /work
+
+# 第三方解析依赖的临时文件复用任务原 /work tmpfs，避免只读根文件系统下探测 /tmp 失败。
+# 锁定 Torch 在导入时创建缓存根，复用同一目录；实际编译缓存文件仍会被任务工作集闭集拒绝。
+ENV TMPDIR=/work \
+    TORCHINDUCTOR_CACHE_DIR=/work
+
+COPY build-inputs/project-runtime-wheel/ /build-input/project-runtime-wheel/
+COPY build-inputs/project-runtime-wheel-inventory.json /build-input/project-runtime-wheel-inventory.json
+COPY deploy/knowledge_base/verify_project_build_inputs.py /build-input/verify-project.py
+
+# 保留受管入口使用的固定解释器。构建时核对其加载目录与安装目录完全一致。
+ENV PYTHONPATH=/opt/lyraflock-kb/venv/lib/python3.12/site-packages
+RUN --network=none test "$PYTHONPATH" = "$(/opt/lyraflock-kb/venv/bin/python -I -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" \
+    && /opt/lyraflock-kb/venv/bin/python -I /build-input/verify-project.py runtime-only \
+    && rm -rf /build-input/project-runtime-wheel /root/.cache/pip \
+    && /usr/local/bin/python -m knowledge_base.workers.document_parser_once --self-test parser
+
+ARG LYRAFLOCK_KB_BUILD_INPUT_MANIFEST_DIGEST
+ARG LYRAFLOCK_KB_PROJECT_RUNTIME_WHEEL_SHA256
+LABEL com.lyraflock-kb.image-code="docling-worker" \
+      com.lyraflock-kb.build-input-manifest-digest="${LYRAFLOCK_KB_BUILD_INPUT_MANIFEST_DIGEST}" \
+      com.lyraflock-kb.project-runtime-wheel-sha256="${LYRAFLOCK_KB_PROJECT_RUNTIME_WHEEL_SHA256}"
+
+USER 10021:10021
+
+ENTRYPOINT ["/usr/local/bin/python", "-m", "knowledge_base.workers.document_parser_once"]
+CMD []

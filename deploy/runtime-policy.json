@@ -1,0 +1,66 @@
+{
+  "schema": "lyraflockEdgeRuntimePolicy/v9",
+  "tls": {
+    "certificate_host_environment": "EDGE_TLS_SERVER_CERT_HOST_FILE",
+    "private_key_host_environment": "EDGE_TLS_SERVER_KEY_HOST_FILE",
+    "certificate_container_path": "/run/lyraflock-ai-edge-tls/server.crt",
+    "private_key_container_path": "/run/lyraflock-ai-edge-tls/server.key",
+    "certificate_host_mode": 292,
+    "private_key_host_mode": 256,
+    "certificate_max_bytes": 65536,
+    "private_key_max_bytes": 65536,
+    "certificate_requires_gateway_user_owner": false,
+    "private_key_requires_gateway_user_owner": true,
+    "minimum_version": "tls1.2",
+    "maximum_version": "tls1.3",
+    "application_protocols": [
+      "h1",
+      "h2"
+    ]
+  },
+  "acl": {
+    "source_cidr_environment": "EDGE_ALLOWED_SOURCE_CIDRS",
+    "bindings_environment": "APP_PUBLIC_BINDINGS",
+    "system_chain": "DOCKER-USER",
+    "managed_chain": "LYRAFLOCK_AI_EDGE"
+  },
+  "compose": {
+    "project_environment": "APP_COMPOSE_PROJECT_NAME",
+    "environment_file": "deploy/.env",
+    "compose_file": "deploy/docker-compose.yml",
+    "knowledge_query_file": "deploy/compose.knowledge.json",
+    "production_override_file": "deploy/compose.production.yml",
+    "topology_file": "src/agent_contracts/runtime_topology.json",
+    "topology_schema": "lyraflockRuntimeTopology/v5",
+    "backend_role": "backend",
+    "gateway_role": "gateway",
+    "release_identity_file": "release/current.json",
+    "release_identity_schema": "lyraFlockReleaseIdentity/v2"
+  },
+  "systemd": {
+    "acl_unit": "lyraflock-ai-edge-acl.service",
+    "gateway_unit": "lyraflock-ai-edge-gateway.service",
+    "unit_directory": "/etc/systemd/system",
+    "runtime_source": "scripts/operations/edge_security/runtime.py",
+    "runtime_executable": "/usr/local/libexec/lyraflock-ai-edge-runtime",
+    "operator_source": "deploy/deploy.py",
+    "operator_executable": "/usr/local/bin/lyfk",
+    "policy_path": "/etc/lyraflock-ai-edge-security/runtime-policy.json",
+    "release_pointer_path": "/etc/lyraflock-ai-edge-security/current-release",
+    "control_path": [
+      "/usr/local/sbin",
+      "/usr/local/bin",
+      "/usr/sbin",
+      "/usr/bin"
+    ]
+  },
+  "pki": {
+    "root_common_name": "LyraFlock AI Offline Root CA v1",
+    "server_common_name": "lyraflock",
+    "root_rsa_bits": 4096,
+    "server_rsa_bits": 3072,
+    "root_validity_days": 3650,
+    "server_validity_days": 397,
+    "signature_hash": "sha256"
+  }
+}

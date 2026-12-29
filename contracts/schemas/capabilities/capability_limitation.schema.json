@@ -1,0 +1,56 @@
+{
+  "$defs": {
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "能力受限边界。\n\n字段:\n    limitation_id（str）表示限制项稳定公开引用。\n    title（str）表示用户可见限制名称。\n    reason（str）表示当前受限原因。\n    user_guidance（str）表示用户下一步可执行的补充方式。\n    blocked_by（list[str]）表示阻断该能力的公开来源引用。",
+  "properties": {
+    "blocked_by": {
+      "description": "阻断引用",
+      "items": {
+        "$ref": "#/$defs/WireSafeRef"
+      },
+      "maxItems": 32,
+      "title": "Blocked By",
+      "type": "array"
+    },
+    "limitation_id": {
+      "$ref": "#/$defs/WireSafeRef",
+      "description": "限制引用"
+    },
+    "reason": {
+      "description": "受限原因",
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+    },
+    "title": {
+      "description": "限制名称",
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "user_guidance": {
+      "description": "用户指引",
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "User Guidance",
+      "type": "string"
+    }
+  },
+  "required": [
+    "limitation_id",
+    "title",
+    "reason",
+    "user_guidance"
+  ],
+  "title": "CapabilityLimitation",
+  "type": "object"
+}

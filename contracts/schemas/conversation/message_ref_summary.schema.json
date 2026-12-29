@@ -1,0 +1,80 @@
+{
+  "$defs": {
+    "MessageFinishReason": {
+      "description": "公开会话使用的消息结束原因枚举。",
+      "enum": [
+        "completed",
+        "length_limit",
+        "task_handoff",
+        "cancelled",
+        "error",
+        "timeout",
+        "content_filtered"
+      ],
+      "title": "MessageFinishReason",
+      "type": "string"
+    },
+    "MessageRole": {
+      "description": "会话消息发言方枚举。",
+      "enum": [
+        "user",
+        "assistant"
+      ],
+      "title": "MessageRole",
+      "type": "string"
+    },
+    "WireDateTime": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "会话详情中的消息引用摘要。\n\n字段:\n    message_id（str）表示消息引用。\n    role（MessageRole）表示消息发言方。\n    created_at（datetime）表示服务端记录的创建时间。\n    finish_reason（MessageFinishReason）表示消息结束原因。\n    citation_count（int）表示消息关联引用数量。\n    task_count（int）表示消息关联任务数量。",
+  "properties": {
+    "citation_count": {
+      "description": "引用数量",
+      "minimum": 0,
+      "title": "Citation Count",
+      "type": "integer"
+    },
+    "created_at": {
+      "$ref": "#/$defs/WireDateTime",
+      "description": "创建时间"
+    },
+    "finish_reason": {
+      "$ref": "#/$defs/MessageFinishReason",
+      "description": "消息结束原因"
+    },
+    "message_id": {
+      "$ref": "#/$defs/WireSafeRef",
+      "description": "消息引用"
+    },
+    "role": {
+      "$ref": "#/$defs/MessageRole",
+      "description": "消息发言方"
+    },
+    "task_count": {
+      "description": "任务数量",
+      "minimum": 0,
+      "title": "Task Count",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "message_id",
+    "role",
+    "finish_reason",
+    "citation_count",
+    "task_count"
+  ],
+  "title": "MessageRefSummary",
+  "type": "object"
+}

@@ -1,0 +1,31 @@
+#!/app/.venv/bin/python -IB
+"""OCI 部署交付的资料代理入口。启动者通过 FD 交付目录、操作身份和授权通道。"""
+
+import os
+import sys
+
+sys.path.insert(0, "/app")
+
+from lyraflock_server.oci.task_installation import execution_paths, installed_content_broker_host
+
+from agent_contracts.observability.failure_location import write_failure_location_v1
+from knowledge_base.ports.content_task_broker_host import CONTENT_TASK_BROKER_EXEC_SELECTOR_V1
+from knowledge_base.workers.content_task_broker_once import mounted_operation_tree, run_broker_v1
+
+
+def main() -> int:
+    if sys.argv[1:] != [CONTENT_TASK_BROKER_EXEC_SELECTOR_V1] or (os.geteuid(), os.getegid()) != (0, 0):
+        return 78
+    try:
+        os.fchdir(7)
+        os.close(7)
+        with execution_paths() as paths, mounted_operation_tree():
+            run_broker_v1(host_factory=lambda: installed_content_broker_host(paths))
+    except Exception as error:
+        write_failure_location_v1(error)
+        return 78
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,103 @@
+{
+  "$defs": {
+    "ConversationSummaryData": {
+      "additionalProperties": false,
+      "description": "会话历史列表项。\n\n字段:\n    conversation_id（str）表示会话引用。\n    created_at（datetime）表示会话创建时间。\n    updated_at（datetime）表示会话最近更新时间。\n    message_count（int）表示会话消息数量。\n    last_message_preview（str）表示最近一条可读用户可见消息的短摘要；没有可读文本时为空字符串。\n    title（str）表示首条用户消息规范化后最多 20 字符的标题，空会话为“新对话”。",
+      "properties": {
+        "conversation_id": {
+          "$ref": "#/$defs/WireSafeRef",
+          "description": "会话引用"
+        },
+        "created_at": {
+          "$ref": "#/$defs/WireDateTime",
+          "description": "创建时间"
+        },
+        "last_message_preview": {
+          "default": "",
+          "description": "可读历史摘要或空字符串",
+          "maxLength": 80,
+          "title": "Last Message Preview",
+          "type": "string"
+        },
+        "message_count": {
+          "description": "消息数量",
+          "minimum": 0,
+          "title": "Message Count",
+          "type": "integer"
+        },
+        "title": {
+          "description": "首条用户消息规范化后的标题；空会话为新对话",
+          "maxLength": 20,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/WireDateTime",
+          "description": "更新时间"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "message_count",
+        "title"
+      ],
+      "title": "ConversationSummaryData",
+      "type": "object"
+    },
+    "WireDateTime": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "会话历史列表响应 `data`。\n\n字段:\n    conversations（list[ConversationSummaryData]）表示按更新时间倒序排列的会话可读摘要。\n    has_more（bool）表示当前窗口后方是否还有更早会话摘要。\n    next_before_conversation_id（str | None）表示读取更早会话时使用的游标；无更多数据时为 `None`。\n    limit（int）表示响应使用的会话列表窗口大小。",
+  "properties": {
+    "conversations": {
+      "description": "会话可读摘要列表",
+      "items": {
+        "$ref": "#/$defs/ConversationSummaryData"
+      },
+      "maxItems": 100,
+      "title": "Conversations",
+      "type": "array"
+    },
+    "has_more": {
+      "default": false,
+      "description": "是否还有更早会话",
+      "title": "Has More",
+      "type": "boolean"
+    },
+    "limit": {
+      "default": 50,
+      "description": "响应会话列表窗口大小",
+      "maximum": 100,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "next_before_conversation_id": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WireSafeRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "下一页会话游标",
+      "title": "下一页之前的会话 ID"
+    }
+  },
+  "title": "ConversationListData",
+  "type": "object"
+}

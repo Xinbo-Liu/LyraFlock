@@ -1,0 +1,226 @@
+# 编排工作台后端和 HTTPS 网关，绑定用途独立的 PostgreSQL Secret、宿主卷和受限网络。
+name: ${APP_COMPOSE_PROJECT_NAME:?set compose project name}
+
+secrets:
+  app_core_postgres:
+    file: ${APP_CORE_POSTGRES_HOST_FILE:?set app_core PostgreSQL runtime profile}
+  wb_identity_postgres:
+    file: ${WB_IDENTITY_POSTGRES_HOST_FILE:?set wb_identity PostgreSQL runtime profile}
+  wb_upload_postgres:
+    file: ${WB_UPLOAD_POSTGRES_HOST_FILE:?set wb_upload PostgreSQL runtime profile}
+  wb_ocr_postgres:
+    file: ${WB_OCR_POSTGRES_HOST_FILE:?set wb_ocr PostgreSQL runtime profile}
+  storage_backup_key:
+    file: ${STORAGE_BACKUP_KEY_HOST_FILE:?set 32-byte storage backup key file}
+  # 可选 provider 也固定挂载私密文件；未启用时文件必须存在且为空，避免 Compose 条件分支形成第二套入口。
+  model_gateway_credential:
+    file: ${MODEL_GATEWAY_CREDENTIAL_HOST_FILE:?set model provider credential source file}
+
+services:
+  backend:
+    labels:
+      lyraflock.deployment.instance_id: ${DEPLOYMENT_INSTANCE_ID:?必须由部署计划派生实例身份}
+    image: lyraflock-backend:${APP_IMAGE_TAG:?set image tag}
+    # 正式进程在开数据库池前持有共享运行租约；离线控制命令取得同一 inode 的排他维护租约。
+    command: ["python", "-m", "lyraflock_server"]
+    environment:
+      LYRAFLOCK_AI_BIND_HOST: "0.0.0.0"
+      LYRAFLOCK_AI_PORT: "8000"
+      LYRAFLOCK_AI_DEPLOY_PLATFORM: "docker_compose"
+      LYRAFLOCK_AI_DEPLOY_PROFILE: ${LYRAFLOCK_AI_ENVIRONMENT:?set runtime environment label}
+      LYRAFLOCK_AI_ENVIRONMENT: ${LYRAFLOCK_AI_ENVIRONMENT:-preprod}
+      LYRAFLOCK_AI_BUILD_COMMIT: ${APP_BUILD_COMMIT:?set build commit}
+      LYRAFLOCK_AI_BUILD_TIME: ${APP_BUILD_TIME:?set build time}
+      LYRAFLOCK_AI_PLUGIN_CONFIGURATION_FILE: /run/plugin-config/plugins.json
+      LYRAFLOCK_AI_CONVERSATION_POSTGRES_SECRET_FILE: /run/secrets/app_core_postgres
+      LYRAFLOCK_AI_WB_IDENTITY_POSTGRES_SECRET_FILE: /run/secrets/wb_identity_postgres
+      LYRAFLOCK_AI_WB_UPLOAD_POSTGRES_SECRET_FILE: /run/secrets/wb_upload_postgres
+      LYRAFLOCK_AI_WB_OCR_POSTGRES_SECRET_FILE: /run/secrets/wb_ocr_postgres
+      LYRAFLOCK_AI_STORAGE_GENERATION: ${LYRAFLOCK_AI_STORAGE_GENERATION:?storage generation required}
+      LYRAFLOCK_AI_CONVERSATION_LIST_DEFAULT_LIMIT: ${LYRAFLOCK_AI_CONVERSATION_LIST_DEFAULT_LIMIT:-50}
+      LYRAFLOCK_AI_CONVERSATION_LIST_MAX_LIMIT: ${LYRAFLOCK_AI_CONVERSATION_LIST_MAX_LIMIT:-100}
+      LYRAFLOCK_AI_CONVERSATION_DETAIL_DEFAULT_MESSAGE_LIMIT: ${LYRAFLOCK_AI_CONVERSATION_DETAIL_DEFAULT_MESSAGE_LIMIT:-100}
+      LYRAFLOCK_AI_CONVERSATION_DETAIL_MAX_MESSAGE_LIMIT: ${LYRAFLOCK_AI_CONVERSATION_DETAIL_MAX_MESSAGE_LIMIT:-200}
+      LYRAFLOCK_AI_CONVERSATION_DELETED_RETENTION_SECONDS: ${LYRAFLOCK_AI_CONVERSATION_DELETED_RETENTION_SECONDS:-604800}
+      LYRAFLOCK_AI_AUDIT_RETENTION_SECONDS: ${LYRAFLOCK_AI_AUDIT_RETENTION_SECONDS:-604800}
+      LYRAFLOCK_AI_WORKBENCH_AGENTS_ENABLED: ${LYRAFLOCK_AI_WORKBENCH_AGENTS_ENABLED:-true}
+      LYRAFLOCK_AI_WORKBENCH_COLLABORATION_MODE: ${LYRAFLOCK_AI_WORKBENCH_COLLABORATION_MODE:-auto}
+      LYRAFLOCK_AI_WORKBENCH_CONVERSATION_ACTIVE_TASKS: ${LYRAFLOCK_AI_WORKBENCH_CONVERSATION_ACTIVE_TASKS:-4}
+      LYRAFLOCK_AI_WORKBENCH_ACCOUNT_ACTIVE_TASKS: ${LYRAFLOCK_AI_WORKBENCH_ACCOUNT_ACTIVE_TASKS:-6}
+      LYRAFLOCK_AI_CONVERSATION_MAX_MESSAGES: ${LYRAFLOCK_AI_CONVERSATION_MAX_MESSAGES:-2000}
+      LYRAFLOCK_AI_MESSAGE_ACCOUNT_RATE_LIMIT_PER_MINUTE: ${LYRAFLOCK_AI_MESSAGE_ACCOUNT_RATE_LIMIT_PER_MINUTE:-60}
+      LYRAFLOCK_AI_MESSAGE_CONVERSATION_RATE_LIMIT_PER_MINUTE: ${LYRAFLOCK_AI_MESSAGE_CONVERSATION_RATE_LIMIT_PER_MINUTE:-20}
+      LYRAFLOCK_AI_MESSAGE_RATE_WINDOW_SECONDS: ${LYRAFLOCK_AI_MESSAGE_RATE_WINDOW_SECONDS:-60}
+      LYRAFLOCK_AI_MESSAGE_GLOBAL_CONCURRENCY_LIMIT: ${LYRAFLOCK_AI_MESSAGE_GLOBAL_CONCURRENCY_LIMIT:-4}
+      LYRAFLOCK_AI_MESSAGE_CONVERSATION_CONCURRENCY_LIMIT: ${LYRAFLOCK_AI_MESSAGE_CONVERSATION_CONCURRENCY_LIMIT:-1}
+      LYRAFLOCK_AI_STORAGE_BACKUP_KEY_FILE: /run/secrets/storage_backup_key
+      LYRAFLOCK_AI_MESSAGE_CONCURRENCY_LEASE_SECONDS: ${LYRAFLOCK_AI_MESSAGE_CONCURRENCY_LEASE_SECONDS:-120}
+      LYRAFLOCK_AI_MESSAGE_LEASE_HEARTBEAT_SECONDS: ${LYRAFLOCK_AI_MESSAGE_LEASE_HEARTBEAT_SECONDS:-30}
+      LYRAFLOCK_AI_MESSAGE_IDEMPOTENCY_IN_PROGRESS_TTL_SECONDS: ${LYRAFLOCK_AI_MESSAGE_IDEMPOTENCY_IN_PROGRESS_TTL_SECONDS:-180}
+      LYRAFLOCK_AI_MESSAGE_EXECUTION_DEADLINE_SECONDS: ${LYRAFLOCK_AI_MESSAGE_EXECUTION_DEADLINE_SECONDS:-45}
+      LYRAFLOCK_AI_MESSAGE_IDEMPOTENCY_RETENTION_SECONDS: ${LYRAFLOCK_AI_MESSAGE_IDEMPOTENCY_RETENTION_SECONDS:-604800}
+      LYRAFLOCK_AI_STORAGE_MAX_BYTES: ${LYRAFLOCK_AI_STORAGE_MAX_BYTES:-4294967296}
+      LYRAFLOCK_AI_STORAGE_WARNING_RATIO: ${LYRAFLOCK_AI_STORAGE_WARNING_RATIO:-0.80}
+      LYRAFLOCK_AI_STORAGE_BLOCK_RATIO: ${LYRAFLOCK_AI_STORAGE_BLOCK_RATIO:-0.95}
+      LYRAFLOCK_AI_STORAGE_DISK_WARNING_FREE_BYTES: ${LYRAFLOCK_AI_STORAGE_DISK_WARNING_FREE_BYTES:-2147483648}
+      LYRAFLOCK_AI_STORAGE_DISK_BLOCK_FREE_BYTES: ${LYRAFLOCK_AI_STORAGE_DISK_BLOCK_FREE_BYTES:-1073741824}
+      LYRAFLOCK_AI_STORAGE_DISK_WARNING_FREE_RATIO: ${LYRAFLOCK_AI_STORAGE_DISK_WARNING_FREE_RATIO:-0.10}
+      LYRAFLOCK_AI_STORAGE_DISK_BLOCK_FREE_RATIO: ${LYRAFLOCK_AI_STORAGE_DISK_BLOCK_FREE_RATIO:-0.05}
+      LYRAFLOCK_AI_STORAGE_MAINTENANCE_INTERVAL_SECONDS: ${LYRAFLOCK_AI_STORAGE_MAINTENANCE_INTERVAL_SECONDS:-3600}
+      LYRAFLOCK_AI_STORAGE_MAINTENANCE_BATCH_SIZE: ${LYRAFLOCK_AI_STORAGE_MAINTENANCE_BATCH_SIZE:-100}
+      LYRAFLOCK_AI_STORAGE_MAINTENANCE_MAX_BATCHES: ${LYRAFLOCK_AI_STORAGE_MAINTENANCE_MAX_BATCHES:-10}
+      LYRAFLOCK_AI_MANAGED_ARTIFACT_RETENTION_DAYS: ${LYRAFLOCK_AI_MANAGED_ARTIFACT_RETENTION_DAYS:-7}
+      LYRAFLOCK_AI_MODEL_GATEWAY_PROVIDER_REF: ${LYRAFLOCK_AI_MODEL_GATEWAY_PROVIDER_REF:-}
+      LYRAFLOCK_AI_MODEL_GATEWAY_CREDENTIAL_FILE: /run/secrets/model_gateway_credential
+      LYRAFLOCK_AI_MODEL_GATEWAY_ADDITIONAL_MODELS: ${LYRAFLOCK_AI_MODEL_GATEWAY_ADDITIONAL_MODELS:-}
+      LYRAFLOCK_AI_MODEL_GATEWAY_PROVIDER_OPTIONS: ${LYRAFLOCK_AI_MODEL_GATEWAY_PROVIDER_OPTIONS:-}
+      LYRAFLOCK_AI_MODEL_GATEWAY_TIMEOUT_SECONDS: ${LYRAFLOCK_AI_MODEL_GATEWAY_TIMEOUT_SECONDS:-30}
+      LYRAFLOCK_AI_MODEL_GATEWAY_TEMPERATURE: ${LYRAFLOCK_AI_MODEL_GATEWAY_TEMPERATURE:-0.2}
+      LYRAFLOCK_AI_MODEL_GATEWAY_MAX_CONCURRENCY: ${LYRAFLOCK_AI_MODEL_GATEWAY_MAX_CONCURRENCY:-1}
+      LYRAFLOCK_AI_MODEL_RESOURCE_LOCK_DIRECTORY: ${LYRAFLOCK_AI_MODEL_RESOURCE_LOCK_DIRECTORY:-}
+      LYRAFLOCK_AI_TASK_TIMEOUT_SECONDS: ${LYRAFLOCK_AI_TASK_TIMEOUT_SECONDS:-3600}
+      LYRAFLOCK_AI_TASK_MODEL_CALL_LIMIT: ${LYRAFLOCK_AI_TASK_MODEL_CALL_LIMIT:-96}
+      LYRAFLOCK_AI_TASK_TOOL_CALL_LIMIT: ${LYRAFLOCK_AI_TASK_TOOL_CALL_LIMIT:-192}
+      LYRAFLOCK_AI_TASK_DELEGATION_LIMIT: ${LYRAFLOCK_AI_TASK_DELEGATION_LIMIT:-4}
+      LYRAFLOCK_AI_TASK_DELEGATION_DEPTH: ${LYRAFLOCK_AI_TASK_DELEGATION_DEPTH:-2}
+      LYRAFLOCK_AI_TASK_ACTIVE_CHILDREN: ${LYRAFLOCK_AI_TASK_ACTIVE_CHILDREN:-2}
+      LYRAFLOCK_AI_TASK_INPUT_LIMIT_BYTES: ${LYRAFLOCK_AI_TASK_INPUT_LIMIT_BYTES:-262144}
+    expose:
+      - "8000"
+    # Linux 上只为后端登记宿主模型服务别名；网关不获得该宿主入口，实际出站仍受 provider host/CIDR 双重白名单约束。
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    secrets:
+      - source: app_core_postgres
+        target: app_core_postgres
+      - source: wb_identity_postgres
+        target: wb_identity_postgres
+      - source: wb_upload_postgres
+        target: wb_upload_postgres
+      - source: wb_ocr_postgres
+        target: wb_ocr_postgres
+      - source: storage_backup_key
+        target: storage_backup_key
+      - source: model_gateway_credential
+        target: model_gateway_credential
+    volumes:
+      - type: bind
+        # 应用状态目录绑定本实例的治理材料；PostgreSQL 数据文件由独立数据库容器持有。
+        source: ${AI_APPLICATION_STATE_HOST_DIR:?application state directory required}
+        target: /app/.local_state
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${AI_INSTANCE_ROOT:?instance root required}/.local_backups
+        target: /app/.local_backups
+        bind:
+          create_host_path: false
+      - type: bind
+        # root 管理的 0640 锁只向运行组暴露单文件只读视图，backend 无法遍历或改写控制目录。
+        source: ${AI_INSTANCE_ROOT:?instance root required}/.local_control/operation.lock
+        target: /run/lyraflock-ai-operation.lock
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        # 挂载目录以使原子配置与凭证替换在容器中可见；运行身份不能修改宿主期望配置。
+        source: ${PLUGIN_CONFIGURATION_HOST_ROOT:?plugin configuration root required}
+        target: /run/plugin-config
+        read_only: true
+        bind:
+          create_host_path: false
+    # 运行目录契约登记的可写卷及只读锁文件都必须先由初始化入口建立；Compose 禁止静默创建宿主路径。
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,uid=10001,gid=10001,mode=1770
+    init: true
+    pids_limit: 256
+    cpus: 2.0
+    mem_limit: 2g
+    stop_grace_period: 30s
+    logging:
+      # 应用 stdout 使用 Docker 本地有界轮转；业务审计仍只写受管宿主卷。
+      driver: local
+      options:
+        max-size: "100m"
+        max-file: "5"
+        compress: "true"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-m", "scripts.operations.runtime.backend_maintenance_probe", "--health-only"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    networks:
+      ai_backend:
+        ipv4_address: ${APP_BACKEND_IPV4_ADDRESS:?必须由部署计划派生后端地址}
+
+  gateway:
+    labels:
+      lyraflock.deployment.instance_id: ${DEPLOYMENT_INSTANCE_ID:?必须由部署计划派生实例身份}
+    image: lyraflock-gateway:${APP_IMAGE_TAG:?set image tag}
+    entrypoint: ["/usr/local/bin/gateway-entrypoint.sh"]
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    environment:
+      EDGE_ALLOWED_SOURCE_CIDRS: ${EDGE_ALLOWED_SOURCE_CIDRS:?set allowed client CIDRs}
+      XDG_CONFIG_HOME: /config
+      XDG_DATA_HOME: /data
+    depends_on:
+      backend:
+        condition: service_healthy
+    # 仅由控制面精确绑定宿主端点；服务环境不接收宿主地址或发布端口。
+    ports: []
+    volumes:
+      - type: bind
+        source: ${EDGE_TLS_SERVER_CERT_HOST_FILE:?set edge TLS server certificate file}
+        target: /run/lyraflock-ai-edge-tls/server.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${EDGE_TLS_SERVER_KEY_HOST_FILE:?set edge TLS server private key file}
+        target: /run/lyraflock-ai-edge-tls/server.key
+        read_only: true
+        bind:
+          create_host_path: false
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,uid=10001,gid=10001,mode=1770
+      - /data:rw,noexec,nosuid,nodev,size=16m,uid=10001,gid=10001,mode=0700
+      - /config:rw,noexec,nosuid,nodev,size=8m,uid=10001,gid=10001,mode=0700
+    init: true
+    pids_limit: 128
+    cpus: 0.5
+    mem_limit: 256m
+    stop_grace_period: 15s
+    logging:
+      driver: local
+      options:
+        max-size: "20m"
+        max-file: "5"
+        compress: "true"
+    # gateway 的生命周期只属于 systemd；Docker 自动启动会在 ACL 恢复前制造暴露窗口。
+    restart: "no"
+    networks:
+      ai_backend:
+        ipv4_address: ${APP_GATEWAY_IPV4_ADDRESS:?必须由部署计划派生网关地址}
+
+networks:
+  ai_backend:
+    labels:
+      lyraflock.deployment.instance_id: ${DEPLOYMENT_INSTANCE_ID:?必须由部署计划派生实例身份}
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${APP_NETWORK_CIDR:?必须由部署计划派生实例子网}

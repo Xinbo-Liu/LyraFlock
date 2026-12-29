@@ -1,0 +1,41 @@
+{
+  "$defs": {
+    "WireDateTime": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "会话删除响应 `data`。\n\n字段:\n    conversation_id（str）表示被软删除的会话引用。\n    deleted（bool）表示删除请求已生效；重复删除时仍为 `True`。\n    deleted_at（datetime）表示会话进入软删除状态的服务端时间。",
+  "properties": {
+    "conversation_id": {
+      "$ref": "#/$defs/WireSafeRef",
+      "description": "会话引用"
+    },
+    "deleted": {
+      "const": true,
+      "description": "是否已删除",
+      "title": "Deleted",
+      "type": "boolean"
+    },
+    "deleted_at": {
+      "$ref": "#/$defs/WireDateTime",
+      "description": "删除时间"
+    }
+  },
+  "required": [
+    "conversation_id",
+    "deleted",
+    "deleted_at"
+  ],
+  "title": "ConversationDeleteData",
+  "type": "object"
+}

@@ -1,0 +1,316 @@
+{
+  "schema": "knowledgeBasePostgresBaseline/v2",
+  "artifact_name": "baseline.sql",
+  "parts": [
+    "00_session_and_schemas.sql",
+    "10_catalog_import_entry.sql",
+    "11_catalog_import_completion.sql",
+    "12_catalog_deletion_and_reads.sql",
+    "13_catalog_currentness_projection.sql",
+    "20_control_import_entry.sql",
+    "21_control_administrative_commands.sql",
+    "22_control_claims.sql",
+    "23_control_outbox_claim.sql",
+    "24_control_import_commit.sql",
+    "25_control_build_completion.sql",
+    "26_control_outbox_completion.sql",
+    "27_control_access_and_deletion.sql",
+    "28_control_reads_and_scope.sql",
+    "30_relations_and_views.sql",
+    "31_control_cas_publication.sql",
+    "40_constraints_indexes_triggers.sql",
+    "50_foreign_keys.sql",
+    "60_row_security.sql",
+    "70_schema_and_function_privileges.sql",
+    "71_authorization_privileges.sql",
+    "72_management_catalog.sql",
+    "73_evaluation_storage.sql",
+    "74_evaluation_preparation.sql",
+    "75_processing_history.sql",
+    "76_space_publication.sql",
+    "77_publication_advancement.sql",
+    "78_rule_publication.sql"
+  ],
+  "principals": {
+    "catalog_owner": "kb_catalog_owner",
+    "control_owner": "kb_control_owner",
+    "control_service": "kb_control_service",
+    "import_build_service": "kb_import_build_service",
+    "migrator": "kb_migrator",
+    "query_reader": "kb_query_reader",
+    "bootstrap_owner": "postgres"
+  },
+  "schemas": {
+    "catalog": "kb_catalog",
+    "control": "kb_control"
+  },
+  "advisory_lock_key": 7509625185001,
+  "role_rows": [
+    "kb_backup_reader|1|1|0|0|0|0|0",
+    "kb_catalog_owner|0|0|0|0|0|0|0",
+    "kb_control_owner|0|0|0|0|0|0|0",
+    "kb_control_service|1|0|0|0|0|0|0",
+    "kb_import_build_service|1|0|0|0|0|0|0",
+    "kb_migrator|1|0|0|0|0|0|0",
+    "kb_query_reader|1|0|0|0|0|0|0"
+  ],
+  "bootstrap_role_rows": [
+    "postgres|0|1|1|1|1|1|1"
+  ],
+  "environment_rows": [
+    "data_checksums|on",
+    "database_collate|C.UTF-8",
+    "database_ctype|C.UTF-8",
+    "database_encoding|UTF8",
+    "timezone|UTC",
+    "wal_init_zero|on",
+    "wal_recycle|off"
+  ],
+  "role_memberships": [
+    "kb_catalog_owner|kb_migrator|0|0|1|postgres",
+    "kb_control_owner|kb_migrator|0|0|1|postgres",
+    "pg_checkpoint|kb_control_service|0|1|0|postgres"
+  ],
+  "function_grants": {
+    "catalog_owner": ["actor_policy_allows_v1"],
+    "control_service": [
+      "apply_administrative_command_v1",
+      "access_change_publication_required_v1",
+      "prepare_access_change_baseline_v1",
+      "access_change_baseline_ready_v1",
+      "claim_outbox_task_v1",
+      "complete_outbox_task_v1",
+      "complete_build_attempt",
+      "finalize_access_change_publish_v1",
+      "read_operation_status_v1",
+      "read_operation_request_digest_v1",
+      "next_workbench_imports_v1",
+      "claim_import_preview_probe_v1",
+      "finish_import_preview_probe_v1",
+      "import_batch_owns_revisions_v1",
+      "read_operation_followup_v1",
+      "read_operation_authority_requirement_v1",
+      "current_operation_authority_allows_v1",
+      "read_access_state_v1",
+      "read_management_page_v1",
+      "read_processing_page_v1",
+      "read_processing_stages_v1",
+      "publication_policy_v1",
+      "publication_draft_v1",
+      "publication_draft_exception_v1",
+      "publication_preflight_v1",
+      "publication_source_page_v1",
+      "read_publication_v1",
+      "start_publication_v1",
+      "offer_rule_uploads_v1",
+      "publication_action_v1",
+      "claim_publications_v1",
+      "require_publication_lease_v1",
+      "checkpoint_publication_v1",
+      "require_publication_snapshot_v1",
+      "publication_remaining_usage_v1",
+      "publication_frozen_exceptions_v1",
+      "prepare_publication_step_v1",
+      "verify_publication_result_v1",
+      "read_publication_parent_v1",
+      "prepare_evaluation_definition_v1",
+      "save_evaluation_objects_v1",
+      "confirm_evaluation_definition_v1",
+      "read_evaluation_definition_v1",
+      "read_evaluation_object_v1",
+      "read_evaluation_content_v1",
+      "authorize_evaluation_content_v1",
+      "authorize_evaluation_axis_v1",
+      "accept_evaluation_preparation_v1",
+      "claim_evaluation_preparation_v1",
+      "bind_evaluation_preparation_definition_v1",
+      "finish_evaluation_preparation_v1",
+      "read_evaluation_preparation_v1",
+      "begin_evaluation_run_v1",
+      "save_evaluation_axis_v1",
+      "finish_evaluation_observations_v1",
+      "read_evaluation_execution_input_v1",
+      "read_evaluation_model_binding_v1",
+      "read_calibration_target_v1",
+      "read_evaluation_run_v1",
+      "read_evaluation_review_input_v1",
+      "adopt_evaluation_result_v1",
+      "read_evaluation_axis_page_v1",
+      "read_evaluation_axis_v1",
+      "save_evaluation_review_v1",
+      "read_build_finalization_v1",
+      "read_backup_import_manifests_v1",
+      "read_postgres_deletion_v1",
+      "record_postgres_deletion_retirement_v1",
+      "read_application_terminal_task_v1",
+      "read_one_shot_terminal_task_v1",
+      "read_abandoned_cas_publications_v1",
+      "prepare_cas_publication_reclaim_v1",
+      "read_terminal_cas_deletions_v1",
+      "close_cas_deletion_slot_v1"
+    ],
+    "import_build_service": [
+      "advance_import_package",
+      "claim_build_attempt",
+      "claim_import_package",
+      "commit_import_package",
+      "complete_build_attempt",
+      "heartbeat_import_package",
+      "read_operation_authority_requirement_v1",
+      "current_operation_authority_allows_v1",
+      "read_build_reuse_v1",
+      "read_sealed_file_points_v1",
+      "register_cas_publication_v1"
+    ],
+    "query_reader": [
+      "read_access_state_v1",
+      "application_deletion_pending_v1",
+      "resolve_knowledge_scope_v1",
+      "set_query_space_v1",
+      "read_query_governance_v1",
+      "read_query_identifier_candidates_v1",
+      "read_query_reauthorization_v1",
+      "read_visible_source_versions_v1",
+      "read_evaluation_target_v1",
+      "read_evaluation_governance_v1",
+      "read_evaluation_definition_v1",
+      "read_evaluation_object_v1",
+      "read_evaluation_content_v1",
+      "authorize_evaluation_content_v1",
+      "authorize_evaluation_axis_v1",
+      "read_evaluation_identifier_candidates_v1",
+      "read_evaluation_reauthorization_v1",
+      "read_evaluation_run_v1",
+      "read_evaluation_review_input_v1",
+      "read_evaluation_axis_page_v1",
+      "read_evaluation_axis_v1",
+      "read_analysis_header_v1",
+      "read_analysis_material_page_v1",
+      "guard_analysis_authority_v1",
+      "resolve_message_knowledge_scope_v1"
+    ]
+  },
+  "system_function_grants": [
+    [
+      "kb_control_owner",
+      "pg_catalog.pg_stat_file(text,boolean)"
+    ],
+    [
+      "pg_monitor",
+      "pg_catalog.pg_ls_waldir()"
+    ],
+    [
+      "kb_control_owner",
+      "pg_catalog.pg_ls_dir(text)"
+    ],
+    [
+      "kb_control_owner",
+      "pg_catalog.pg_ls_waldir()"
+    ],
+    [
+      "kb_control_service",
+      "pg_catalog.pg_switch_wal()"
+    ]
+  ],
+  "column_references": {
+    "kb_catalog_owner": {
+      "kb_control.acl_policy": [
+        "space_ref",
+        "acl_policy_ref",
+        "policy_version"
+      ],
+      "kb_control.build_attempt": [
+        "space_ref",
+        "attempt_ref",
+        "knowledge_version_ref"
+      ],
+      "kb_control.knowledge_version": [
+        "space_ref",
+        "knowledge_version_ref"
+      ],
+      "kb_control.operation": [
+        "space_ref",
+        "operation_ref"
+      ]
+    },
+    "kb_control_owner": {
+      "kb_catalog.retrieval_manifest": [
+        "space_ref",
+        "retrieval_manifest_ref"
+      ]
+    }
+  },
+  "column_selects": {
+    "kb_control_owner": {
+      "kb_catalog.material": [
+        "space_ref",
+        "material_ref",
+        "source_version_ref",
+        "canonical_document_ref",
+        "material_kind",
+        "stable_locator_ref",
+        "content_digest",
+        "derivation_digest",
+        "metadata"
+      ],
+      "kb_catalog.source_version": [
+        "space_ref",
+        "source_version_ref",
+        "source_ref",
+        "rights_expires_at"
+      ],
+      "kb_catalog.retrieval_manifest": [
+        "space_ref",
+        "retrieval_manifest_ref",
+        "attempt_ref",
+        "knowledge_version_ref",
+        "collection_ref",
+        "point_count",
+        "evidence_unit_count",
+        "point_evidence_inventory_digest",
+        "qdrant_record_inventory_digest",
+        "collection_schema_digest",
+        "index_finalization_record_digest",
+        "manifest_digest",
+        "non_retrievable_segments"
+      ],
+      "kb_catalog.freshness_snapshot": [
+        "space_ref",
+        "freshness_snapshot_ref",
+        "access_revision",
+        "knowledge_version_ref",
+        "source_version_universe_digest",
+        "source_items",
+        "supersession_digest",
+        "freshness_policy_digest",
+        "snapshot_digest",
+        "evaluated_at",
+        "valid_through"
+      ],
+      "kb_catalog.evidence_unit": [
+        "space_ref",
+        "knowledge_version_ref",
+        "attempt_ref",
+        "material_ref",
+        "evidence_unit_ref",
+        "unit_ordinal",
+        "unit_identity_digest",
+        "content_object_ref",
+        "content_digest",
+        "unit_kind",
+        "parent_unit_ref",
+        "stable_locator_ref",
+        "parent_stable_locator_ref",
+        "start_byte",
+        "end_byte_exclusive",
+        "start_token",
+        "end_token_exclusive",
+        "token_count",
+        "point_write_digest",
+        "retrieval_input_digest",
+        "required_relations_digest",
+        "created_at"
+      ]
+    }
+  }
+}

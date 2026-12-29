@@ -1,0 +1,70 @@
+{
+  "$defs": {
+    "KnowledgeAudienceKind": {
+      "description": "单次知识请求只选择一个组织私有或平台公共范围。",
+      "enum": [
+        "organization_private",
+        "platform_public"
+      ],
+      "title": "KnowledgeAudienceKind",
+      "type": "string"
+    },
+    "RequestedScope": {
+      "additionalProperties": false,
+      "description": "当前会话的权限上限。\n\n字段:\n    scope_refs（list[str]）是用户选择的权限子集。包含未授予的权限时拒绝创建会话。",
+      "properties": {
+        "scope_refs": {
+          "description": "会话所需的权限子集",
+          "items": {
+            "$ref": "#/$defs/WireSafeRef"
+          },
+          "maxItems": 64,
+          "minItems": 0,
+          "title": "Scope Refs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scope_refs"
+      ],
+      "title": "RequestedScope",
+      "type": "object"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "创建工作台会话，主体和组织由服务端会话确定。\n\n字段:\n    requested_scope（RequestedScope | None）限制本会话的有效权限，超出当前授权时拒绝创建。\n    knowledge_audience_kind（KnowledgeAudienceKind | None）指定默认受众，未提供时优先采用当前组织空间。",
+  "properties": {
+    "knowledge_audience_kind": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/KnowledgeAudienceKind"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "会话默认知识受众，关闭检索由消息选项明确指定"
+    },
+    "requested_scope": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RequestedScope"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "会话权限上限"
+    }
+  },
+  "title": "ConversationCreateRequest",
+  "type": "object"
+}

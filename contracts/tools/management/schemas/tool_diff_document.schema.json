@@ -1,0 +1,64 @@
+{
+  "$defs": {
+    "ToolChange": {
+      "additionalProperties": false,
+      "description": "按工具及变更职责归类，不把运行噪声作为契约差异。",
+      "properties": {
+        "kind": {
+          "enum": [
+            "added",
+            "removed",
+            "contract",
+            "authorization",
+            "policy",
+            "description"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "tool_ref": {
+          "title": "Tool Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_ref",
+        "kind"
+      ],
+      "title": "ToolChange",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "两份规范目录的语义变化；工具身份不随列表排序改变。",
+  "properties": {
+    "changes": {
+      "items": {
+        "$ref": "#/$defs/ToolChange"
+      },
+      "title": "Changes",
+      "type": "array"
+    },
+    "from_hash": {
+      "title": "From Hash",
+      "type": "string"
+    },
+    "schema": {
+      "const": "lyraflockToolDiff/v1",
+      "default": "lyraflockToolDiff/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "to_hash": {
+      "title": "To Hash",
+      "type": "string"
+    }
+  },
+  "required": [
+    "from_hash",
+    "to_hash",
+    "changes"
+  ],
+  "title": "ToolDiffDocument",
+  "type": "object"
+}

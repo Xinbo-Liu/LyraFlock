@@ -1,0 +1,932 @@
+{
+  "schema": "lyraflockSystemPackageInputs/v1",
+  "python_installer": {
+    "version": "26.3",
+    "path": "python/pip-26.3-py3-none-any.whl",
+    "url": "https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl",
+    "sha256": "f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13",
+    "size_bytes": 1950951
+  },
+  "profiles": {
+    "alpine": {
+      "distribution": "alpine",
+      "release": "3.25.1",
+      "base_image_reference": "python:3.12.10-alpine3.21@sha256:9c51ecce261773a684c8345b2d4673700055c513b4d54bc0719337d3e4ee552e",
+      "files": [
+        {
+          "path": "community/x86_64/libnsl-2.0.1-r2.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/community/x86_64/libnsl-2.0.1-r2.apk",
+          "sha256": "2e625b4e8406b82ba6f00d356b7dac6fa682a87b3ea02377603254657493dcb1",
+          "size_bytes": 11342
+        },
+        {
+          "path": "main/x86_64/alpine-baselayout-3.8.0-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/alpine-baselayout-3.8.0-r0.apk",
+          "sha256": "63b5c249fa89dbcbe29a0aa1f01d963678b7002de4c00906b1c18f2c48eb30ab",
+          "size_bytes": 8291
+        },
+        {
+          "path": "main/x86_64/alpine-baselayout-data-3.8.0-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/alpine-baselayout-data-3.8.0-r0.apk",
+          "sha256": "3dbb28771844818821ac22a1fc99ebd5fcb99ce2ebc39a5e931773ecde8061c8",
+          "size_bytes": 10799
+        },
+        {
+          "path": "main/x86_64/alpine-keys-2.6-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/alpine-keys-2.6-r0.apk",
+          "sha256": "7da53029da16114e6879e074b59ef3f5a8aab42c01865b91c35f3715d3fd6afb",
+          "size_bytes": 12200
+        },
+        {
+          "path": "main/x86_64/alpine-release-3.25.1-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/alpine-release-3.25.1-r0.apk",
+          "sha256": "85ecb85cb10062c771184dbc3065f1c859df97ccf1de851188ca50d5ca618bfa",
+          "size_bytes": 2090
+        },
+        {
+          "path": "main/x86_64/apk-tools-3.0.14-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/apk-tools-3.0.14-r0.apk",
+          "sha256": "63ca3b8596a05656ed924c33381bb07cd73568902e724503fe6c6d03a2e41bbe",
+          "size_bytes": 56490
+        },
+        {
+          "path": "main/x86_64/busybox-1.38.0-r13.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/busybox-1.38.0-r13.apk",
+          "sha256": "c052b732278c0ddae64ae49c1e1c0c0243a2657402a3dbd2028d6e75f24b1c8b",
+          "size_bytes": 510490
+        },
+        {
+          "path": "main/x86_64/busybox-binsh-1.38.0-r13.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/busybox-binsh-1.38.0-r13.apk",
+          "sha256": "dff14c9e59422138bc9317b8a6eedaf23aae8ed05b82b02a7d3a1dbf12cad7a4",
+          "size_bytes": 1569
+        },
+        {
+          "path": "main/x86_64/ca-certificates-20261020-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/ca-certificates-20261020-r0.apk",
+          "sha256": "5702c1776910ecdb12917c0d5f77427714ee52e7cea10a1c9471ba334958ad03",
+          "size_bytes": 129344
+        },
+        {
+          "path": "main/x86_64/ca-certificates-bundle-20261020-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/ca-certificates-bundle-20261020-r0.apk",
+          "sha256": "71e9b0df65600594dd5d68b623990ac5fee3612d586baefbe77bdd71e9f91248",
+          "size_bytes": 107122
+        },
+        {
+          "path": "main/x86_64/gdbm-1.26-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/gdbm-1.26-r0.apk",
+          "sha256": "de5d5cfcfd3cc5039e7e4f546cd681f8e00c47e8d824559634c44f279c5d31b4",
+          "size_bytes": 31903
+        },
+        {
+          "path": "main/x86_64/keyutils-libs-1.6.3-r4.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/keyutils-libs-1.6.3-r4.apk",
+          "sha256": "2903e61638a85c603ede1a9941b3b4b9a8f378e8fcc6209a0ec6459e72eeab6c",
+          "size_bytes": 7641
+        },
+        {
+          "path": "main/x86_64/krb5-conf-1.0-r2.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/krb5-conf-1.0-r2.apk",
+          "sha256": "26fb32bfc93e7bb335a8048b1b42fadd16eccff985434140c2fc505111ff2975",
+          "size_bytes": 1749
+        },
+        {
+          "path": "main/x86_64/krb5-libs-1.22.5-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/krb5-libs-1.22.5-r0.apk",
+          "sha256": "983c76541fd9f466a2c37685e3b0c6214c5646284cfbfcb66a02e149ea87875b",
+          "size_bytes": 767671
+        },
+        {
+          "path": "main/x86_64/libapk-3.0.14-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libapk-3.0.14-r0.apk",
+          "sha256": "a04d885f698c6acb0b66070afdb97cf9342622c4e926185bd93a72f22736d204",
+          "size_bytes": 141213
+        },
+        {
+          "path": "main/x86_64/libbz2-1.0.8-r6.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libbz2-1.0.8-r6.apk",
+          "sha256": "054648db79954c365dd7013697e0c33b065dece1d1cf70119e58f8ec5a11d840",
+          "size_bytes": 35469
+        },
+        {
+          "path": "main/x86_64/libcom_err-1.47.4-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libcom_err-1.47.4-r0.apk",
+          "sha256": "cabba48c794d9cf74f74b6d2455c3337ccda190aa328e3ddc51f3c920b72a1cf",
+          "size_bytes": 6096
+        },
+        {
+          "path": "main/x86_64/libcrypto3-3.5.10-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libcrypto3-3.5.10-r0.apk",
+          "sha256": "9c3030ec11ed1e93de79ed2075e2621d3f40595581df91fe75935d70b68a7b1a",
+          "size_bytes": 1981258
+        },
+        {
+          "path": "main/x86_64/libffi-3.8.3-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libffi-3.8.3-r0.apk",
+          "sha256": "85f6ea7727424c3f9102b5f5809c8b191e211471ff60c765877427c44f38ec36",
+          "size_bytes": 22828
+        },
+        {
+          "path": "main/x86_64/libintl-1.0-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libintl-1.0-r0.apk",
+          "sha256": "815a91dcb0ddedd4825485da4d155fb9f3b627ad7ce4cc22b1e7c70d0d769e8c",
+          "size_bytes": 39528
+        },
+        {
+          "path": "main/x86_64/libncursesw-6.6_p20261114-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libncursesw-6.6_p20261114-r0.apk",
+          "sha256": "8b587a65d09ecbd5d83ad02bec88eaacf7c7420539bf4a8597b42c541216dceb",
+          "size_bytes": 161284
+        },
+        {
+          "path": "main/x86_64/libpanelw-6.6_p20261114-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libpanelw-6.6_p20261114-r0.apk",
+          "sha256": "da2afccec5890bf43a38973209ce60bc029d9aabdf06c91b651e7eb87652c7b0",
+          "size_bytes": 5559
+        },
+        {
+          "path": "main/x86_64/libssl3-3.5.10-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libssl3-3.5.10-r0.apk",
+          "sha256": "6a470f7a398d115425f2e0393408f5e13e6eba2eebb11091f488e51c91e5d5da",
+          "size_bytes": 383412
+        },
+        {
+          "path": "main/x86_64/libtirpc-1.3.5-r1.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libtirpc-1.3.5-r1.apk",
+          "sha256": "bd7a6892328b20a8825c86620c632ac2582500332986ee31b95b18be346017c9",
+          "size_bytes": 76163
+        },
+        {
+          "path": "main/x86_64/libtirpc-conf-1.3.5-r1.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libtirpc-conf-1.3.5-r1.apk",
+          "sha256": "3bc4731a22b0d9c33ca6d0264700d6dfcb63a3796379813062362474faa1279f",
+          "size_bytes": 2186
+        },
+        {
+          "path": "main/x86_64/libuuid-2.42.4-r3.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libuuid-2.42.4-r3.apk",
+          "sha256": "d1a8276a8f57514f5a35dc8fca7b6ecea109ce5f6e228ebd6278eca5aa8ec561",
+          "size_bytes": 14268
+        },
+        {
+          "path": "main/x86_64/libverto-0.3.2-r2.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/libverto-0.3.2-r2.apk",
+          "sha256": "72c6e50bc1885648ae2b3a750454765e7d8e2716d315b10098b8d6beba402e39",
+          "size_bytes": 9284
+        },
+        {
+          "path": "main/x86_64/musl-1.2.6-r7.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/musl-1.2.6-r7.apk",
+          "sha256": "0edad905e671af26699520066eef10cb49d07345fe4d9752c16aa1219f9cd664",
+          "size_bytes": 415472
+        },
+        {
+          "path": "main/x86_64/musl-utils-1.2.6-r7.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/musl-utils-1.2.6-r7.apk",
+          "sha256": "9f7b3c9f2f73795ccbb95a8bb92742009b54bc7abce07e585719317af3c117b5",
+          "size_bytes": 13967
+        },
+        {
+          "path": "main/x86_64/ncurses-terminfo-base-6.6_p20261114-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/ncurses-terminfo-base-6.6_p20261114-r0.apk",
+          "sha256": "6649525d0ab6e6e0654b7a91b06295e72b97e79cd9b875280680f6fc6a687f4b",
+          "size_bytes": 22600
+        },
+        {
+          "path": "main/x86_64/readline-8.3.3-r1.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/readline-8.3.3-r1.apk",
+          "sha256": "066658219a8e18f88abefff0dd71d44fabf30b65acb5ed28de03d56edc1d117a",
+          "size_bytes": 127192
+        },
+        {
+          "path": "main/x86_64/scanelf-1.3.11-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/scanelf-1.3.11-r0.apk",
+          "sha256": "1815f8bd6e5ffbf41b00efe3c50ef9ea9072dd236d716343535662ada1fe2018",
+          "size_bytes": 32372
+        },
+        {
+          "path": "main/x86_64/sqlite-libs-3.54.1-r1.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/sqlite-libs-3.54.1-r1.apk",
+          "sha256": "043c7afb6f3397f4d21f11cb5ddcd00de36a9b2d82477c73dee37b46b9bad236",
+          "size_bytes": 891637
+        },
+        {
+          "path": "main/x86_64/ssl_client-1.38.0-r13.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/ssl_client-1.38.0-r13.apk",
+          "sha256": "5933ae84f4ad0d1e60752ff39a8016e4a649f0e6817f3cb712f82234a7e97b0f",
+          "size_bytes": 4684
+        },
+        {
+          "path": "main/x86_64/tzdata-2026f-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/tzdata-2026f-r0.apk",
+          "sha256": "c893af65b88527d7706486576d8adf8bbced37179d753470737b357c93da95cc",
+          "size_bytes": 190913
+        },
+        {
+          "path": "main/x86_64/xz-libs-5.8.5-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/xz-libs-5.8.5-r0.apk",
+          "sha256": "b83186e63e847012ac95f2edd34e61ccf8a6e117079902d576df775846884d5b",
+          "size_bytes": 120378
+        },
+        {
+          "path": "main/x86_64/zlib-1.4-r0.apk",
+          "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/zlib-1.4-r0.apk",
+          "sha256": "c81f2e580754a6bebb9b3a17034082d35cfa275723d5a27c47e8bfdfab18aca7",
+          "size_bytes": 56759
+        }
+      ]
+    },
+    "debian": {
+      "distribution": "debian",
+      "release": "13.8",
+      "base_image_reference": "python:3.12.10-slim-bookworm@sha256:97983fa8cc88343512862c62307159a82261c3528dc025f79e5a3f7af43e50b4",
+      "files": [
+        {
+          "path": "archives/adduser_3.152_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/a/adduser/adduser_3.152_all.deb",
+          "sha256": "e50984d2e1ef6300e3fd51303839842189a077b10cb5cadff1923df10c61c493",
+          "size_bytes": 190932
+        },
+        {
+          "path": "archives/apt_3.0.4_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/a/apt/apt_3.0.4_amd64.deb",
+          "sha256": "15c2030e0fb46580af4f1b4cc303f4bd26da781b004e99763bc9eff7cf8e19b8",
+          "size_bytes": 1453228
+        },
+        {
+          "path": "archives/base-files_13.8+deb13u8_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/b/base-files/base-files_13.8%2bdeb13u8_amd64.deb",
+          "sha256": "f5a0546098f38bad5843380521781fe7214e5a283d3bed63f79c505545f262af",
+          "size_bytes": 88324
+        },
+        {
+          "path": "archives/base-passwd_3.6.7_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/b/base-passwd/base-passwd_3.6.7_amd64.deb",
+          "sha256": "cf31c6956ab5f65815d9d9ea1615c4f78ecd2893c31119658248a4756cee83e7",
+          "size_bytes": 53712
+        },
+        {
+          "path": "archives/bash_5.2.37-2+b10_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/b/bash/bash_5.2.37-2%2bb10_amd64.deb",
+          "sha256": "2fd7b04f1b7caa29c4e683f5216e6af354a41e3cdcf6e75394d7cda680f9ab82",
+          "size_bytes": 1500792
+        },
+        {
+          "path": "archives/bsdutils_1%3a2.41.5-0+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/u/util-linux/bsdutils_2.41.5-0%2bdeb13u1_amd64.deb",
+          "sha256": "d935a5102752a1108bdf1e815c89a84ac88d1949bf049a784178f946a09b14da",
+          "size_bytes": 110208
+        },
+        {
+          "path": "archives/ca-certificates_20250419+deb13u1_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/c/ca-certificates/ca-certificates_20250419%2bdeb13u1_all.deb",
+          "sha256": "c10585ac22c7f617a73d394eea29ba71d0356f350ae973b19043d1b017f80f54",
+          "size_bytes": 160720
+        },
+        {
+          "path": "archives/coreutils_9.7-3_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/c/coreutils/coreutils_9.7-3_amd64.deb",
+          "sha256": "1299ab6f9389a288eb2f5f3dd222c26cc777b9a2d5ecb6ee4cbd340cebcdada2",
+          "size_bytes": 3023556
+        },
+        {
+          "path": "archives/dash_0.5.12-12_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/d/dash/dash_0.5.12-12_amd64.deb",
+          "sha256": "a8902cb6d8650134764a25fb80aec8589d858ef71ece1680a62e84816c37bb04",
+          "size_bytes": 98504
+        },
+        {
+          "path": "archives/debconf_1.5.91_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/d/debconf/debconf_1.5.91_all.deb",
+          "sha256": "1ddc7e6c5925f748eefb7ca811d98e049f18c158bb21fbc7e122262ce6011e49",
+          "size_bytes": 121088
+        },
+        {
+          "path": "archives/debian-archive-keyring_2025.1_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb",
+          "sha256": "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac",
+          "size_bytes": 179244
+        },
+        {
+          "path": "archives/debianutils_5.23.2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/d/debianutils/debianutils_5.23.2_amd64.deb",
+          "sha256": "720e43fda316676076498b4224ad3318049deafe60cc7c601011048de03ee97d",
+          "size_bytes": 92360
+        },
+        {
+          "path": "archives/diffutils_1%3a3.10-4_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/d/diffutils/diffutils_3.10-4_amd64.deb",
+          "sha256": "d3412669f7ae53ba895c3a509620ea7494ec1a36faa204c5215442ced381a479",
+          "size_bytes": 386504
+        },
+        {
+          "path": "archives/dpkg_1.22.22_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/d/dpkg/dpkg_1.22.22_amd64.deb",
+          "sha256": "3e800c6d75e8e709007ed1c356e5fa8509a75c1694fb0a1183709abc9cfdc1f3",
+          "size_bytes": 1537216
+        },
+        {
+          "path": "archives/e2fsprogs_1.47.2-3+b12_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/e/e2fsprogs/e2fsprogs_1.47.2-3%2bb12_amd64.deb",
+          "sha256": "e9e638eb3e22b5f14d01ce0b28aa512a5a22fcc0e70d1c733444579b67ea236b",
+          "size_bytes": 591288
+        },
+        {
+          "path": "archives/findutils_4.10.0-3_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/f/findutils/findutils_4.10.0-3_amd64.deb",
+          "sha256": "3edf02b016456b6a98cefdbab99c5ce6f829b786f63affe970badea221aecfc7",
+          "size_bytes": 700008
+        },
+        {
+          "path": "archives/gcc-12-base_12.4.0-5_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/g/gcc-12/gcc-12-base_12.4.0-5_amd64.deb",
+          "sha256": "df84249e59643841cd2ccc7faec7c836da4c567520d76d5b5e380d2a8f7aa30b",
+          "size_bytes": 43864
+        },
+        {
+          "path": "archives/gcc-14-base_14.2.0-19_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_amd64.deb",
+          "sha256": "5b6825de4263824b78c4c51f6476414f3b4e89c2ab63e81dc8b9b5501e867cf6",
+          "size_bytes": 49432
+        },
+        {
+          "path": "archives/gpgv_2.4.7-21+deb13u1+b5_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/g/gnupg2/gpgv_2.4.7-21%2bdeb13u1%2bb5_amd64.deb",
+          "sha256": "104e4c57b98f0b883aa94c68fbe7ec7b48bcdec7c0f9dedf2a51a5054aaeb5ae",
+          "size_bytes": 241100
+        },
+        {
+          "path": "archives/grep_3.11-4_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/g/grep/grep_3.11-4_amd64.deb",
+          "sha256": "2d78ed07d86a530ebf538f05cb2415f37c8daf908596bc32fc2563cc7e88c55a",
+          "size_bytes": 431488
+        },
+        {
+          "path": "archives/gzip_1.13-1+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/g/gzip/gzip_1.13-1%2bdeb13u1_amd64.deb",
+          "sha256": "74cf12212beee4ab8d473bdc0107abf9e8cef737492198e2f4944a19f142b0ac",
+          "size_bytes": 138608
+        },
+        {
+          "path": "archives/hostname_3.25_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/h/hostname/hostname_3.25_amd64.deb",
+          "sha256": "9c2a27e5d4d87137211fe46631b05b2ee8892ec76aae926304e4485ba02e1015",
+          "size_bytes": 11024
+        },
+        {
+          "path": "archives/init-system-helpers_1.69~deb13u1_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/i/init-system-helpers/init-system-helpers_1.69%7edeb13u1_all.deb",
+          "sha256": "addf78073e1cbc5a5508937e11d2571055e29835e00ee8fab52a66775649378f",
+          "size_bytes": 39360
+        },
+        {
+          "path": "archives/libacl1_2.3.2-2+b1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/a/acl/libacl1_2.3.2-2%2bb1_amd64.deb",
+          "sha256": "08074f01e384bc07c0c2d79a58cf4a6523f71cf75d1808101c79617656c9a39d",
+          "size_bytes": 32860
+        },
+        {
+          "path": "archives/libapt-pkg7.0_3.0.4_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/a/apt/libapt-pkg7.0_3.0.4_amd64.deb",
+          "sha256": "577eb8f489de419290102364892dbd13ca256297b61f96d61b114fd4ac18be41",
+          "size_bytes": 1113872
+        },
+        {
+          "path": "archives/libattr1_1%3a2.5.2-3_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/a/attr/libattr1_2.5.2-3_amd64.deb",
+          "sha256": "606b5ee12ea2786be607a17f40c1fb5e65c76ceaff66665bdf8f8c6c1b71d1fb",
+          "size_bytes": 22876
+        },
+        {
+          "path": "archives/libaudit-common_1%3a4.0.2-2+deb13u1_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/a/audit/libaudit-common_4.0.2-2%2bdeb13u1_all.deb",
+          "sha256": "b9d32e5ff04fd747aacb7d6b3ebbbbf734ddefb2f1695f0b1b2a4b5e51b1052e",
+          "size_bytes": 12812
+        },
+        {
+          "path": "archives/libaudit1_1%3a4.0.2-2+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/a/audit/libaudit1_4.0.2-2%2bdeb13u1_amd64.deb",
+          "sha256": "3d1dd3f031a56f01b747e2acc0e14575212580e6fa63d800c44cb0a31f1edfd7",
+          "size_bytes": 57680
+        },
+        {
+          "path": "archives/libblkid1_2.41.5-0+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/u/util-linux/libblkid1_2.41.5-0%2bdeb13u1_amd64.deb",
+          "sha256": "81535f3c2c0efc732965907c8749103a0a26377c761622c9ce39b4c92dcde52f",
+          "size_bytes": 171612
+        },
+        {
+          "path": "archives/libbsd0_0.12.2-2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libb/libbsd/libbsd0_0.12.2-2_amd64.deb",
+          "sha256": "e5a85986fa6bec3307ab1bc860736b478b331882bc45e17675a7bdf88eecb43a",
+          "size_bytes": 130968
+        },
+        {
+          "path": "archives/libbz2-1.0_1.0.8-6_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/b/bzip2/libbz2-1.0_1.0.8-6_amd64.deb",
+          "sha256": "cba4cda04244b5e481bb15524bc3c983a7d1b6f330013b9b381706a2fcb65310",
+          "size_bytes": 37912
+        },
+        {
+          "path": "archives/libc-bin_2.41-12+deb13u6_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian-security/20261223T230000Z/pool/updates/main/g/glibc/libc-bin_2.41-12%2bdeb13u6_amd64.deb",
+          "sha256": "dd40c7d860e114b554160c0c2834b91dd2d8f01d0ed20c7c429621aee15dd3b0",
+          "size_bytes": 640492
+        },
+        {
+          "path": "archives/libc6_2.41-12+deb13u6_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian-security/20261223T230000Z/pool/updates/main/g/glibc/libc6_2.41-12%2bdeb13u6_amd64.deb",
+          "sha256": "e9bb3497fa0def62266ef6300d07ce830ef52d52922352723417d3719ef87f0e",
+          "size_bytes": 2852508
+        },
+        {
+          "path": "archives/libcap-ng0_0.8.5-4+b1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libc/libcap-ng/libcap-ng0_0.8.5-4%2bb1_amd64.deb",
+          "sha256": "20a9e4b0619a3eb2566338223bed135dde5a601eaa2f8fdd5f20b94506addcac",
+          "size_bytes": 17584
+        },
+        {
+          "path": "archives/libcap2_1%3a2.75-10+deb13u1+b3_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libc/libcap2/libcap2_2.75-10%2bdeb13u1%2bb3_amd64.deb",
+          "sha256": "89fc4d34fc7a28ad6f0fcd0c561ab253b9dedf6f77f5a000b47c276c8295bf67",
+          "size_bytes": 28988
+        },
+        {
+          "path": "archives/libcom-err2_1.47.2-3+b12_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3%2bb12_amd64.deb",
+          "sha256": "bd43e020b8fed399db3eebf098111f10fba4c436fff99ccad72cc7e27c9764ec",
+          "size_bytes": 25036
+        },
+        {
+          "path": "archives/libcrypt1_1%3a4.4.38-1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libx/libxcrypt/libcrypt1_4.4.38-1_amd64.deb",
+          "sha256": "0ebc144d662e3197982d1bf3a7b8b35ca845e54c68811de0328b1f0d7c67585c",
+          "size_bytes": 90072
+        },
+        {
+          "path": "archives/libdb5.3t64_5.3.28+dfsg2-9_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/d/db5.3/libdb5.3t64_5.3.28%2bdfsg2-9_amd64.deb",
+          "sha256": "18d02510ee78b67e4504ba050176797a200ff24214a7cd318082ab60ad7bf3fc",
+          "size_bytes": 703676
+        },
+        {
+          "path": "archives/libdebconfclient0_0.280_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/c/cdebconf/libdebconfclient0_0.280_amd64.deb",
+          "sha256": "25acadc8b394bc86d05df16e70975e523f8f839a7d8d6d5e22c1cafdcef741aa",
+          "size_bytes": 10632
+        },
+        {
+          "path": "archives/libext2fs2t64_1.47.2-3+b12_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/e/e2fsprogs/libext2fs2t64_1.47.2-3%2bb12_amd64.deb",
+          "sha256": "9f5783fa48239e42260d41846fbc6c8b19c233251063524456096195660eaa09",
+          "size_bytes": 212664
+        },
+        {
+          "path": "archives/libffi8_3.4.8-2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libf/libffi/libffi8_3.4.8-2_amd64.deb",
+          "sha256": "0ebdc340de33333639c3c63874cd4b15ac2e83dfa1ef3053b7eefaf4919f4f68",
+          "size_bytes": 24144
+        },
+        {
+          "path": "archives/libgcc-s1_14.2.0-19_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_amd64.deb",
+          "sha256": "3c71917b490d1a17aed43196a2787a256ecf060526cdb20216a74bedc061b150",
+          "size_bytes": 72772
+        },
+        {
+          "path": "archives/libgcrypt20_1.11.0-7+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libg/libgcrypt20/libgcrypt20_1.11.0-7%2bdeb13u1_amd64.deb",
+          "sha256": "f0eb41f8cb40896e0822e9ab65611e8383c12b721c76c54764f744abb4a8c247",
+          "size_bytes": 843104
+        },
+        {
+          "path": "archives/libgmp10_2%3a6.3.0+dfsg-3_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/g/gmp/libgmp10_6.3.0%2bdfsg-3_amd64.deb",
+          "sha256": "d0d0265eb01770f17afd0f7c8c0622f80479dcfbbe13653a0debeec61464e622",
+          "size_bytes": 560220
+        },
+        {
+          "path": "archives/libgpg-error0_1.51-4_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libg/libgpg-error/libgpg-error0_1.51-4_amd64.deb",
+          "sha256": "22b95570fd41c113ef6f5651563b4d748292844baab1278a46eb940c1dec2322",
+          "size_bytes": 82108
+        },
+        {
+          "path": "archives/libgssapi-krb5-2_1.21.3-5+deb13u2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian-security/20261223T230000Z/pool/updates/main/k/krb5/libgssapi-krb5-2_1.21.3-5%2bdeb13u2_amd64.deb",
+          "sha256": "92e4d11b61d702ae5bcb4293c9af69625ea1cd62aac0d87db9b0344217d749be",
+          "size_bytes": 139256
+        },
+        {
+          "path": "archives/libhogweed6t64_3.10.1-1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/n/nettle/libhogweed6t64_3.10.1-1_amd64.deb",
+          "sha256": "b059ed155115ac09da295322de48ee1ed58ef5fa45edcc9e12ff0e94636ef25f",
+          "size_bytes": 335240
+        },
+        {
+          "path": "archives/libidn2-0_2.3.8-2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libi/libidn2/libidn2-0_2.3.8-2_amd64.deb",
+          "sha256": "90b039bcdc4578f8e1c4935adf8dbb525e36a164deefdbbb8c45bac347d48278",
+          "size_bytes": 109096
+        },
+        {
+          "path": "archives/libk5crypto3_1.21.3-5+deb13u2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian-security/20261223T230000Z/pool/updates/main/k/krb5/libk5crypto3_1.21.3-5%2bdeb13u2_amd64.deb",
+          "sha256": "782e113c8186a413b422ff2bf989874f9a5496002fd6f0ca05bd136eaca4b8b3",
+          "size_bytes": 82028
+        },
+        {
+          "path": "archives/libkeyutils1_1.6.3-6_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/k/keyutils/libkeyutils1_1.6.3-6_amd64.deb",
+          "sha256": "0b11ad17be0300b63ad4eeb4c6450fed24d34b7b740f23e5363dcb29ee6d5eba",
+          "size_bytes": 9456
+        },
+        {
+          "path": "archives/libkrb5-3_1.21.3-5+deb13u2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian-security/20261223T230000Z/pool/updates/main/k/krb5/libkrb5-3_1.21.3-5%2bdeb13u2_amd64.deb",
+          "sha256": "cf58784dc2160fbab7968edbfa8a789c7149b5c81ae2e8300286f98763c4d92d",
+          "size_bytes": 328056
+        },
+        {
+          "path": "archives/libkrb5support0_1.21.3-5+deb13u2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian-security/20261223T230000Z/pool/updates/main/k/krb5/libkrb5support0_1.21.3-5%2bdeb13u2_amd64.deb",
+          "sha256": "b4e2515f3d5ebda994498cee895d7ba3942ac9182570087acbd1638df2b8acf4",
+          "size_bytes": 33960
+        },
+        {
+          "path": "archives/liblastlog2-2_2.41.5-0+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/u/util-linux/liblastlog2-2_2.41.5-0%2bdeb13u1_amd64.deb",
+          "sha256": "abb76aecbf51479e6e193873dfddaa1b88667dc0b1db82a11286a67550ba1557",
+          "size_bytes": 28772
+        },
+        {
+          "path": "archives/liblz4-1_1.10.0-4_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/l/lz4/liblz4-1_1.10.0-4_amd64.deb",
+          "sha256": "c31ec4c7c82755a38b2f3fe066fc0c5518cc91a601a268fbcd19bdacb1f22e1e",
+          "size_bytes": 63900
+        },
+        {
+          "path": "archives/liblzma5_5.8.1-1+deb13u2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/x/xz-utils/liblzma5_5.8.1-1%2bdeb13u2_amd64.deb",
+          "sha256": "b38acab30f295bf1066a6632e31cbd0a1980f2924b38040cda131d5dea5384ec",
+          "size_bytes": 309696
+        },
+        {
+          "path": "archives/libmd0_1.1.0-2+b1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libm/libmd/libmd0_1.1.0-2%2bb1_amd64.deb",
+          "sha256": "7244ec3839b61fac0c1884fe08aaa040f26e8f1f35f1f5d3482eacefd30d1b44",
+          "size_bytes": 36272
+        },
+        {
+          "path": "archives/libmount1_2.41.5-0+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/u/util-linux/libmount1_2.41.5-0%2bdeb13u1_amd64.deb",
+          "sha256": "6d00f45f2e80e078e906e3eedecd3ba6913e39fef49bff361ee583f17f00ec05",
+          "size_bytes": 210408
+        },
+        {
+          "path": "archives/libncursesw6_6.5+20250216-2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/n/ncurses/libncursesw6_6.5%2b20250216-2_amd64.deb",
+          "sha256": "47baa2e11579583654583a066b69bd5a5d2f22423081f707ed6c0c3ba6d538b7",
+          "size_bytes": 135484
+        },
+        {
+          "path": "archives/libnettle8t64_3.10.1-1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/n/nettle/libnettle8t64_3.10.1-1_amd64.deb",
+          "sha256": "1b03d4a9cd9c8143ba50fe6396f36937e901a317d492d179f4596862c1731cfe",
+          "size_bytes": 305436
+        },
+        {
+          "path": "archives/libnsl2_1.3.0-3+b3_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libn/libnsl/libnsl2_1.3.0-3%2bb3_amd64.deb",
+          "sha256": "f1f11fc62a44cc8ca0fee6cf032b56d3554ea7355b300538b01085ee624f09dc",
+          "size_bytes": 40576
+        },
+        {
+          "path": "archives/libp11-kit0_0.25.5-3_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/p/p11-kit/libp11-kit0_0.25.5-3_amd64.deb",
+          "sha256": "784bf2063e166c8bc851a32623b74ebd85c499043a9d57c5bbd64fa63447f45a",
+          "size_bytes": 425240
+        },
+        {
+          "path": "archives/libpam-modules-bin_1.7.0-5_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/p/pam/libpam-modules-bin_1.7.0-5_amd64.deb",
+          "sha256": "cc72066d008444317738e8e931d6131b301466b4e2dd5ef5baa75fb1a45d61a7",
+          "size_bytes": 49116
+        },
+        {
+          "path": "archives/libpam-modules_1.7.0-5_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/p/pam/libpam-modules_1.7.0-5_amd64.deb",
+          "sha256": "9679ade117f8775ac0471f48a92652ab8e8dcda4e2ff06de75158cded9cfd83c",
+          "size_bytes": 178696
+        },
+        {
+          "path": "archives/libpam-runtime_1.7.0-5_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/p/pam/libpam-runtime_1.7.0-5_all.deb",
+          "sha256": "b02792c9ed6174db695a653b95ef3629fdac3a73ba1eff1754ab161b5711bfbf",
+          "size_bytes": 248720
+        },
+        {
+          "path": "archives/libpam0g_1.7.0-5_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/p/pam/libpam0g_1.7.0-5_amd64.deb",
+          "sha256": "4f5bde27d8df2de6ea8990319b42d9974f56a3ba9907ce7296fd0f8964fc9fb1",
+          "size_bytes": 69880
+        },
+        {
+          "path": "archives/libpcre2-8-0_10.46-1~deb13u3_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/p/pcre2/libpcre2-8-0_10.46-1%7edeb13u3_amd64.deb",
+          "sha256": "e226f661d918f04daf38cdbc4806b7ed7d6ef95c7eb0ade692fc350e31970040",
+          "size_bytes": 299148
+        },
+        {
+          "path": "archives/libseccomp2_2.6.0-2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libs/libseccomp/libseccomp2_2.6.0-2_amd64.deb",
+          "sha256": "89d5138e05fb6a86b9afd8b54dc0fb4b14f4c27c05e6c5f767c2132bdf808531",
+          "size_bytes": 51712
+        },
+        {
+          "path": "archives/libselinux1_3.8.1-1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libs/libselinux/libselinux1_3.8.1-1_amd64.deb",
+          "sha256": "68bb8d32bd8d6d7d2f5952a169db03d1484b46ae1e52abccdec42a19dccea5d5",
+          "size_bytes": 84680
+        },
+        {
+          "path": "archives/libsemanage-common_3.8.1-1_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libs/libsemanage/libsemanage-common_3.8.1-1_all.deb",
+          "sha256": "65375d886749c236bd1da4d9990b7c2469d2fe66019a28e5614f6814376d3dcb",
+          "size_bytes": 7812
+        },
+        {
+          "path": "archives/libsemanage2_3.8.1-1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libs/libsemanage/libsemanage2_3.8.1-1_amd64.deb",
+          "sha256": "f97da7505d17ad3bdd8fc56302256df7e158e5e0d8b02cb766654199cbc406a9",
+          "size_bytes": 95284
+        },
+        {
+          "path": "archives/libsepol2_3.8.1-1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libs/libsepol/libsepol2_3.8.1-1_amd64.deb",
+          "sha256": "3595d2d3a6d24695e7953f4f00cdfe6974c9242d9a8dfee8998e77fbf7b2ba09",
+          "size_bytes": 295588
+        },
+        {
+          "path": "archives/libsmartcols1_2.41.5-0+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/u/util-linux/libsmartcols1_2.41.5-0%2bdeb13u1_amd64.deb",
+          "sha256": "d96bac9c8805685f2734885098a214b82950da6ebb182c27a6b7a124a0323392",
+          "size_bytes": 143216
+        },
+        {
+          "path": "archives/libsqlite3-0_3.46.1-7+deb13u2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/s/sqlite3/libsqlite3-0_3.46.1-7%2bdeb13u2_amd64.deb",
+          "sha256": "0a459adaffd901109f7811ab65f58e7a957b4907d05539cf3d1184efdcde0468",
+          "size_bytes": 914584
+        },
+        {
+          "path": "archives/libss2_1.47.2-3+b12_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/e/e2fsprogs/libss2_1.47.2-3%2bb12_amd64.deb",
+          "sha256": "c5d38d71984c1bf774c1254238636e605fc4e0dc24d853f709921eb740327f4a",
+          "size_bytes": 29724
+        },
+        {
+          "path": "archives/libssl3t64_3.5.10-1~deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian-security/20261223T230000Z/pool/updates/main/o/openssl/libssl3t64_3.5.10-1%7edeb13u1_amd64.deb",
+          "sha256": "0637cf06d62cb22ef7b285b2e9b43a2ad6c27efcd6cc477e4b17115ded573031",
+          "size_bytes": 2472404
+        },
+        {
+          "path": "archives/libstdc++6_14.2.0-19_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/g/gcc-14/libstdc%2b%2b6_14.2.0-19_amd64.deb",
+          "sha256": "ab1fa05837aa7a92aae748fd07a18a35f7d18bb4a71c4724fe2bbf0e32089de0",
+          "size_bytes": 713628
+        },
+        {
+          "path": "archives/libsystemd0_257.13-1~deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/s/systemd/libsystemd0_257.13-1%7edeb13u1_amd64.deb",
+          "sha256": "ab0d4127b5e46e6f8c015a1db15a62ba9ae274cdefa150083adf90ada0600ea1",
+          "size_bytes": 454648
+        },
+        {
+          "path": "archives/libtasn1-6_4.20.0-2+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2%2bdeb13u1_amd64.deb",
+          "sha256": "23fec6e06583ce2bad9b2c04c9b485e90440e259b1abf8677cd80d3ce60831ad",
+          "size_bytes": 50112
+        },
+        {
+          "path": "archives/libtinfo6_6.5+20250216-2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/n/ncurses/libtinfo6_6.5%2b20250216-2_amd64.deb",
+          "sha256": "8b9f6a7983e9418564e48a627518de4c03917b56efe68d7f3e93bd8fffa1cc10",
+          "size_bytes": 348380
+        },
+        {
+          "path": "archives/libtirpc-common_1.3.6+ds-1_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libt/libtirpc/libtirpc-common_1.3.6%2bds-1_all.deb",
+          "sha256": "300f582e2c9151a8d329568c705cadc76252c417147312fe331c4560d2c7a6c3",
+          "size_bytes": 11004
+        },
+        {
+          "path": "archives/libtirpc3t64_1.3.6+ds-1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libt/libtirpc/libtirpc3t64_1.3.6%2bds-1_amd64.deb",
+          "sha256": "ef4536c09bf5063554310e22d586ae90990100ba66d2fe7c35660e9e658913b6",
+          "size_bytes": 83300
+        },
+        {
+          "path": "archives/libudev1_257.13-1~deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/s/systemd/libudev1_257.13-1%7edeb13u1_amd64.deb",
+          "sha256": "5d41c284f5a93b05bc7d648b61a02dd2bb9ff05b2261ad1a8b7d96044a0cfa88",
+          "size_bytes": 152300
+        },
+        {
+          "path": "archives/libunistring5_1.3-2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/libu/libunistring/libunistring5_1.3-2_amd64.deb",
+          "sha256": "6dd3490bef06ea1096f32d10766b7e016cf579bfae8451d1b7df15ce05b8aa46",
+          "size_bytes": 476768
+        },
+        {
+          "path": "archives/libuuid1_2.41.5-0+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/u/util-linux/libuuid1_2.41.5-0%2bdeb13u1_amd64.deb",
+          "sha256": "c1bf4c4c3ff48c57fabf93307dfb56996b60cfa33927afc4158b5db36fb2721e",
+          "size_bytes": 37848
+        },
+        {
+          "path": "archives/libxxhash0_0.8.3-2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/x/xxhash/libxxhash0_0.8.3-2_amd64.deb",
+          "sha256": "81da7064d56fc044f5db4bb3c1e80ff50a4986dcbbf80d958eeca565b44c157f",
+          "size_bytes": 27096
+        },
+        {
+          "path": "archives/libzstd1_1.5.7+dfsg-1+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian-security/20261223T230000Z/pool/updates/main/libz/libzstd/libzstd1_1.5.7%2bdfsg-1%2bdeb13u1_amd64.deb",
+          "sha256": "23a6f8a774d5dceda5f759b4ecdcdd652dfbefbf8271912e6a7ab0ee3250dc75",
+          "size_bytes": 304140
+        },
+        {
+          "path": "archives/login.defs_1%3a4.17.5-0+deb13u1_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian-security/20261223T230000Z/pool/updates/main/s/shadow/login.defs_4.17.5-0%2bdeb13u1_all.deb",
+          "sha256": "3fb067d6e9491eb88024ed12f2356394c1ae60e6da50291830ec9bccb28bd798",
+          "size_bytes": 186252
+        },
+        {
+          "path": "archives/login_1%3a4.16.0-2+really2.41.5-0+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/u/util-linux/login_4.16.0-2%2breally2.41.5-0%2bdeb13u1_amd64.deb",
+          "sha256": "8fc5869532a73d577c4abb5ed917e048bbd72148702ea1dcadd3817064f3e887",
+          "size_bytes": 114952
+        },
+        {
+          "path": "archives/logsave_1.47.2-3+b12_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/e/e2fsprogs/logsave_1.47.2-3%2bb12_amd64.deb",
+          "sha256": "aa028720743b79bd054749af34c501c093f0ab5e044e4dc44273765be5e95de5",
+          "size_bytes": 24864
+        },
+        {
+          "path": "archives/mawk_1.3.4.20250131-1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/m/mawk/mawk_1.3.4.20250131-1_amd64.deb",
+          "sha256": "ade14470c4dff8921bca6ca8b1ea20eadc0f2178b48caff3c74534b17a633292",
+          "size_bytes": 140808
+        },
+        {
+          "path": "archives/mount_2.41.5-0+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/u/util-linux/mount_2.41.5-0%2bdeb13u1_amd64.deb",
+          "sha256": "eb70a615114ac40123768beb20e302554d5cb7edb33290be7e418ebe1075c878",
+          "size_bytes": 163208
+        },
+        {
+          "path": "archives/ncurses-base_6.5+20250216-2_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/n/ncurses/ncurses-base_6.5%2b20250216-2_all.deb",
+          "sha256": "190e775260a38973c415a36ae99f33ad1b37ea6ca99929d7c5d53843fc23e914",
+          "size_bytes": 273216
+        },
+        {
+          "path": "archives/ncurses-bin_6.5+20250216-2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/n/ncurses/ncurses-bin_6.5%2b20250216-2_amd64.deb",
+          "sha256": "40a525f4761e9ed4b8adcd1783cb9a6467ff8008215ae99b3597825bdefc61e4",
+          "size_bytes": 438372
+        },
+        {
+          "path": "archives/netbase_6.5_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/n/netbase/netbase_6.5_all.deb",
+          "sha256": "76bafa92947ebd37b0a6f9ec6570412041f56edebc1c66d323731216d318471e",
+          "size_bytes": 12436
+        },
+        {
+          "path": "archives/openssl-provider-legacy_3.5.10-1~deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian-security/20261223T230000Z/pool/updates/main/o/openssl/openssl-provider-legacy_3.5.10-1%7edeb13u1_amd64.deb",
+          "sha256": "15c713d20c7a6793d71cd1fc701410d4dd263ca4dd993361387dce1d48bb0bda",
+          "size_bytes": 325656
+        },
+        {
+          "path": "archives/openssl_3.5.10-1~deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian-security/20261223T230000Z/pool/updates/main/o/openssl/openssl_3.5.10-1%7edeb13u1_amd64.deb",
+          "sha256": "e525d011b6f9911b831260b9204e421c0fc1c3bf007b0070d4928ee7f7f4b890",
+          "size_bytes": 1524276
+        },
+        {
+          "path": "archives/passwd_1%3a4.17.5-0+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian-security/20261223T230000Z/pool/updates/main/s/shadow/passwd_4.17.5-0%2bdeb13u1_amd64.deb",
+          "sha256": "35deae8ce611c865bc9fc88120d9e4eaa93e001324a1db8403adfec280ce693b",
+          "size_bytes": 1227048
+        },
+        {
+          "path": "archives/perl-base_5.40.1-6+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/p/perl/perl-base_5.40.1-6%2bdeb13u1_amd64.deb",
+          "sha256": "b795464137a0f4d443fc9284f4b93e883fb83883cb533adf300ac660807a352a",
+          "size_bytes": 1666320
+        },
+        {
+          "path": "archives/readline-common_8.2-6_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/r/readline/readline-common_8.2-6_all.deb",
+          "sha256": "f77e8aa0bf0de618f11cb0b21658a4ed60f177d63b3cf26d7fc3706b6d0eaaa9",
+          "size_bytes": 69360
+        },
+        {
+          "path": "archives/sed_4.9-2+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/s/sed/sed_4.9-2%2bdeb13u1_amd64.deb",
+          "sha256": "7071270ed4f6adda55bc4f926347fb847bacaffbdee3dff917bc6006ed7e3775",
+          "size_bytes": 330696
+        },
+        {
+          "path": "archives/sqv_1.3.0-3+b2_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/r/rust-sequoia-sqv/sqv_1.3.0-3%2bb2_amd64.deb",
+          "sha256": "97760aa17acceee0cace13d9edbed781d891b43e0dec0d6ddc4bd5e4c3ac65aa",
+          "size_bytes": 661428
+        },
+        {
+          "path": "archives/sysvinit-utils_3.14-4_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/s/sysvinit/sysvinit-utils_3.14-4_amd64.deb",
+          "sha256": "c7e957360dff89675b491e501b00047cf750695178cabab167c92fc260d358ec",
+          "size_bytes": 34060
+        },
+        {
+          "path": "archives/tar_1.35+dfsg-3.1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/t/tar/tar_1.35%2bdfsg-3.1_amd64.deb",
+          "sha256": "214c02e1aa291076a3147b8a4c4cae02fadf4c67df629186e3e313726faef1de",
+          "size_bytes": 814968
+        },
+        {
+          "path": "archives/tzdata_2026f-0+deb13u1_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/t/tzdata/tzdata_2026f-0%2bdeb13u1_all.deb",
+          "sha256": "2c1c561091402883430d0d47c57a3c0aa00b44afc8a6239265065a87211a5c11",
+          "size_bytes": 267528
+        },
+        {
+          "path": "archives/usr-is-merged_39+nmu2_all.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/u/usrmerge/usr-is-merged_39%2bnmu2_all.deb",
+          "sha256": "f152424b46eac53b30bd7c1df36726f86394e7026285d1672c0b0c1b5f99a632",
+          "size_bytes": 5936
+        },
+        {
+          "path": "archives/util-linux-extra_2.41.5-0+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/u/util-linux/util-linux-extra_2.41.5-0%2bdeb13u1_amd64.deb",
+          "sha256": "b5d0492ee97c7f3f79178973f2518af631669d5ad84ff7e539ec6bfe6f0bd700",
+          "size_bytes": 300900
+        },
+        {
+          "path": "archives/util-linux_2.41.5-0+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/u/util-linux/util-linux_2.41.5-0%2bdeb13u1_amd64.deb",
+          "sha256": "7d5b1176cc3d8cc6b290b3ec17af458f362d9200845f30da22057a8198744430",
+          "size_bytes": 1242392
+        },
+        {
+          "path": "archives/zlib1g_1%3a1.3.dfsg+really1.3.1-1+deb13u1_amd64.deb",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/pool/main/z/zlib/zlib1g_1.3.dfsg%2breally1.3.1-1%2bdeb13u1_amd64.deb",
+          "sha256": "8c27c342230503b73dfde629642c3b352e87b554e06d60cf58772f236a305ceb",
+          "size_bytes": 88720
+        },
+        {
+          "path": "metadata/trixie-security/InRelease",
+          "url": "https://snapshot.debian.org/archive/debian-security/20261223T230000Z/dists/trixie-security/InRelease",
+          "sha256": "5e86dfecb465252095829c1e237fc96d956dba1b14873dd36a9c5b8f8be80a6a",
+          "size_bytes": 43409
+        },
+        {
+          "path": "metadata/trixie-security/main/binary-amd64/Packages.xz",
+          "url": "https://snapshot.debian.org/archive/debian-security/20261223T230000Z/dists/trixie-security/main/binary-amd64/Packages.xz",
+          "sha256": "de6529e3f3e248437a1d892ea59a4cf7ce5d11acae0629b86a1d1527459649b0",
+          "size_bytes": 322308
+        },
+        {
+          "path": "metadata/trixie-updates/InRelease",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/dists/trixie-updates/InRelease",
+          "sha256": "843ac37c91371f51d400b40183bcaead1f3348bc3487e40468de7686c87fb262",
+          "size_bytes": 47340
+        },
+        {
+          "path": "metadata/trixie-updates/main/binary-amd64/Packages.xz",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/dists/trixie-updates/main/binary-amd64/Packages.xz",
+          "sha256": "eea860c5dea11680e64299adb2736c2367c4235763a66f2b70ca61ce1b51978a",
+          "size_bytes": 1108
+        },
+        {
+          "path": "metadata/trixie/InRelease",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/dists/trixie/InRelease",
+          "sha256": "bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870",
+          "size_bytes": 140420
+        },
+        {
+          "path": "metadata/trixie/main/binary-amd64/Packages.xz",
+          "url": "https://snapshot.debian.org/archive/debian/20261223T230000Z/dists/trixie/main/binary-amd64/Packages.xz",
+          "sha256": "be3d7d96a040eda0505c1808cccc67f183bbc05dff0842c50f88e6c396557412",
+          "size_bytes": 9679304
+        }
+      ]
+    }
+  }
+}

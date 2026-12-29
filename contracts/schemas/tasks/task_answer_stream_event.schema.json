@@ -1,0 +1,106 @@
+{
+  "$defs": {
+    "AnswerEventKind": {
+      "enum": [
+        "answer.started",
+        "answer.delta",
+        "answer.reset",
+        "round.finished"
+      ],
+      "type": "string"
+    },
+    "WireDateTime": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "已提交的可重放事件；任务、轮次与单调序号共同限定续读位置。\n\n``answer.started``、``answer.delta`` 和 ``answer.reset`` 携带生成尝试 ``draft_ref``；\n只有增量包含 ``delta_text``。``round.finished`` 携带轮次状态，不包含草稿正文。\n事件不保存请求 Trace；每次订阅的诊断关联由响应头及连接错误提供。",
+  "properties": {
+    "created_at": {
+      "$ref": "#/$defs/WireDateTime"
+    },
+    "delta_text": {
+      "anyOf": [
+        {
+          "maxLength": 4096,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Delta Text"
+    },
+    "draft_ref": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WireSafeRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "event_id": {
+      "$ref": "#/$defs/WireSafeRef"
+    },
+    "event_type": {
+      "$ref": "#/$defs/AnswerEventKind"
+    },
+    "round_number": {
+      "minimum": 1,
+      "title": "Round Number",
+      "type": "integer"
+    },
+    "sequence": {
+      "minimum": 1,
+      "title": "Sequence",
+      "type": "integer"
+    },
+    "state": {
+      "anyOf": [
+        {
+          "enum": [
+            "queued",
+            "running",
+            "waiting_input",
+            "completed",
+            "cancelled",
+            "revoked",
+            "failed"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "State"
+    },
+    "task_ref": {
+      "$ref": "#/$defs/WireSafeRef"
+    }
+  },
+  "required": [
+    "event_id",
+    "task_ref",
+    "round_number",
+    "sequence",
+    "event_type",
+    "created_at"
+  ],
+  "title": "TaskAnswerStreamEvent",
+  "type": "object"
+}

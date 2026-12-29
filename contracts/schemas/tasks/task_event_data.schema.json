@@ -1,0 +1,140 @@
+{
+  "$defs": {
+    "ReadingCoverage": {
+      "additionalProperties": false,
+      "description": "一次原文窗口的实际覆盖；到末尾不等于所有单元均已读取或分析。",
+      "properties": {
+        "end_character": {
+          "title": "End Character",
+          "type": "integer"
+        },
+        "end_unit": {
+          "title": "End Unit",
+          "type": "integer"
+        },
+        "reached_end": {
+          "default": false,
+          "title": "Reached End",
+          "type": "boolean"
+        },
+        "read_characters": {
+          "title": "Read Characters",
+          "type": "integer"
+        },
+        "reading_ref": {
+          "title": "Reading Ref",
+          "type": "string"
+        },
+        "start_character": {
+          "title": "Start Character",
+          "type": "integer"
+        },
+        "start_unit": {
+          "title": "Start Unit",
+          "type": "integer"
+        },
+        "total_units": {
+          "title": "Total Units",
+          "type": "integer"
+        },
+        "unreadable_units": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Unreadable Units",
+          "type": "array"
+        }
+      },
+      "required": [
+        "reading_ref",
+        "total_units",
+        "start_unit",
+        "start_character",
+        "end_unit",
+        "end_character",
+        "read_characters"
+      ],
+      "title": "ReadingCoverage",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "进度事件不暴露模型输入、原响应或隐藏推理。",
+  "properties": {
+    "completed_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Completed At"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "kind": {
+      "title": "Kind",
+      "type": "string"
+    },
+    "reading_coverage": {
+      "items": {
+        "$ref": "#/$defs/ReadingCoverage"
+      },
+      "title": "Reading Coverage",
+      "type": "array"
+    },
+    "reason_code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reason Code"
+    },
+    "round_number": {
+      "title": "Round Number",
+      "type": "integer"
+    },
+    "sequence": {
+      "title": "Sequence",
+      "type": "integer"
+    },
+    "state": {
+      "title": "State",
+      "type": "string"
+    },
+    "tool_ref": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Tool Ref"
+    }
+  },
+  "required": [
+    "sequence",
+    "round_number",
+    "kind",
+    "state",
+    "created_at"
+  ],
+  "title": "TaskEventData",
+  "type": "object"
+}

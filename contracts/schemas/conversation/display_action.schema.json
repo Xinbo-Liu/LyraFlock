@@ -1,0 +1,47 @@
+{
+  "$defs": {
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "消息展示交互按钮。\n\n字段:\n    action_ref（str）表示按钮引用，用于关联同一展示卡片中的交互按钮。\n    label（str）表示按钮主文本。\n    description（str）表示按钮辅助说明。\n    submit_text（str）表示点击按钮后提交到消息入口的文本。",
+  "properties": {
+    "action_ref": {
+      "$ref": "#/$defs/WireSafeRef",
+      "description": "按钮引用"
+    },
+    "description": {
+      "description": "按钮说明",
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Description",
+      "type": "string"
+    },
+    "label": {
+      "description": "按钮文本",
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Label",
+      "type": "string"
+    },
+    "submit_text": {
+      "description": "按钮提交文本",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Submit Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "action_ref",
+    "label",
+    "description",
+    "submit_text"
+  ],
+  "title": "DisplayAction",
+  "type": "object"
+}

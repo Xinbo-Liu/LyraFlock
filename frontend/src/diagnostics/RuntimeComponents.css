@@ -1,0 +1,30 @@
+/* 服务卡片按行对齐摘要，单列内的明细可随内容换行。 */
+.runtime-components { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 12px; align-items: start; }
+/* 每行只补齐摘要高度，详情独立流动；单列和同高行不额外占位。 */
+.runtime-component { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(var(--runtime-summary-height, 0px), auto) auto; gap: 8px; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: #fff; font: var(--type-data); }
+.runtime-component-summary { display: grid; align-self: start; gap: 8px; min-width: 0; }
+.runtime-component-summary > header { display: flex; flex-wrap: wrap; align-items: start; gap: 8px 12px; }
+.runtime-component h2 { flex: 0 1 auto; min-width: 0; margin: 0; font: var(--type-subheading); }
+.runtime-component-state { border-radius: 5px; padding: 1px 7px; color: var(--subtle); background: var(--surface-hover); font: var(--type-data); }
+.runtime-component-state.state-active { background: var(--success-bg); color: var(--success-ink); }
+.runtime-component-state.state-failed { background: var(--danger-bg); color: var(--control-danger); }
+.runtime-component-result, .runtime-component-schedule { margin: 0; color: var(--subtle); }
+.runtime-component-blocker { margin: 0; color: var(--warning-ink); }
+.runtime-component-details { padding-top: 10px; border-top: 1px solid var(--surface-hover); }
+.runtime-component-details > summary { width: fit-content; }
+.runtime-component-details p { max-width: 44rem; margin: 10px 0; color: var(--subtle); }
+.runtime-component-details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; margin: 12px 0 0; font: inherit; }
+.runtime-component-details dt { color: var(--subtle); }
+.runtime-component-details dd { min-width: 0; margin: 0; font-variant-numeric: tabular-nums; }
+@container (min-width: 720px) {
+  .runtime-component:only-child .runtime-component-details dl {
+    grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
+    gap: 10px 20px;
+  }
+}
+@container (max-width: 440px) {
+  .runtime-component-details dl { grid-template-columns: minmax(0, 5.5rem) minmax(0, 1fr); gap: 8px 12px; }
+}
+@media (any-pointer: coarse) {
+  .runtime-component-details > summary { min-height: 44px; align-content: center; }
+}

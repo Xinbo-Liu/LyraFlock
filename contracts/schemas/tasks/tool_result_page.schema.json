@@ -1,0 +1,239 @@
+{
+  "$defs": {
+    "JsonValue": {},
+    "SourceCitation": {
+      "description": "工具分配的原始来源位置；模型只选择 citation_id，不创建来源身份。",
+      "properties": {
+        "business_effective_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Business Effective At"
+        },
+        "business_timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Business Timezone"
+        },
+        "citation_id": {
+          "title": "Citation Id",
+          "type": "string"
+        },
+        "content_digest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Digest"
+        },
+        "interpretation": {
+          "anyOf": [
+            {
+              "maxLength": 16000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "工具当次产生并保存的模型视觉解读，不是原件逐字引文。",
+          "title": "Interpretation"
+        },
+        "locator": {
+          "title": "Locator",
+          "type": "string"
+        },
+        "quote": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quote"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Row"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "source_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Label"
+        },
+        "source_ref": {
+          "title": "Source Ref",
+          "type": "string"
+        },
+        "source_version_ref": {
+          "title": "Source Version Ref",
+          "type": "string"
+        },
+        "space_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Space Ref"
+        },
+        "version_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version Label"
+        }
+      },
+      "required": [
+        "citation_id",
+        "source_ref",
+        "source_version_ref",
+        "locator"
+      ],
+      "title": "SourceCitation",
+      "type": "object"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "原结果的有界只读页；end_exclusive 为实际页末，不能假称已读完。",
+  "properties": {
+    "citations": {
+      "items": {
+        "$ref": "#/$defs/SourceCitation"
+      },
+      "title": "Citations",
+      "type": "array"
+    },
+    "contract_ref": {
+      "$ref": "#/$defs/WireSafeRef"
+    },
+    "data_path": {
+      "items": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "minimum": 0,
+            "type": "integer"
+          }
+        ]
+      },
+      "title": "Data Path",
+      "type": "array"
+    },
+    "end_exclusive": {
+      "title": "End Exclusive",
+      "type": "integer"
+    },
+    "has_more": {
+      "title": "Has More",
+      "type": "boolean"
+    },
+    "numeric_facts": {
+      "items": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "title": "Numeric Facts",
+      "type": "array"
+    },
+    "result_ref": {
+      "$ref": "#/$defs/WireSafeRef"
+    },
+    "start": {
+      "title": "Start",
+      "type": "integer"
+    },
+    "tool_ref": {
+      "$ref": "#/$defs/WireSafeRef"
+    },
+    "total": {
+      "title": "Total",
+      "type": "integer"
+    },
+    "value_json": {
+      "description": "所选 JSON 值的文本表示，保留整数数值和对象键顺序。",
+      "minLength": 1,
+      "title": "Value Json",
+      "type": "string"
+    }
+  },
+  "required": [
+    "result_ref",
+    "contract_ref",
+    "tool_ref",
+    "data_path",
+    "start",
+    "end_exclusive",
+    "total",
+    "has_more",
+    "value_json"
+  ],
+  "title": "ToolResultPage",
+  "type": "object"
+}

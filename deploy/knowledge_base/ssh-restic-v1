@@ -1,0 +1,5 @@
+#!/bin/sh
+# 只使用锁定 Restic OCI 导出的 SSH 与私有 musl 库；参数由受管任务构造。
+exec /opt/lyraflock-kb/runtime-tools/lib/ld-musl-x86_64.so.1 \
+    --library-path /opt/lyraflock-kb/runtime-tools/lib \
+    /opt/lyraflock-kb/runtime-tools/ssh "$@"
