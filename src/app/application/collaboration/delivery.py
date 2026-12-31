@@ -17,11 +17,15 @@ _BACKWARD = re.compile(_WEEK + _JOIN + _DAY)
 def calendar_issue(text: str) -> TaskValidationIssue | None:
     """不改写模型原句。明确日期与星期冲突时要求原步骤自行核对，禁止把冲突传给下游。"""
     for line_no, line in enumerate(text.splitlines(), 1):
-        if any(hint in line for hint in ("农历", "阴历", "原文", "有误", "错误", "不一致", "更正", "勘误")):
-            continue
-        line = line.replace("**", "")
-        for pattern in (_FORWARD, _BACKWARD):
-            for pair in pattern.finditer(line):
+        # 已声明的引文由调用方按实际范围遮去。纠错说明只约束紧邻的原文日期。
+        for sentence in re.split("[。！？!?；;]", line.replace("**", "")):
+            for pair in (*_FORWARD.finditer(sentence), *_BACKWARD.finditer(sentence)):
+                before = sentence[:pair.start()].rstrip()
+                after = sentence[pair.end():].lstrip("）),， ").split("，", 1)[0]
+                if before.endswith(("农历", "阴历")):
+                    continue
+                if before.startswith("原文") and after.endswith(("有误", "错误", "不一致")):
+                    continue
                 try:
                     given = date(int(pair["y"]), int(pair["m"]), int(pair["d"]))
                 except ValueError:
