@@ -187,6 +187,7 @@ class WorkbenchTaskSummaryData(TaskSummaryData):
     agent: AgentIdentity | None = None
     branch: BranchSummary | None = None
     parallel: bool = False
+    required_missing: bool = Field(default=False, description="协作回执缺少必需输入，不能选作后续任务的成果。")
 
 
 class TaskPageData(StrictSchema):

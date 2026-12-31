@@ -38,6 +38,8 @@ flowchart TB
 
 [GroupRecord.branch](../../src/app/application/collaboration/models.py)把用户指定结果和已完成直接前驱合并到 `BranchAddress`。父步骤被跳过时记录缺项，父步骤已有缺项也向下游传播。手工步骤只带自己的指令。自动图在没有缺项时可携带总体目标，并区分中间步骤与最终交付。
 
+工作台的[任务目录](../../src/app/application/tasks/user.py)从受理回执投影 `required_missing`。[结果选择器](../../frontend/src/collaboration/ResultSelection.tsx)只列出已完成且没有必需缺项的候选，仍允许移除已经失效的选择。仅缺可选项不会隐藏结果。列表不授予读取权限，提交时重新核对版本、来源和权限。
+
 [collect_inputs](../../src/app/application/collaboration/inputs.py)要求任务同主体、同会话、已完成、轮次和修订仍匹配，且没有必需输入缺失。它通过 `history_entry` 按接收方知识范围、附件限制和角色策略读取公开正文与允许的文档，拒绝只有状态的记录。对每项实际输入计算摘要，合并来源绑定和传递依赖。不同路径为同一任务声明不同版本时拒绝。编码后的交接内容累计不得超过 64 KiB，来源链与缺项各不超过 64 项。超限要缩小范围，不能静默截掉依据。
 
 [受理事务](../database_design/collaboration.md#一次分支由什么证明)再次按任务标识排序锁定来源链，随后共同写入组、回执和任务。观察到结果与真正采用结果之间发生的修改会在这里被识别。

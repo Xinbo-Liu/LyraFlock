@@ -13,7 +13,7 @@ function sameVersion(left: ResultVersion, right: ResultVersion) {
 }
 
 export function ResultSelection({ sources, selected, more, onChange, collapsible }: Props) {
-  const completed = sources.items.filter(task => task.state === 'completed');
+  const completed = sources.items.filter(task => task.state === 'completed' && !task.required_missing);
   if (!selected.length && !completed.length && !sources.next_before_task_ref) return null;
   const absent = selected.filter(item => !completed.some(task => sameVersion(item, task)));
   const options = <>

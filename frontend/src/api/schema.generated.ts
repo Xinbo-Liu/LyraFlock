@@ -12079,6 +12079,12 @@ export interface components {
             question_step_ref?: components["schemas"]["WireSafeRef"] | null;
             /** Reason Code */
             reason_code?: string | null;
+            /**
+             * Required Missing
+             * @description 协作回执缺少必需输入，不能选作后续任务的成果。
+             * @default false
+             */
+            required_missing?: boolean;
             /** Revision */
             revision: number;
             /** Round Number */

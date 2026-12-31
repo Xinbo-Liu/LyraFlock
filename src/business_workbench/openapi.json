@@ -23180,6 +23180,12 @@
             ],
             "title": "Reason Code"
           },
+          "required_missing": {
+            "default": false,
+            "description": "协作回执缺少必需输入，不能选作后续任务的成果。",
+            "title": "Required Missing",
+            "type": "boolean"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"

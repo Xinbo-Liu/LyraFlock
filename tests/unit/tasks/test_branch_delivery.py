@@ -14,7 +14,7 @@ from app.application.tasks.errors import TaskConflict
 from app.application.tasks.exports import export_output
 from app.application.tasks.models import TaskState
 from app.application.tasks.service import TaskService
-from app.application.tasks.user import task_result
+from app.application.tasks.user import task_result, task_summary
 from app.schemas.collaboration import BranchSummary
 from tests.unit.tasks.support import OWNER, ScriptModel, native_assistant_turn, native_tool_turn, setup_run
 
@@ -147,7 +147,10 @@ async def test_completed_branch_checks_inherited_omissions_before_reuse(optional
     if optional:
         branch["required_missing"] = False
     receipt = {"branch": branch, "adopted": [], "lineage": [], "omissions": list(BRANCH.omissions)}
-    store._save_run(completed.model_copy(update={"metadata": {**completed.metadata, "collaboration": receipt}}))
+    metadata = {**completed.metadata, "conversation_id": "conv_branch", "collaboration": receipt}
+    registered = store._save_run(completed.model_copy(update={"metadata": metadata}))
+    summary = task_summary(registered, include_question=False)
+    assert summary.state == "completed" and summary.required_missing is not optional
     service = TaskService(store, runner, auth, clock=clock)
     try:
         task = completed.task_ref

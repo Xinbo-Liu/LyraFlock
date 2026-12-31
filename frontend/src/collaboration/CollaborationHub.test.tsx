@@ -50,10 +50,14 @@ it('自动编排刷新后仍能取消已不可见的历史结果，移除前不�
   mockDialogMethods(); mockBroadcastChannels();
   const client = new BusinessWorkbenchApiClient();
   vi.spyOn(client, 'collaborations').mockResolvedValue({ items: [] });
-  const tasks = vi.spyOn(client, 'tasks').mockResolvedValue({ items: [{
-    task_ref: 'task_previous', conversation_id: 'conv', state: 'completed', goal: '原件归档名单',
+  const source = {
+    task_ref: 'task_previous', conversation_id: 'conv', state: 'completed' as const, goal: '原件归档名单',
     round_number: 2, revision: 5, model_calls: 1, tool_calls: 0, created_at: '2026-12-01', updated_at: '2026-12-01'
-  }] });
+  };
+  const tasks = vi.spyOn(client, 'tasks').mockResolvedValue({ items: [
+    { ...source, task_ref: 'task_restricted', goal: '缺少必需输入的旧结果', required_missing: true },
+    { ...source, required_missing: false },
+  ] });
   const plan = vi.spyOn(client, 'planCollaboration').mockResolvedValue({ status: 'manual', reason: 'model_unavailable' });
   const root = createRoot(document.createElement('div'));
   const render = (open: boolean) => act(async () => root.render(
@@ -64,6 +68,8 @@ it('自动编排刷新后仍能取消已不可见的历史结果，移除前不�
   try {
     await render(true);
     await click('自动协作');
+    expect(document.querySelectorAll('.coop-auto .coop-options input')).toHaveLength(1);
+    expect(document.querySelector('.coop-auto .coop-options')?.textContent).toContain('原件归档名单');
     await act(async () => checkbox().click());
     expect(checkbox().checked).toBe(true);
     await render(false);
