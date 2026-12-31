@@ -17,14 +17,11 @@ _BACKWARD = re.compile(_WEEK + _JOIN + _DAY)
 def calendar_issue(text: str) -> TaskValidationIssue | None:
     """不改写模型原句。明确日期与星期冲突时要求原步骤自行核对，禁止把冲突传给下游。"""
     for line_no, line in enumerate(text.splitlines(), 1):
-        # 已声明的引文由调用方按实际范围遮去。纠错说明只约束紧邻的原文日期。
-        for sentence in re.split("[。！？!?；;]", line.replace("**", "")):
-            for pair in (*_FORWARD.finditer(sentence), *_BACKWARD.finditer(sentence)):
-                before = sentence[:pair.start()].rstrip()
-                after = sentence[pair.end():].lstrip("）),， ").split("，", 1)[0]
-                if before.endswith(("农历", "阴历")):
-                    continue
-                if before.startswith("原文") and after.endswith(("有误", "错误", "不一致")):
+        # 调用方已按核实的引文范围遮去原文。仅排除直接标明其他历法的日期。
+        line = line.replace("**", "")
+        for pattern in (_FORWARD, _BACKWARD):
+            for pair in pattern.finditer(line):
+                if line[:pair.start("y")].rstrip(" ：:").endswith(("农历", "阴历")):
                     continue
                 try:
                     given = date(int(pair["y"]), int(pair["m"]), int(pair["d"]))
@@ -37,7 +34,7 @@ def calendar_issue(text: str) -> TaskValidationIssue | None:
                     correct = f"{given.isoformat()} 是星期{label}。"
                 return TaskValidationIssue(
                     code="calendar_mismatch", field="answer", line_number=line_no,
-                    message=correct + "请核对用户的原始要求。若只说了相对日期且并未要求换算，请保留原说法。",
+                    message=correct + "请核对日期。引用错误原文请绑定逐字引文，或直接更正。相对日期可保留原说法。",
                 )
     return None
 
