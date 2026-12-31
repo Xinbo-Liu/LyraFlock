@@ -66,6 +66,17 @@ it('读取确认只提交明确的范围选项，文件名原样展示', async (
     answer: { selected_option_id: 'file_access_key_deny', text: '' } });
 });
 
+it.each(['check_change_', 'document_change_'])('范围确认 %s 按原文展示同名项并保留补充框', async prefix => {
+  const text = '确认调整范围？\n[甲](A)\n[甲](B)';
+  await render({ ...question, question: text, question_options: [
+    { option_id: prefix + 'keep', label: '保留' }, { option_id: prefix + 'approve', label: '调整' },
+  ] });
+  expect(host.textContent).toContain(text);
+  expect(host.querySelector('a')).toBeNull();
+  await select(prefix + 'keep');
+  expect(host.querySelector('textarea')).not.toBeNull();
+});
+
 it('单交原件即可回答，上传失败重试沿用文件身份并只续原问题一次', async () => {
   const upload = vi.spyOn(client, 'uploadAttachment').mockRejectedValueOnce(new Error('上传中断'))
     .mockResolvedValue('attachment_annex');

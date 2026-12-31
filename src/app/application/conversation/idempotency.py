@@ -16,9 +16,15 @@ from pydantic import TypeAdapter
 from agent_contracts.foundation.strict_json import dumps_canonical_json, loads_strict_json
 from agent_contracts.runtime.execution_dispatch import ExternalCallDispatch
 from app.application.conversation.errors import ConversationServiceError
+from app.domain.message_knowledge import MessageKnowledgeMode
 from app.schemas.collaboration_message import CollaborationMessage
 from app.schemas.common import now_utc, validate_safe_reference_text
-from app.schemas.conversation import ConversationMessageCreate, ConversationMessageData, WorkbenchMessageCreate
+from app.schemas.conversation import (
+    ConversationMessageCreate,
+    ConversationMessageData,
+    NewTaskInteraction,
+    WorkbenchMessageCreate,
+)
 from app.schemas.response import ErrorCode
 
 MESSAGE_SEND_IDEMPOTENCY_OPERATION: Final[str] = "message_send"
@@ -324,12 +330,17 @@ def message_idempotency_request_hash(
     }
     if request.knowledge is not None:
         payload["knowledge"] = request.knowledge.model_dump(mode="json")
+        # 省略模式的续答沿用旧摘要。仅显式 auto 与继承模式的序列化结果相同，需单独区分。
+        if (not isinstance(request.interaction, NewTaskInteraction)
+                and request.knowledge.mode is MessageKnowledgeMode.AUTO
+                and "mode" in request.knowledge.model_fields_set):
+            payload["explicit_auto_mode"] = True
     if request.attachment_refs:
         payload["attachment_refs"] = request.attachment_refs
     if isinstance(request, WorkbenchMessageCreate):
         if isinstance(request, CollaborationMessage):
-            # 阶段由已保存的计划推导，重启后沿用原有分支幂等键。
-            payload["collaboration"] = request.branch.model_dump(mode="json", exclude={"stage"})
+            # 执行阶段和缺项必需性由服务端按计划推导，不参与请求身份比较。
+            payload["collaboration"] = request.branch.model_dump(mode="json", exclude={"stage", "required_missing"})
         if request.parallel:
             payload["parallel"] = True
         if request.agent is not None:

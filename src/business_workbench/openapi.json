@@ -3012,6 +3012,123 @@
         "title": "CollaborationCreate",
         "type": "object"
       },
+      "CollaborationDetail": {
+        "additionalProperties": false,
+        "description": "仅单组详情可包含现场核权的草稿。目录与持久图均使用不含正文的 CollaborationView。",
+        "properties": {
+          "can_stop": {
+            "default": false,
+            "title": "Can Stop",
+            "type": "boolean"
+          },
+          "conversation_id": {
+            "$ref": "#/components/schemas/WireSafeRef"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "drafts": {
+            "items": {
+              "$ref": "#/components/schemas/CollaborationDraft"
+            },
+            "title": "Drafts",
+            "type": "array"
+          },
+          "group_ref": {
+            "$ref": "#/components/schemas/GroupKey"
+          },
+          "interruption": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Interruption"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/StepKey"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/CollaborationNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/CollaborationPlan"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/GroupState"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_ref",
+          "conversation_id",
+          "plan",
+          "revision",
+          "state",
+          "created_at",
+          "updated_at",
+          "nodes"
+        ],
+        "title": "CollaborationDetail",
+        "type": "object"
+      },
+      "CollaborationDraft": {
+        "additionalProperties": false,
+        "description": "末步受阻时的只读材料，来源键指向本次组修订中已核对的节点和任务版本。",
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/StepKey"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/StepKey"
+            },
+            "maxItems": 7,
+            "minItems": 1,
+            "title": "Missing",
+            "type": "array"
+          },
+          "sources": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 7,
+            "minProperties": 1,
+            "propertyNames": {
+              "$ref": "#/components/schemas/StepKey"
+            },
+            "title": "Sources",
+            "type": "object"
+          }
+        },
+        "required": [
+          "key",
+          "sources",
+          "missing"
+        ],
+        "title": "CollaborationDraft",
+        "type": "object"
+      },
       "CollaborationMode": {
         "enum": [
           "paused",
@@ -13040,6 +13157,7 @@
           "missing_information",
           "plan_too_large",
           "agent_changed",
+          "agent_knowledge_denied",
           "model_changed"
         ],
         "type": "string"
@@ -13135,6 +13253,20 @@
               }
             ]
           },
+          "participant_number": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "在请求中指定的参与者序号，从 1 开始",
+            "title": "Participant Number"
+          },
           "plan": {
             "anyOf": [
               {
@@ -13173,6 +13305,20 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "step_number": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "校验失败的步骤序号，含保留步骤，从 1 开始",
+            "title": "Step Number"
           }
         },
         "required": [
@@ -15498,6 +15644,46 @@
           "timestamp"
         ],
         "title": "ResponseEnvelope[ChatModelDirectory]",
+        "type": "object"
+      },
+      "ResponseEnvelope_CollaborationDetail_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CollaborationDetail",
+            "description": "成功响应数据"
+          },
+          "error": {
+            "description": "成功响应不包含错误对象",
+            "title": "Error",
+            "type": "null"
+          },
+          "success": {
+            "const": true,
+            "description": "成功标志",
+            "title": "Success",
+            "type": "boolean"
+          },
+          "timestamp": {
+            "$ref": "#/components/schemas/WireDateTime",
+            "description": "响应生成时间"
+          },
+          "trace_id": {
+            "description": "格式已验证的请求关联标识",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "success",
+          "trace_id",
+          "data",
+          "error",
+          "timestamp"
+        ],
+        "title": "ResponseEnvelope[CollaborationDetail]",
         "type": "object"
       },
       "ResponseEnvelope_CollaborationPage_": {
@@ -22994,6 +23180,12 @@
             ],
             "title": "Reason Code"
           },
+          "required_missing": {
+            "default": false,
+            "description": "协作回执缺少必需输入，不能选作后续任务的成果。",
+            "title": "Required Missing",
+            "type": "boolean"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -25035,7 +25227,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResponseEnvelope_CollaborationView_"
+                  "$ref": "#/components/schemas/ResponseEnvelope_CollaborationDetail_"
                 }
               }
             },

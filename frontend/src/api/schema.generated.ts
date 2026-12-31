@@ -4107,6 +4107,53 @@ export interface components {
             /** Steps */
             steps: components["schemas"]["CollaborationStep"][];
         };
+        /**
+         * CollaborationDetail
+         * @description 仅单组详情可包含现场核权的草稿。目录与持久图均使用不含正文的 CollaborationView。
+         */
+        CollaborationDetail: {
+            /**
+             * Can Stop
+             * @default false
+             */
+            can_stop?: boolean;
+            conversation_id: components["schemas"]["WireSafeRef"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Drafts */
+            drafts?: components["schemas"]["CollaborationDraft"][];
+            group_ref: components["schemas"]["GroupKey"];
+            interruption?: components["schemas"]["Interruption"] | null;
+            /** Missing */
+            missing?: components["schemas"]["StepKey"][];
+            /** Nodes */
+            nodes: components["schemas"]["CollaborationNode"][];
+            plan: components["schemas"]["CollaborationPlan"];
+            /** Revision */
+            revision: number;
+            state: components["schemas"]["GroupState"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * CollaborationDraft
+         * @description 末步受阻时的只读材料，来源键指向本次组修订中已核对的节点和任务版本。
+         */
+        CollaborationDraft: {
+            key: components["schemas"]["StepKey"];
+            /** Missing */
+            missing: components["schemas"]["StepKey"][];
+            /** Sources */
+            sources: {
+                [key: string]: string;
+            };
+        };
         /** @enum {string} */
         CollaborationMode: "paused" | "manual" | "auto";
         /**
@@ -8013,7 +8060,7 @@ export interface components {
             version_label: string;
         };
         /** @enum {string} */
-        PlanningReason: "model_unavailable" | "plan_invalid" | "planning_unknown" | "no_candidates" | "missing_information" | "plan_too_large" | "agent_changed" | "model_changed";
+        PlanningReason: "model_unavailable" | "plan_invalid" | "planning_unknown" | "no_candidates" | "missing_information" | "plan_too_large" | "agent_changed" | "agent_knowledge_denied" | "model_changed";
         /**
          * PlanningRequest
          * @description 一条操作最多触发一次无工具规划。指定参与者即白名单，保留的步骤不可被模型改写。
@@ -8044,6 +8091,11 @@ export interface components {
          */
         PlanningResult: {
             group?: components["schemas"]["CollaborationView"] | null;
+            /**
+             * Participant Number
+             * @description 在请求中指定的参与者序号，从 1 开始
+             */
+            participant_number?: number | null;
             plan?: components["schemas"]["CollaborationPlan"] | null;
             question?: components["schemas"]["StepText"] | null;
             reason?: components["schemas"]["PlanningReason"] | null;
@@ -8052,6 +8104,11 @@ export interface components {
              * @enum {string}
              */
             status: "planned" | "clarification" | "manual";
+            /**
+             * Step Number
+             * @description 校验失败的步骤序号，含保留步骤，从 1 开始
+             */
+            step_number?: number | null;
         };
         /**
          * PluginActivationConfiguration
@@ -8973,6 +9030,29 @@ export interface components {
         ResponseEnvelope_ChatModelDirectory_: {
             /** @description 成功响应数据 */
             data: components["schemas"]["ChatModelDirectory"];
+            /**
+             * Error
+             * @description 成功响应不包含错误对象
+             */
+            error: null;
+            /**
+             * Success
+             * @description 成功标志
+             * @constant
+             */
+            success: true;
+            /** @description 响应生成时间 */
+            timestamp: components["schemas"]["WireDateTime"];
+            /**
+             * Trace Id
+             * @description 格式已验证的请求关联标识
+             */
+            trace_id: string;
+        };
+        /** ResponseEnvelope[CollaborationDetail] */
+        ResponseEnvelope_CollaborationDetail_: {
+            /** @description 成功响应数据 */
+            data: components["schemas"]["CollaborationDetail"];
             /**
              * Error
              * @description 成功响应不包含错误对象
@@ -11999,6 +12079,12 @@ export interface components {
             question_step_ref?: components["schemas"]["WireSafeRef"] | null;
             /** Reason Code */
             reason_code?: string | null;
+            /**
+             * Required Missing
+             * @description 协作回执缺少必需输入，不能选作后续任务的成果。
+             * @default false
+             */
+            required_missing?: boolean;
             /** Revision */
             revision: number;
             /** Round Number */
@@ -13199,7 +13285,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ResponseEnvelope_CollaborationView_"];
+                    "application/json": components["schemas"]["ResponseEnvelope_CollaborationDetail_"];
                 };
             };
             /** @description HTTP 错误返回 ErrorEnvelope 封套或包含 reason 的错误对象。 */

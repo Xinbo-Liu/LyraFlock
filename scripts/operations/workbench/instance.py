@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import secrets
 from pathlib import Path
 from typing import Literal
@@ -18,28 +17,10 @@ from app.composition.workbench.runtime_binding import RuntimePostgresSecrets
 from app.schemas.workbench import OcrLimits
 from knowledge_base.domain.execution.service_endpoints import KnowledgeServiceEndpointsV1
 from scripts.operations.edge_security.local_bind import loopback_port
+from scripts.operations.workbench.files import absolute, private_file
 
-PACKAGE = Path(__file__).resolve().parents[3]  # 安装包将操作模块放在包根 scripts/ 下
 DEFAULT_DATA = Path("/var/lib/lyraflock")
 WEB_ROLES = ("app_core", "wb_identity", "wb_upload", "wb_ocr")
-
-
-def absolute(path: Path) -> Path:
-    """不解析别名。挂载和 systemd 属性仅使用规范的本机路径。"""
-    if (not path.is_absolute() or path == Path("/") or not re.fullmatch(r"/[A-Za-z0-9_./-]+", str(path))
-            or path.resolve() != path or path.anchor != "/"):
-        raise ValueError("请使用无链接、无空格的绝对路径")
-    return path
-
-
-def private_file(path: Path, data: bytes, *, owner: int = 0, mode: int = 0o600) -> None:
-    """单次创建，文件归属在交给服务前固定。"""
-    with path.open("xb") as stream:
-        stream.write(data)
-        stream.flush()
-        os.fchmod(stream.fileno(), mode)
-        os.fchown(stream.fileno(), owner, owner)
-        os.fsync(stream.fileno())
 
 
 def fresh_uid() -> int:

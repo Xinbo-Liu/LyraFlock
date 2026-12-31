@@ -4,7 +4,7 @@ from app.application.answers.settings import requested_agreements
 from app.application.conversation.agreements import (
     AGREEMENT_INDEX_KIND,
     INDEX_BATCH,
-    agreement_fields,
+    agreement_candidate,
     related_agreements,
     term_prefixes,
     version_fields,
@@ -19,17 +19,18 @@ from app.infrastructure.postgres import PostgresTransaction
 from app.infrastructure.task_locks import lock_knowledge_projection
 from app.infrastructure.task_metadata_sql import PARENT_CONVERSATION_SQL, TASK_CONVERSATION_SQL
 
-_CURSOR = "agreement.v3.cursor"
+_CURSOR = "agreement.v6.cursor"
 _CURSOR_QUERY = """SELECT (fact_payload_json::json->'payload'->>'sequence')::bigint AS seq
     FROM session_facts WHERE authorization_space_ref=%s AND conversation_id=%s
     AND fact_key=%s AND fact_kind=%s"""
 
 _HITS_FOR_TERM = """SELECT fact_payload_json::json->'payload'->>'message_id' AS mid FROM session_facts
     WHERE authorization_space_ref=%s AND conversation_id=%s AND fact_kind=%s
-      AND fact_key>=terms.prefix AND fact_key<=terms.prefix||%s"""
+      AND fact_key>=terms.prefix AND fact_key<=terms.prefix||%s
+      AND fact_payload_json::json->'payload'->>'message_id' NOT IN (SELECT mid FROM replies WHERE mid IS NOT NULL)"""
 
 async def _index_next_messages(connection: PostgresTransaction, space: str, conversation: str, through: int) -> bool:
-    """一次最多推进一页；词项和游标同事务提交，崩溃、重放及迟到写都沿逻辑序号收口。"""
+    """按用户消息序号推进一页，同一事务写入词项和游标。没有后续消息或已到读取上界时返回真。"""
     cursor = await connection.fetch_one(_CURSOR_QUERY, (space, conversation, _CURSOR, AGREEMENT_INDEX_KIND))
     last = -1 if cursor is None else int(cursor["seq"])
     if last >= through:
@@ -54,11 +55,11 @@ async def _index_next_messages(connection: PostgresTransaction, space: str, conv
     for row in rows:
         last = int(row["message_sequence"])
         message = _row_to_message(row)
-        if not message.content_text or (changed := agreement_fields(message)) is None:
+        if not message.content_text or (candidate := agreement_candidate(message)) is None:
             continue
         digest = message.content_hash or content_hash(message.content_text)
         payload = dump_versioned_json(JSON_KIND_SESSION_FACT, {"message_id": message.message_id})
-        for prefix in term_prefixes(message.content_text, changed):
+        for prefix in term_prefixes(candidate.text, candidate.fields):
             keys.append(f"{prefix}{last:016x}")
             payloads.append(payload)
             hashes.append(digest)
@@ -112,8 +113,15 @@ class ConversationAgreementIndexMixin(ConversationStoreRuntimeHost):
                 complete = await _index_next_messages(connection, space, conversation_id, through)
         async with self._connect(read_only=True) as connection:
             await _require_conversation(connection, space, conversation_id)
+            # 补答身份来自当前回执，按本会话读一次。先排除再分别取首条和最近条目，
+            # 避免补答占满任一方向的候选；没有消息编号的继续执行回执不参与排除。
+            bounds = (space, conversation_id, AGREEMENT_INDEX_KIND, f"{through:016x}")
             rows = await connection.fetch_all(
-                f"""WITH hits AS (SELECT DISTINCT f.mid FROM unnest(%s::text[]) AS terms(prefix)
+                f"""WITH replies AS MATERIALIZED (
+                       SELECT i.receipt_json::json->>'user_message_id' AS mid
+                       FROM agent_tasks parent JOIN agent_task_input_receipts i ON i.task_ref=parent.task_ref
+                       WHERE parent.owner_namespace=%s AND {PARENT_CONVERSATION_SQL}=%s
+                   ), hits AS (SELECT DISTINCT f.mid FROM unnest(%s::text[]) AS terms(prefix)
                      CROSS JOIN LATERAL (
                         ({_HITS_FOR_TERM} ORDER BY fact_key DESC LIMIT 8)
                         UNION ALL
@@ -125,20 +133,14 @@ class ConversationAgreementIndexMixin(ConversationStoreRuntimeHost):
                        AND t.request_key=m.conversation_id||':'||m.message_id
                        AND {TASK_CONVERSATION_SQL}=m.conversation_id
                    WHERE m.role='user' AND m.finish_reason='completed' AND m.message_sequence<=%s
-                     AND m.message_id NOT IN (SELECT i.receipt_json::json->>'user_message_id'
-                        FROM agent_tasks parent JOIN agent_task_input_receipts i ON i.task_ref=parent.task_ref
-                        WHERE parent.owner_namespace=%s
-                        AND {PARENT_CONVERSATION_SQL}=%s
-                        AND i.receipt_json::json->>'user_message_id' IN (SELECT mid FROM hits))
                    ORDER BY m.message_sequence""",
-                (list(prefixes), space, conversation_id, AGREEMENT_INDEX_KIND, f"{through:016x}",
-                 space, conversation_id, AGREEMENT_INDEX_KIND, f"{through:016x}", list(first_prefixes),
-                 space, conversation_id, through, space, conversation_id),
+                (space, conversation_id, list(prefixes), *bounds, *bounds, list(first_prefixes),
+                 space, conversation_id, through),
             )
             sources = []
             for row in rows:
                 message = _row_to_message(row)
-                if message.content_text and (changed := agreement_fields(message)) is not None:
+                if message.content_text and (candidate := agreement_candidate(message)) is not None:
                     sources.append((AgreementSource(int(row["message_sequence"]), message.message_id,
-                                                    message.content_text, row["source_task_ref"]), changed))
+                                                    message.content_text, row["source_task_ref"]), candidate))
         return related_agreements(query, sources, requested, versions)

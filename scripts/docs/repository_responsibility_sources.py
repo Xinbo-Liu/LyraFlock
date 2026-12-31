@@ -263,6 +263,11 @@ PRODUCTION_OPAQUE_MACHINE_ASSET_SPECS: Final[tuple[OpaqueMachineAssetSpec, ...]]
         payload_format="json",
         responsibility="按知识库候选摘要和外部镜像 ID 登记实测通过的嵌入运行组件，供实例编译与节点导入核对。",
     ),
+    OpaqueMachineAssetSpec(
+        path=Path("deploy/workbench-compose-setup-modules.json"),
+        payload_format="json",
+        responsibility="限定单机容器安装镜像的 Python 入口，供构建工具收集安装与维护所需的源码。",
+    ),
     # 角色清单的严格 JSON schema 不接受说明字段；路径随镜像合同派生。
     *(
         OpaqueMachineAssetSpec(

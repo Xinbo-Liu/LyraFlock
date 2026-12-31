@@ -14,12 +14,14 @@ from app.application.collaboration.models import GroupRecord, GroupRepository
 from app.application.collaboration.planner import AutomaticPlanner
 from app.application.collaboration.scheduler import CollaborationScheduler
 from app.application.collaboration.state import affected_keys, control, evaluate, next_delay
+from app.application.conversation.contracts import AsyncConversationQueryPort
 from app.application.tasks.authorization import task_owner
+from app.application.tasks.errors import TaskDependencyUnavailable
+from app.schemas import collaboration
 from app.schemas.agents import CollaborationMode
 from app.schemas.collaboration import (
     CollaborationControl,
     CollaborationCreate,
-    CollaborationNode,
     CollaborationPage,
     CollaborationPlan,
     CollaborationView,
@@ -32,12 +34,14 @@ class CollaborationService:
     """所有入口首先核会话所有权，随后比较组版本；后台不得改变用户已选择的智能体。"""
 
     def __init__(self, scheduler: CollaborationScheduler, repository: GroupRepository,
-                 access: CollaborationAccess, planner: AutomaticPlanner, *, mode: CollaborationMode) -> None:
-        """受理和重算只依赖授权、规划、存储及调度唤醒。"""
+                 access: CollaborationAccess, planner: AutomaticPlanner, *,
+                 queries: AsyncConversationQueryPort, mode: CollaborationMode) -> None:
+        """通过查询端口读取草稿的会话范围，受理和重算由独立的授权与调度入口处理。"""
         self.mode = mode
         self._scheduler = scheduler
         self._planner = planner
         self._store = repository
+        self._queries = queries
         self._access = access
 
     def require_submission(self, mode: str) -> None:
@@ -55,8 +59,7 @@ class CollaborationService:
                 create = CollaborationCreate(**result.plan.model_dump(), operation_id=command.operation_id)
                 result.group = await self.create(context, conversation, create)
             else:
-                for step in result.plan.steps:
-                    await self._access.validate_step(context, conversation, "auto", step)
+                await self._access.validate_steps(context, conversation, "auto", result.plan.steps)
         return result
 
     async def create(
@@ -71,12 +74,7 @@ class CollaborationService:
         if existing is not None:
             return existing.view
         self.require_submission(plan.mode)
-        nodes = [
-            CollaborationNode(
-                key=step.key, agent=await self._access.validate_step(current, conversation, plan.mode, step),
-            )
-            for step in plan.steps
-        ]
+        nodes = await self._access.validate_steps(current, conversation, plan.mode, plan.steps)
         group = "group_" + uuid4().hex
         now = datetime.now(UTC)
         view = CollaborationView(
@@ -89,10 +87,51 @@ class CollaborationService:
         self._scheduler.wake()
         return saved.view
 
-    async def get(self, trusted: TrustedContext, conversation: str, group: str) -> CollaborationView:
-        """不返回任务正文，任务卡仍通过带来源授权的任务接口单独读取。"""
+    async def _drafts(self, context: TrustedContext, record: GroupRecord) -> list[collaboration.CollaborationDraft]:
+        """受阻或已确认缩小范围的末步共享同一会话范围，各自按接收角色核权。"""
+        view = record.view
+        if view.state not in {"waiting", "partial"} or view.interruption or record.stopping:
+            return []
+        targets = [node for node in view.nodes if record.is_delivery(node.key)
+                   and (node.state == "blocked" or record.limited_delivery(node))]
+        if not targets:
+            return []
+        stored = await self._queries.get_conversation_context(
+            authorization_space_ref=context.authorization_space_ref,
+            conversation_id=view.conversation_id, history_limit=0,
+        )
+        if stored is None:
+            return []
+        drafts = []
+        for target in targets:
+            missing = record.missing_inputs(target.key)
+            if not record.requires_missing(missing):
+                continue
+            step = record.step(target.key)
+            try:
+                sources = await self._access.draft_sources(
+                    context, record, step, preferred_scope=stored.conversation.knowledge_scope,
+                )
+            except (AgentError, TaskDependencyUnavailable):
+                continue
+            if sources:
+                missing.update(key for key in step.needs if key not in sources)
+                drafts.append(collaboration.CollaborationDraft(
+                    key=target.key, sources=sources, missing=sorted(missing),
+                ))
+        return drafts
+
+    async def get(self, trusted: TrustedContext, conversation: str, group: str) -> collaboration.CollaborationDetail:
+        """重查已授权的只读草稿。核权期间组修订变动时，仅返回新状态。"""
         context = await self._access.context(trusted, conversation)
-        return (await self._store.get(task_owner(context), conversation, group)).view
+        owner = task_owner(context)
+        record = await self._store.get(owner, conversation, group)
+        drafts = await self._drafts(context, record)
+        if drafts:
+            current = await self._store.get(owner, conversation, group)
+            if current.view.revision != record.view.revision:
+                record, drafts = current, []
+        return collaboration.CollaborationDetail(**record.view.model_dump(), drafts=drafts)
 
     async def page(self, trusted: TrustedContext, conversation: str, before: str | None = None) -> CollaborationPage:
         """只返回本人会话中的图和计划，上游正文不进入目录。"""
@@ -111,9 +150,11 @@ class CollaborationService:
             record.grant = issue_grant(context, group)
             record.failures = 0
         if decision.action in {"retry", "revise"} and decision.step_key:
-            for key in sorted(affected_keys(record.view, decision.step_key)):
-                record.node(key).agent = await self._access.validate_step(context, conversation, record.view.plan.mode,
-                                                                  record.step(key))
+            plan = record.view.plan
+            affected = affected_keys(record.view, decision.step_key)
+            nodes = await self._access.validate_steps(context, conversation, plan.mode, plan.steps, affected=affected)
+            for node in nodes:
+                record.node(node.key).agent = node.agent
             # 用户明确重新发起才允许使用当前会话确认的有限委托。
             if record.grant.deadline_at <= datetime.now(UTC):
                 record.grant = issue_grant(context, group)

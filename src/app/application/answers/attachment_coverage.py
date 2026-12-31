@@ -191,25 +191,38 @@ def attachment_disclosures(
     observations: Sequence[TaskObservation], selected: tuple[str, ...], grouped: AttachmentCoverages, *,
     attachment_refs: tuple[str, ...] = (),
     attachment_labels: Mapping[str, str] | None = None,
+    document: bool = False,
 ) -> tuple[str, ...]:
-    """随附附件与实际读取各自保留依据和范围事实，正文引用裁剪不删除已记录缺口。"""
+    """按附件身份核对实际读取与正文采用。文档另按本轮选件列出尚未核验的原件。"""
     adopted = set(selected)
     required = dict.fromkeys(attachment_refs)
     labels = dict(attachment_labels or {})
+    # 文件名只用于展示，重名不影响按选件生成回执。
+    unread = set(attachment_refs) if document else set()
     for (reference, digest), coverage in grouped.items():
         for observation in coverage.observations:
             citations = [item for item in observation.citations if item.source_ref == reference
                          and item.source_version_ref == digest]
-            if any(item.citation_id in adopted for item in citations) or observation.tool_ref == "attachment.read":
+            cited = any(item.citation_id in adopted for item in citations)
+            if cited or observation.tool_ref == "attachment.read":
                 required[reference] = None
+                # 多件绑定表明关联范围，不能仅凭范围认定每个原件都已读取。
+                if cited or len(observation.source_bindings) == 1:
+                    unread.discard(reference)
             if citations and citations[0].source_label:
                 labels.setdefault(reference, f"“{citations[0].source_label}”")
     for observation in observations:
         observed_ref = observation.data.get("attachment_ref")
         if observation.tool_ref == "attachment.read" and isinstance(observed_ref, str):
             required[observed_ref] = None
+            unread.discard(observed_ref)
             if isinstance(name := observation.data.get("filename"), str):
                 labels.setdefault(observed_ref, f"“{name}”")
+    if document and len(attachment_refs) > 1:
+        # 无显示标签或重名时，按原始选择顺序区分，避免最终的文案去重合并了不同附件。
+        selected_labels = {labels.get(reference) for reference in attachment_refs}
+        if None in selected_labels or len(selected_labels) != len(attachment_refs):
+            labels.update((ref, f"本轮附件 {index}") for index, ref in enumerate(attachment_refs, 1))
     disclosures: list[str] = []
     explained: set[str] = set()
     successful: dict[tuple[str, str], list[TaskObservation]] = {}
@@ -272,7 +285,7 @@ def attachment_disclosures(
             unknown_failure = True
     disclosures.reverse()
     for (reference, digest), file in grouped.items():
-        if reference not in required:
+        if reference not in required or reference in unread:
             continue
         citations = [citation for item in file.observations for citation in item.citations
                      if citation.citation_id in adopted and citation.source_ref == reference
@@ -314,7 +327,9 @@ def attachment_disclosures(
         if file.unread_images:
             disclosures.append(f"{label}：仍有图片内容未完成读取，不能确认未读图片中的信息。")
     for reference in required:
-        if reference not in explained and not unknown_failure:
-            label = labels.get(reference, "所附文件")
+        label = labels.get(reference, "所附文件")
+        if reference in unread:
+            disclosures.append(f"{label}：已随附，尚未核验。")
+        elif reference not in explained and not unknown_failure:
             disclosures.append(f"{label}：本次回答未采用其内容依据，未形成基于该附件的结论。")
     return tuple(dict.fromkeys(disclosures))

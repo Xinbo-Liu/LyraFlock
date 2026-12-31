@@ -1,9 +1,10 @@
 /** 展示依赖状态、采用的结果和缺项，只向用户提供服务端允许的操作。 */
-import type { CollaborationControl, CollaborationNode, CollaborationView } from '../api/client';
+import type { CollaborationControl, CollaborationDetail, CollaborationNode, CollaborationView } from '../api/client';
 import { explain, groupLabels, stepLabels } from './plan';
 
 type Decision = CollaborationControl['action'];
 type Props = {
+  detail?: CollaborationDetail;
   group: CollaborationView; busy: boolean; onControl: (group: CollaborationView, action: Decision, node?: CollaborationNode) => void;
   onOpen: (task: string, round: number, question: boolean) => void;
 };
@@ -12,9 +13,11 @@ const buttons: Record<Decision, string> = {
   recheck: '重新核对', stop: '停止整组', stop_step: '停止此项', retry: '重新执行', skip: '缩小范围', resume: '核实原操作', revise: '调整此步'
 };
 
-export function GroupBoard({ group, busy, onControl, onOpen }: Props) {
+export function GroupBoard({ group, detail, busy, onControl, onOpen }: Props) {
   const index = (key: string) => group.plan.steps.findIndex(step => step.key === key) + 1;
   const missing = (keys: string[]) => keys.map(key => '步骤 ' + index(key)).join('、');
+  const drafts = !busy && !group.interruption && detail?.conversation_id === group.conversation_id &&
+    detail.group_ref === group.group_ref && detail.revision === group.revision ? detail.drafts : undefined;
   return <article className="coop-board">
     <header>
       <span className={'coop-status ' + group.state}>{groupLabels[group.state]}</span>
@@ -34,10 +37,27 @@ export function GroupBoard({ group, busy, onControl, onOpen }: Props) {
         步骤 {index(key)} · {group.plan.steps[index(key) - 1]?.goal}
       </span>)}
     </p>}
+    {drafts?.map(draft => <section key={draft.key} className="coop-step" aria-label="受限草稿">
+      <header><strong>步骤 {index(draft.key)} · 受限草稿</strong><small>仅供核对</small></header>
+      <p className="coop-partial">待补或待核对
+        {draft.missing.map(key => <span key={key}>步骤 {index(key)} · {group.plan.steps[index(key) - 1].goal}</span>)}
+        缺少上述依据，无法确认「{group.plan.steps[index(draft.key) - 1].goal}」的完整结论。
+      </p>
+      {Object.entries(draft.sources).map(([key, text]) => {
+        const source = group.nodes.find(node => node.key === key);
+        return source?.state === 'completed' && <div key={key} className="coop-draft-source">
+          <strong>步骤 {index(key)} · {source.agent.name} v{source.agent.version}</strong>
+          <small>原任务 {source.task_ref} · 第 {source.round_number} 轮 · 修订 {source.task_revision}</small>
+          <p>{text}</p>
+        </div>;
+      })}
+    </section>)}
     <ol>
       {group.nodes.map((node, position) => {
         const step = group.plan.steps[position];
         const note = explain(node);
+        const unavailable = node.reason === 'authorization_revoked' || node.reason === 'collaboration_input_unavailable';
+        const waitingLabel = node.reason === 'authorization_revoked' ? '等待权限恢复' : '等待资料恢复';
         const actions = node.actions ?? [];
         const primary = node.state === 'failed' && actions.includes('revise') ? 'revise'
           : actions.includes('resume') ? 'resume' : undefined;
@@ -48,7 +68,9 @@ export function GroupBoard({ group, busy, onControl, onOpen }: Props) {
         return <li className="coop-step" key={node.key}>
           <header><span className="coop-number">{position + 1}</span>
             <strong>{node.agent.name}</strong><small>v{node.agent.version}{(node.attempt ?? 0) > 1 && ` · 第 ${node.attempt} 次`}</small>
-            <span className={'coop-status ' + node.state}>{stepLabels[node.state ?? 'pending']}</span>
+            <span className={'coop-status ' + node.state}>
+              {unavailable && node.state === 'waiting' ? waitingLabel : stepLabels[node.state ?? 'pending']}
+            </span>
           </header>
           <p>{step.goal}</p>
           <small>{step.required === false ? '可选' : '必须完成'}{step.needs?.length ? ' · 前置为' + missing(step.needs) : ' · 可独立开始'}</small>
@@ -66,7 +88,7 @@ export function GroupBoard({ group, busy, onControl, onOpen }: Props) {
           </details>}
           <div className="coop-line coop-actions">
             {primary && option(primary)}
-            {node.task_ref && <button type="button" className={!group.interruption && (node.state === 'waiting' || (node.state === 'failed' && !primary))
+            {node.task_ref && !unavailable && <button type="button" className={!group.interruption && (node.state === 'waiting' || (node.state === 'failed' && !primary))
               ? 'control control--primary' : 'control'}
               onClick={() => onOpen(node.task_ref!, node.round_number ?? 1, node.state === 'waiting')}>
               {node.state === 'waiting' ? '前往补答' : node.state === 'completed' ? '查看结果' : '查看任务'}

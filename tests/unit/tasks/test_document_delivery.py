@@ -9,8 +9,10 @@ import pytest
 from pydantic import JsonValue
 
 from agent_contracts.runtime.native_model import ModelRequest, ModelTurn, StructuredModelRequest
+from agent_contracts.runtime.tool_catalog import ToolSpec
 from agent_contracts.tasks.models import (
     PUBLIC_ANSWER_TEXT_MAX_CHARS,
+    AnswerCheck,
     SourceCitation,
     TaskAnswer,
     TaskDirectQuote,
@@ -33,17 +35,26 @@ from app.application.answers.evidence import AnswerEvidence
 from app.application.answers.policy import AnswerPolicy
 from app.application.tasks.answer_validation import validate_task_answer
 from app.application.tasks.attachment_tool import AttachmentTool
+from app.application.tasks.errors import TaskConflict
 from app.application.tasks.exports import export_output
 from app.application.tasks.models import TaskState
+from app.application.tasks.ports import TaskToolContext
+from app.application.tasks.service import TaskService
 from app.application.tasks.tools import TaskToolBindings
+from app.application.tasks.user import task_result
 from app.policies.markdown_output import document_outline_mismatch, markdown_projection
 from app.schemas.agents import AgentChoice
+from business_workbench.citations import present_task_result
+from knowledge_base.application.agent_tools.tools import knowledge_tool_spec
 from tests.unit.tasks.support import (
     CITATION,
+    OWNER,
     ScriptModel,
+    Tool,
     native_assistant_turn,
     native_tool_turn,
     setup_run,
+    source_binding,
     tool_object,
 )
 
@@ -482,12 +493,84 @@ async def test_document_rewrite_keeps_checked_items_until_a_new_declaration(rede
     assert run.state is TaskState.WAITING_INPUT and run.reason == run.result.partial_reason == "evidence_incomplete"
     assert not run.result.citations
     document, = run.result.outputs
-    assert isinstance(document, DocumentOutput) and document.markdown == body
-    gap = "资料限于访谈。" if redeclare else f"尚未核实{item}。"
-    assert run.result.limitations == (gap,) and document.limitation_indexes == (0,)
+    gap = f"尚未核实{item}。"
+    assert isinstance(document, DocumentOutput) and document.markdown.startswith(body)
+    assert markdown_projection(document.markdown).text.count(gap) == 1
+    assert run.result.limitations == (("资料限于访谈。", gap) if redeclare else (gap,))
     file = export_output(document, run.result, "md").content.decode()
-    assert file.startswith(body + "\n\n## 限制说明\n\n- ") and markdown_projection(file).text.count(gap) == 1
+    assert file.startswith(body) and markdown_projection(file).text.count(gap) == 1
     assert run.round.model_calls == 4 and run.round.tool_calls == (3 if redeclare else 2)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("revision", ["drop", "reread", "prose", "follow_up", "complete"])
+async def test_document_scope_survives_revision_and_reselection(revision: str) -> None:
+    """已受理的两项要求随修订保留。补读只采用新声明的事实，缺项报告可回看但不能导出或复用。"""
+    distance, humidity = "北岸大学的距离为25米。", "北岸大学的湿度为60%。"
+
+    async def read(_: TaskToolContext) -> TaskObservation:
+        sources = [replace(CITATION, quote=distance, citation_id=f"C{tool.calls}")]
+        if (revision, tool.calls) in (("reread", 1), ("complete", 2)):
+            sources.append(replace(CITATION, quote=humidity, citation_id="humidity"))
+        return TaskObservation(tool_ref="knowledge.search", status="success", text="已读", citations=tuple(sources))
+
+    def draft(*, first: bool) -> ModelTurn:
+        ref = "C2" if not first and revision in ("reread", "complete") else "C1"
+        checks: list[JsonValue] = [{"name": "北岸大学的距离", "quotes": [0]}]
+        quotes: list[JsonValue] = [{"citation_id": ref, "text": distance}]
+        args: dict[str, JsonValue] = {"document": {"title": "核查结果", "headings": [], "counts": []},
+                                      "checks": checks, "direct_quotes": quotes, "body_complete": True}
+        body = ("# 误题" if first else "# 核查结果") + f"\n\n{distance}[^{ref}]"
+        if (revision, first) in (("reread", True), ("complete", False)):
+            checks.append({"name": "湿度", "quotes": [1]})
+            quotes.append({"citation_id": "humidity", "text": humidity})
+            body += f"\n\n{humidity}[^humidity]"
+        elif first:
+            checks.append({"name": "湿度", "quotes": []})
+        elif revision == "prose":
+            args.update(checks=[], limitations=["资料限本次核查。"])
+        elif revision == "follow_up":
+            args["follow_up"] = "是否再核对一次？"
+        turn = native_tool_turn(("task.prepare_document", args))
+        return replace(turn, message=replace(turn.message, content_text=body))
+
+    tool = Tool(read)
+    more = (native_tool_turn(("knowledge.search", {})),) if revision in ("reread", "complete") else ()
+    model = ScriptModel(native_tool_turn(("knowledge.search", {})), draft(first=True), *more, draft(first=False))
+    runner, store, auth, clock, admitted = await setup_run(model, tool=tool)
+    goal = "北岸大学的距离是多少米？湿度呢？生成核查报告。"
+    run = await runner.run(store._save_run(admitted.model_copy(update={"goal": goal})))
+    assert run.result and run.round.model_calls == 3 + len(more) and not run.question
+    document, = run.result.outputs
+    assert isinstance(document, DocumentOutput) and distance in document.markdown
+    assert "核查范围" in document.markdown and "湿度" in document.markdown
+    assert run.result.citations[0].citation_id == ("C2" if more else "C1")
+    if revision == "complete":
+        assert run.state is TaskState.COMPLETED and humidity in document.markdown
+        assert task_result(run).available_formats and not run.result.limitations
+        return
+    assert run.reason == run.result.partial_reason == "evidence_incomplete"
+    # 普通正文清空了所有逐项关联，保留原句也不能替智能体判断它回答了哪些项。
+    gap = "尚未核实北岸大学的距离、湿度。" if revision == "prose" else "尚未核实湿度。"
+    assert run.state is TaskState.WAITING_INPUT and document.markdown.count(gap) == 1
+    assert len(run.result.citations) == len(run.result.direct_quotes) == 1 and "60%" not in document.markdown
+    service = TaskService(store, runner, auth, clock=clock)
+    try:
+        snapshot = (await service.read_round(OWNER, run.task_ref, 1)).snapshot
+        for result in (run, snapshot):
+            public = present_task_result(task_result(result), {})
+            assert not public.available_formats
+            assert public.outputs == (document,) and public.citations
+            indexes = public.output_evidence[document.output_ref].limitation_indexes
+            assert [public.limitations[i] for i in indexes] == (["资料限本次核查。"] if revision == "prose" else [])
+        address = OutputAddress(task_ref=run.task_ref, round_number=1, output_ref=document.output_ref)
+        with pytest.raises(TaskConflict, match="output_unpublished"):
+            await service.read_output(OWNER, address)
+        entry = await service.history_entry(OWNER, run.task_ref, scope=None, space_ref=None, source_refs=(),
+                                            round_number=1)
+        assert entry and entry.state_only and distance not in entry.text and not entry.documents
+    finally:
+        await service.aclose()
 
 @pytest.mark.anyio
 async def test_new_document_corrects_claims_of_an_unreceived_selected_file() -> None:
@@ -510,6 +593,9 @@ async def test_new_document_corrects_claims_of_an_unreceived_selected_file() -> 
     admitted = store._save_run(admitted.model_copy(update={"goal": "生成核查报告。", "metadata": metadata}))
     run = await runner.run(admitted)
     assert run.result and isinstance(document := run.result.outputs[0], DocumentOutput) and document.markdown == body
+    assert any("本轮附件 1" in note and "已随附，尚未核验" in note for note in run.result.limitations)
+    exported = export_output(document, run.result, "md").content.decode()
+    assert exported.count("已随附，尚未核验") == 1 and ref not in exported
     for request, field in ((model.requests[1], "limitations"), (model.requests[3], "answer")):
         feedback = json.loads(request.messages[-1].content_text)
         issue = next(item for item in (feedback.get("rejection") or feedback)["issues"]
@@ -517,6 +603,28 @@ async def test_new_document_corrects_claims_of_an_unreceived_selected_file() -> 
         assert issue["field"] == field and ref in issue["message"]
         assert any(tool.tool_ref == "attachment.read" for tool in request.tools)
     files.get.assert_not_called()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("wrong_id", [False, True])
+async def test_document_receipts_distinguish_files_with_the_same_name(wrong_id: bool) -> None:
+    """同名附件按选定顺序逐件披露。身份不明的读取失败不能覆盖已知的随附状态。"""
+    refs = ("01940000-0000-7000-8000-000000000001", "01940000-0000-7000-8000-000000000002")
+    metadata: dict[str, JsonValue] = {"attachment_refs": list(refs), "attachment_catalog": [
+        {"attachment_ref": ref, "filename": "鉴定书.docx", "available": True} for ref in refs]}
+    rejected = TaskObservation(tool_ref="attachment.read", status="rejected", text="附件编号不在本轮范围。")
+    observations = (rejected,) if wrong_id else ()
+    policy = AnswerPolicy.from_statements(("生成核查报告。",))
+    names = unread_attachment_names(metadata, observations)
+    assert not names
+    review = policy.review(AnswerEvidence.read(observations), unread_attachments=names)
+    task = TaskFinish(answer="# 核查报告\n\n核验范围待确认。", document=DocumentPlan(title="核查报告", headings=()))
+    report, issues = await validate_task_answer(task, observations=observations, is_root=True, review=review,
+        attachment_refs=refs, attachment_labels={ref: f"本轮附件 {i}" for i, ref in enumerate(refs, 1)})
+    assert report and not issues
+    receipts = [note for note in report.limitations if "已随附，尚未核验" in note]
+    assert len(receipts) == 2 and all(f"本轮附件 {i}" in note for i, note in enumerate(receipts, 1))
+    assert any("编号校验失败" in note for note in report.limitations) == wrong_id
 
 
 @pytest.mark.anyio
@@ -548,6 +656,13 @@ async def test_attachment_receipt_claim_preserves_other_materials_and_read_resul
     review = policy.review(AnswerEvidence.read((cited,)), unread_attachments=names)
     report, issues = await validate_task_answer(original, observations=(cited,), is_root=True, review=review)
     assert report and not issues and history in report.text
+
+    status = "《鉴定书.docx》已随附，尚未核验。"
+    for line in (status, status + "《鉴定书.docx》认定为合格。", "《鉴定书.docx》未送达。",
+                 status + "\n该文件认定为合格。", status + "该文件认定为合格。"):
+        draft = TaskFinish(answer="# 核查报告\n\n" + line, document=original.document)
+        report, issues = await validate_task_answer(draft, observations=(cited,), is_root=True, review=review)
+        assert report is None and issues[0].code == "selected_attachment_reported_missing"
 
 
 def test_markdown_file_identifies_the_pages_its_document_cites() -> None:
@@ -590,6 +705,115 @@ def test_markdown_file_keeps_disclosures_outside_source_code(body: str, separato
     assert export_output(unannotated, TaskAnswer(outputs=(unannotated,)), "md").content == document.markdown.encode()
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize(("body", "allowed"), [
+    ('[查看](https://example.org "原句") [^C1]', False),
+    ('原句[^C2] [查看](https://example.org "原句") [^C1]', False),
+    ("[查看][原句] [^C1]\n\n[原句]: https://example.org", False),
+    ("![原句](https://example.org) [^C1]", False),
+    ('1) [查看](https://example.org "原句") [^C1]', False),
+    ("1) [原句](https://example.org) [^C1]", True),
+    ("[原句](https://example.org) [^C1]", True),
+    ('> [查看](https://example.org "原句") 原句 [^C1]', True),
+    ('`[查看](https://example.org "原句")` [^C1]', True),
+])
+async def test_document_check_requires_visible_words_in_the_cited_passage(body: str, allowed: bool) -> None:
+    """链接属性、引用标签和图片替代文本不能替代用户在同一脚注下能读到的原句。"""
+    original = "退款期限以通知为准。"
+    sources = (replace(CITATION, quote=original), replace(CITATION, citation_id="C2", quote=original))
+    observation = TaskObservation(tool_ref="knowledge.read", status="success", text=original, citations=sources)
+    finish = TaskFinish(answer="# 核查\n\n" + body.replace("原句", original),
+                        document=DocumentPlan(title="核查", headings=()), citation_ids=("C1", "C2"),
+                        direct_quotes=(TaskDirectQuote(citation_id="C1", text=original),),
+                        checks=(AnswerCheck(name="退款期限", quotes=(0,)),))
+    answer, issues = await validate_task_answer(finish, observations=(observation,), is_root=True,
+                                               user_statements=("请核对退款期限。",))
+    if allowed:
+        assert answer and not issues
+    else:
+        assert not answer and any(i.field == "direct_quotes" and i.code == "citation_required" for i in issues)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("message", "allowed"), [
+    ("核对完成。[^1]", False), ("另见原文。[^C1]", False), ("示例 `[^1]`。", True), (r"示例 \[^1]。", True),
+    ("说明。\n\n[^C1]: 假来源", False),
+])
+async def test_document_message_cannot_claim_the_documents_sources(message: str, allowed: bool) -> None:
+    """会话附言没有独立来源表，不沿用文档的脚注。示例和转义文本保留。"""
+    plan = DocumentPlan(title="核查", headings=(), message=message)
+    finish = TaskFinish(answer="# 核查\n\n正文。", document=plan)
+    answer, issues = await validate_task_answer(finish, observations=(), is_root=True)
+    if allowed:
+        assert answer and not issues
+    else:
+        assert not answer and any(i.field == "document.message" and i.code == "citation_unknown" for i in issues)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("mode, use", [
+    ("auto", "none"), ("required", "none"), ("required", "read"),
+    ("required", "declare"), ("required", "other_authority"), ("required", "cite"),
+])
+async def test_stage_document_respects_required_knowledge(mode: str, use: str) -> None:
+    """阶段稿只有实际使用知识引用才履行必需查证。单独追问仍可受理。"""
+    class Search(Tool):
+        @property
+        def definition(self) -> ToolSpec:
+            return knowledge_tool_spec("search")
+
+    async def read(_: TaskToolContext) -> TaskObservation:
+        return TaskObservation(tool_ref="knowledge.search", status="success", text="已查",
+                               citations=(replace(CITATION, quote="设备保养已登记。"),))
+
+    question = "请确认下次检修日期。"
+    turns = [] if use == "none" else [native_tool_turn(("knowledge.search", {"query": "保养"}))]
+    cite = use in ("cite", "other_authority")
+    body = "# 记录\n\n设备保养已登记。" + ("[^C1]" if cite else "")
+    model = ScriptModel(*turns, native_tool_turn(("task.prepare_document", {
+        "document": {"title": "记录", "headings": [], "counts": []},
+        "citation_ids": ["C1"] if cite or use == "declare" else [],
+        "limitations": ["未取得检修安排。"] if use == "read" else [],
+        "follow_up": question,
+    })), native_assistant_turn(body), native_tool_turn(("task.ask_user", {"question": question})))
+    # 名称相同但未按知识权限执行的调用，不得充当必需的知识查证回执。
+    tool = Tool(read) if use == "other_authority" else Search(read)
+    runner, store, _, _, run = await setup_run(model, tool=tool)
+    scope = source_binding()
+    admitted = run.model_copy(update={
+        "metadata": {**run.metadata, "knowledge_mode": mode, "space_ref": scope.space_ref,
+                     "knowledge_scope": json.loads(scope.scope_json)},
+        "goal": "整理保养记录文件后向我询问检修日期。",
+    })
+    done = await runner.run(store._save_run(admitted))
+    assert tool.calls == len(turns)
+    assert done.state is TaskState.WAITING_INPUT and done.question == question
+    if mode == "auto" or use == "cite":
+        assert done.result and task_result(done).available_formats
+    else:
+        assert not done.result and not task_result(done).available_formats
+
+
+@pytest.mark.anyio
+async def test_required_knowledge_cannot_be_satisfied_by_exporting_a_previous_document() -> None:
+    """旧稿可以保留为历史上下文，单独导出不能替代本轮要求的知识查证。"""
+    original = OutputAddress(task_ref="task_previous", round_number=2, output_ref="out_report")
+    document = DocumentReference(kind="document_reference", title="市场报告",
+                                 output_ref=original.output_ref, source=original)
+    model = ScriptModel(native_tool_turn(("task.prepare_document", {"reuse_document": asdict(original)})),
+                        native_tool_turn(("task.ask_user", {"question": "请确认所需的报告期间。"})))
+    runner, store, _, _, admitted = await setup_run(model)
+    scope = source_binding()
+    metadata: dict[str, JsonValue] = {**admitted.metadata, "knowledge_mode": "required",
+        "space_ref": scope.space_ref, "knowledge_scope": json.loads(scope.scope_json), "history": [
+        {"role": "assistant", "text": "已发布市场报告。", "documents": [asdict(document)]}]}
+    done = await runner.run(store._save_run(admitted.model_copy(update={"metadata": metadata})))
+    spec = next(t for t in model.requests[0].tools if t.tool_ref == "task.prepare_document")
+    assert "reuse_document" not in json.loads(spec.parameters_json)["properties"]
+    assert not any('"documents":' in m.content_text for m in model.requests[0].messages)
+    assert done.state is TaskState.WAITING_INPUT and not done.result
+
+
 def test_existing_document_uses_original_round_without_another_model_body() -> None:
     asyncio.run(_reuse_document())
 
@@ -619,7 +843,7 @@ async def _reuse_document() -> None:
 @pytest.mark.anyio
 @pytest.mark.parametrize("decision", (
     "draft", "request_tools", "forged", "history", "manual", "delivery", "adopt", "file", "partial", "upstream_file",
-    "auto_text", "auto_selected", "auto_research",
+    "auto_text", "auto_selected", "auto_research", "inherited_gap",
 ))
 async def test_collaboration_can_ask_or_answer_on_first_turn(decision: str) -> None:
     """协作分支首轮即可提问或交付，仍按阶段限制文件，拒绝没有读取依据的引用。"""
@@ -633,7 +857,7 @@ async def test_collaboration_can_ask_or_answer_on_first_turn(decision: str) -> N
     else:
         model = ScriptModel(native_assistant_turn(content))
     runner, store, _, _, run = await setup_run(model)
-    upstream = decision in {"adopt", "file", "partial", "upstream_file"}
+    upstream = decision in {"adopt", "file", "partial", "inherited_gap", "upstream_file"}
     stage = "delivery" if upstream else decision if decision in ("manual", "delivery") else "intermediate"
     branch: dict[str, JsonValue] = {"group_ref": "group_" + "a" * 32, "key": "draft", "attempt": 1, "stage": stage}
     if stage != "manual":
@@ -658,8 +882,10 @@ async def test_collaboration_can_ask_or_answer_on_first_turn(decision: str) -> N
         assert isinstance(receipt, dict)
         receipt["adopted"] = [{**version, "digest": "a" * 64}]
         prior: dict[str, JsonValue] = {"role": "assistant", "text": "领取地点是星光厅。"}
-        if decision == "partial":
+        if decision in {"partial", "inherited_gap"}:
             receipt["omissions"] = ["缺失前置稿"]
+            if decision == "partial":
+                branch["required_missing"] = False
         if decision == "upstream_file":
             prior["documents"] = []
         metadata["history"] = [prior]
@@ -673,7 +899,7 @@ async def test_collaboration_can_ask_or_answer_on_first_turn(decision: str) -> N
     assert any(t.tool_ref == "task.ask_user" for t in first.tools)
     # 自动分工的每一步均需用户给出的原始条件，缺失依赖时不能扩大可见范围。
     objectives = [m for m in first.messages if "周六开始领取" in m.content_text]
-    assert len(objectives) == int(stage != "manual" and decision != "partial")
+    assert len(objectives) == int(stage != "manual" and decision not in {"partial", "inherited_gap"})
     if objectives:
         assert first.messages.index(objectives[0]) < next(
             i for i, m in enumerate(first.messages) if "到星光厅领取入场券" in m.content_text
@@ -689,5 +915,9 @@ async def test_collaboration_can_ask_or_answer_on_first_turn(decision: str) -> N
         assert any(t.tool_ref == "task.ask_user" for t in model.requests[-1].tools)
         assert result.state == TaskState.WAITING_INPUT and result.question == question and not result.result
     else:
-        assert result.state == TaskState.COMPLETED and result.result
+        if decision == "inherited_gap":
+            assert result.state == TaskState.FAILED and result.result
+            assert result.result.partial_reason == "evidence_incomplete"
+        else:
+            assert result.state == TaskState.COMPLETED and result.result
         assert result.result.text == content and not result.result.citations

@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import secrets
 import stat
-import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -24,15 +23,10 @@ from app.infrastructure.storage.postgres_backup.archive import (
 from app.infrastructure.storage.postgres_backup.contracts import PostgresBackupError
 from host_filesystem.durability import fsync_directory
 from host_filesystem.file_identity import rename_noreplace_at_v1
-from scripts.operations.workbench.instance import (
-    PACKAGE,
-    Instance,
-    absolute,
-    private_file,
-    require_free_uid,
-    site_binding,
-)
-from scripts.operations.workbench.models import ChatService
+from lyraflock_server.standalone_model import ChatService
+from scripts.operations.workbench.files import PACKAGE, absolute, private_file
+from scripts.operations.workbench.instance import Instance, require_free_uid, site_binding
+from scripts.operations.workbench.pg_offline import require_stopped_postgres
 from scripts.operations.workbench.services import running
 from scripts.operations.workbench.setup import require_empty, verify_package
 
@@ -53,8 +47,6 @@ def _offline(root: Path, instance: Instance) -> None:
     if any(running(instance, role) for role in ("postgres", "web", "initdb")):
         raise ValueError("请先使用 instance stop 停止原实例")
     pg = root / "postgres/data"
-    if (pg / "postmaster.pid").exists():
-        raise ValueError("数据库未正常停机")
     for path in ("access/site.crt", "access/site.key", "access/app_core.json", "access/wb_identity.json",
                  "access/wb_upload.json", "access/wb_ocr.json", "owner", "system-id", "passwd", "group",
                  OPERATION_LOCK_FILE_NAME):
@@ -63,15 +55,7 @@ def _offline(root: Path, instance: Instance) -> None:
     profile = ChatService.read(root / "access")
     if profile is not None and profile.credential and not (root / "access/credential").is_file():
         raise ValueError("缺少模型凭据文件")
-    result = subprocess.run(
-        [PACKAGE / "postgres/bin/pg_controldata", pg], capture_output=True, text=True, timeout=20,
-        env={"LC_ALL": "C", "LD_LIBRARY_PATH": str(PACKAGE / "postgres/lib")},
-    )
-    fields = {key: value.strip() for line in result.stdout.splitlines()
-              for key, _, value in (line.partition(":"),)}
-    if (result.returncode or fields.get("Database cluster state") != "shut down"
-            or fields.get("Database system identifier") != (root / "system-id").read_text()):
-        raise ValueError("数据库身份不匹配或没有完整的停机检查点")
+    require_stopped_postgres(pg, (root / "system-id").read_text())
 
 
 def backup(root: Path, instance: Instance, archive: Path, key_file: Path) -> dict[str, object]:

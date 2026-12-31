@@ -15,15 +15,17 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from agent_contracts.observability.failure_location import write_failure_location_v1
-from scripts.operations.workbench.instance import DEFAULT_DATA, PACKAGE, Instance, load_instance
-from scripts.operations.workbench.models import ChatService, options, save_model, selection
+from lyraflock_server.standalone_model import ChatService
+from scripts.operations.workbench.files import PACKAGE
+from scripts.operations.workbench.initial_access import read_password
+from scripts.operations.workbench.instance import DEFAULT_DATA, Instance, load_instance
+from scripts.operations.workbench.models import options, save_model, selection
 from scripts.operations.workbench.recovery import backup, restore
 from scripts.operations.workbench.services import running, start, status, stop
 from scripts.operations.workbench.setup import (
     fingerprint,
     initialize,
     preflight,
-    read_password,
     require_empty,
     require_single_tree,
     verify_package,

@@ -4,15 +4,16 @@ import { HelpPopover } from '../shared/HelpPopover';
 import { createPortal } from 'react-dom';
 import { prepareAttachmentSelection } from '../api/attachmentFiles';
 import { newMessageKey, type AgentCard, type AgentCatalog, type AgentChoice, type BusinessWorkbenchApiClient,
-  type CollaborationControl, type CollaborationNode, type CollaborationView } from '../api/client';
+  type CollaborationControl, type CollaborationNode, type CollaborationPlan, type CollaborationView, type PlanningResult } from '../api/client';
 import { requestFailureMessage } from '../api/responseErrors';
 import type { StagedFile } from '../chat/ChatAttachments';
 import { Icon } from '../shared/Icon';
 import { publishWorkbenchChange } from '../shared/workbenchChanges';
-import { autoGoal, AutoPlanForm, initialOptions, PlanningQuestion, planIssues } from './AutoPlanForm';
+import { autoGoal, AutoPlanForm, initialOptions, PlanningQuestion, planIssue } from './AutoPlanForm';
 import { decisions, GroupBoard, groupLabelLimit } from './GroupBoard';
 import { StepEditor } from './StepEditor';
-import { groupLabels, newStep, operationId, prepareSteps, validPlan, type DraftStep, type Resources } from './plan';
+import { attachmentRef, groupLabels, newStep, operationId, prepareSteps, previewKey, validPlan,
+  type DraftStep, type Resources } from './plan';
 import { useGroups } from './useGroups';
 import './Collaboration.css';
 
@@ -41,14 +42,16 @@ export function CollaborationHub(props: Props) {
   const [editing, setEditing] = useState<Action>();
   const [goal, setGoal] = useState<string>();
   const [draft, setDraft] = useState<DraftStep[]>();
+  const [autoPreview, setAutoPreview] = useState<string>();
   const [added, setAdded] = useState<StagedFile[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<string | { result: PlanningResult; participants: AgentChoice[] }>('');
   const pendingChat = useRef(conversationId);
   const files = useRef(new Map<string, string>());
   const operation = useRef<{ id: string; body: string } | null>(null);
   const write = useRef<AbortController | null>(null);
-  const history = useGroups(client, conversationId, open, focus, props.onChanged);
+  const showBoard = open && !editing && (!tab || tab === 'history' || props.mode === 'paused');
+  const history = useGroups(client, conversationId, open, focus, showBoard, props.onChanged);
   const available = cards.filter(item => item.can_use && item.published_version && item.published_profile
     && item.published_profile.collaboration !== 'off'
     && (resources.knowledge || !item.published_profile.capabilities?.includes('knowledge')));
@@ -61,7 +64,13 @@ export function CollaborationHub(props: Props) {
   const canPlan = !paused && props.mode !== 'manual';
   const section = paused ? 'history' : tab === 'auto' && !canPlan ? 'plan'
     : tab ?? (chosen || !history.ready && !history.error ? 'history' : 'plan');
+  const auto = !editing && section === 'auto';
+  const objective = auto || options.inPlan ? autoGoal(title, options) : title.trim();
   const all = { ...resources, files: [...resources.files, ...added] };
+  const unchangedPreview = section === 'plan' && autoPreview !== undefined && autoPreview === previewKey(objective, steps, key => {
+    const file = all.files.find(item => item.key === key);
+    return file && attachmentRef(pendingChat.current, file, files.current);
+  });
   const waiting = history.groups.some(needsAttention);
   const needsAnswer = Boolean(!editing && (section === 'auto' || options.inPlan) && options.question && !options.answer?.trim());
   const { onWaiting } = props;
@@ -92,7 +101,8 @@ export function CollaborationHub(props: Props) {
     change({ ...step, fileKeys: [...(step.fileKeys ?? []), ...extra.map(file => file.key)] });
   }
   function editor(step: DraftStep, list: DraftStep[], removable: boolean) {
-    return <StepEditor step={step} key={step.key} steps={list} agents={available} resources={all}
+    const agents = editing?.group.plan.mode === 'auto' ? automatic : available;
+    return <StepEditor step={step} key={step.key} steps={list} agents={agents} resources={all}
       sources={history.sources} more={() => void history.more('sources')} onChange={change}
       onFiles={files => addFiles(step, files)}
       onRemove={!removable ? undefined : () => setDraft(steps.filter(other => other.key !== step.key)
@@ -111,9 +121,6 @@ export function CollaborationHub(props: Props) {
   }
   async function submit() {
     if (write.current) return;
-    const auto = !editing && section === 'auto';
-    const withPlanning = auto || options.inPlan;
-    const objective = withPlanning ? autoGoal(title, options) : title.trim();
     const issue = editing ? '' : !title.trim() ? '请输入希望交付的成果。'
       : needsAnswer ? '请先回答规划问题。'
       : objective.length > 2400 ? '请将目标和补充内容精简到 2400 字以内。'
@@ -165,23 +172,29 @@ export function CollaborationHub(props: Props) {
           if (result.plan) {
             // 问答与原目标分别编辑，对外提交时只合并一次。
             setOptions({ ...options, inPlan: Boolean(options.question) });
+            setAutoPreview(result.plan.mode === 'auto' ? previewKey(result.plan.goal, result.plan.steps) : undefined);
             setDraft(result.plan.steps);
             select('plan');
-          } else setError(result.reason ? planIssues[result.reason] : '无法得到有效计划，请手动编排。');
+          } else setError({ result, participants: command.participants });
           return;
         }
         next = result.group;
       } else {
         const ready = await prepareSteps(client, id, steps, all.files, files.current, signal);
         if (!valid()) return;
-        const command = { goal: objective, steps: ready };
+        const original = autoPreview !== undefined && autoPreview === previewKey(objective, ready);
+        if (original) {
+          const error = canPlan ? validPlan(objective, ready, automatic) : '自动协作已停用，请调整分工后按手动方式提交。';
+          if (error) { setError(error); return; }
+        }
+        const command: CollaborationPlan = { mode: original ? 'auto' : 'manual', goal: objective, steps: ready };
         const body = JSON.stringify(command);
         if (operation.current?.body !== body) operation.current = { id: operationId(), body };
         next = await client.startCollaboration(id, { ...command, operation_id: operation.current.id }, signal);
       }
       if (!valid() || next.conversation_id !== id) return;
       if (!editing) {
-        operation.current = null; setOptions(initialOptions); setAdded([]); setDraft(undefined); setGoal('');
+        operation.current = null; setAutoPreview(undefined); setOptions(initialOptions); setAdded([]); setDraft(undefined); setGoal('');
       }
       history.accept(next);
       select('history'); setFocus(next.group_ref);
@@ -207,7 +220,7 @@ export function CollaborationHub(props: Props) {
             <p>不指定参与者时按能力匹配。指定后仅由选中的智能体参与，一次最多规划 6 步。</p>
             <p>规划时根据文件名分工，执行时按权限读取原件。使用外部工具需在手动步骤中明确选择。</p>
             <p>取消直接执行后，可以先查看和调整计划。</p>
-          </> : <p>协作目标用来识别这组任务。每一步单独说明要求，选择附件和前置步骤。未选前置步骤时可以并行开始。</p>}
+          </> : <p>手动编排时，协作目标用来识别这组任务。每一步单独说明要求，选择附件和前置步骤。未选前置步骤时可以并行开始。</p>}
           <p>协作不会改动普通对话的草稿。</p>
         </HelpPopover>}
       </div>
@@ -246,13 +259,15 @@ export function CollaborationHub(props: Props) {
           <p className="coop-alert" role="alert">协作状态已变化，请返回记录确认后再操作。</p>}
       </div> : section === 'history' ? <>
         {!history.ready ? <p role="status">读取协作记录…</p> : !chosen ? <p>当前对话还没有协作任务。</p> :
-          <GroupBoard group={chosen} busy={busy} onControl={decide} onOpen={(task, round, question) => {
+          <GroupBoard group={chosen} detail={history.detail} busy={busy} onControl={decide} onOpen={(task, round, question) => {
             close(); props.onOpen(task, round, question);
           }}/>}
       </> : section === 'auto' ? <AutoPlanForm title={title} onTitle={setGoal} options={options}
         setOptions={setOptions} agents={automatic} sources={history.sources} more={() => void history.more('sources')}
         busy={busy} fixedCount={draft?.length ?? 0} resources={all} addFiles={addPlanningFiles}/>
         : <fieldset className="coop-form" disabled={busy}>
+        {autoPreview && <small>{unchangedPreview ? '原样开始将按协作目标自动执行。修改计划后将按手动分工执行。'
+          : '已改为手动分工。请在各步任务中写明要求，包括最终交付方式。'}</small>}
         <label>协作目标<textarea className="field-control" aria-label="协作目标" rows={2} maxLength={2400} value={title}
           placeholder="例如，汇总三份材料，给团队写一份对比报告" onChange={event => {
             setGoal(event.target.value); setDraft(steps); setTab('plan');
@@ -274,7 +289,9 @@ export function CollaborationHub(props: Props) {
         </div>
       </fieldset>}
     </div>}
-    {error && <div role="alert" className="coop-alert">{error}</div>}
+    {error && <div role="alert" className="coop-alert">
+      {typeof error === 'string' ? error : planIssue(error.result, error.participants, automatic)}
+    </div>}
     <footer className="coop-footer">
       {!busy && !editing && section === 'auto' && <label className="coop-execute">
         <input type="checkbox" checked={options.execute}

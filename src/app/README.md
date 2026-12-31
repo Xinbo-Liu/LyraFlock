@@ -150,7 +150,7 @@ uv run lint-imports --config .importlinter
     - [proposal.py](application/collaboration/proposal.py) — 将不可信模型的简短步骤建议约束为当前成员可运行的有限协作图。
     - [scheduler.py](application/collaboration/scheduler.py) — 受理一张图后仅调度已经就绪的分支。模型调用和用户补答仍由现有任务服务负责。
     - [service.py](application/collaboration/service.py) — 工作台协作用例。受理时检查用户目标、图、可选模型和可用身份，执行时再做实时授权。
-    - [state.py](application/collaboration/state.py) — 协作图纯状态转换。分支只在其直接输入可用或明确允许缺项时就绪。
+    - [state.py](application/collaboration/state.py) — 协作图纯状态转换。所有上游步骤完成或获准跳过后，分支才可就绪。
   - **[conversation/](application/conversation/README.md)** — Conversation 会话应用流程
   - **[model\_configuration/](application/model_configuration)**
     - [\_\_init\_\_.py](application/model_configuration/__init__.py) — 实例生成策略、修订管理及任务配置冻结的应用边界。

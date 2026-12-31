@@ -11,11 +11,12 @@ from typing import Literal
 
 from agent_contracts.deployment.runtime_layout import OPERATION_LOCK_FILE_NAME
 from agent_contracts.runtime.readiness import PROCESS_HEALTH_PATH, STORAGE_READINESS_PATH
+from lyraflock_server.standalone_model import ChatService
 from safe_upstream.loopback_probe import read_workbench_probe
 from scripts.operations.edge_security.local_bind import loopback_port
 from scripts.operations.workbench.database import wait_database
-from scripts.operations.workbench.instance import PACKAGE, Instance, require_free_uid
-from scripts.operations.workbench.models import ChatService
+from scripts.operations.workbench.files import PACKAGE
+from scripts.operations.workbench.instance import Instance, require_free_uid
 
 type Role = Literal["postgres", "web", "initdb"]
 SYSTEMCTL = "/usr/bin/systemctl"

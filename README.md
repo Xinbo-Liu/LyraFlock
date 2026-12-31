@@ -90,7 +90,15 @@ flowchart LR
 
 ### Linux 单机部署
 
-如果想先在自己的电脑上试用，可以选择 Linux amd64 单机包。包内已包含工作台、Python 和 PostgreSQL。安装和登录无需本机配备 GPU。要让智能体执行任务，还需自行准备模型权重和推理服务。单机包不启用知识库。
+**使用 Docker Compose**　已取得离线安装包或同一版本的正式发行附件时，按[单机容器手册](deploy/standalone/README.md)核验文件并准备镜像。在 `compose.yaml` 所在目录运行以下命令，按提示设置管理员口令。没有配置模型也可以登录。
+
+```sh
+docker compose run --rm setup && docker compose up -d --wait
+```
+
+仓库中的 `compose.template.yaml` 含镜像占位符，不能直接用于安装。正式附件以 [GitHub Releases](https://github.com/Xinbo-Liu/LyraFlock/releases) 页面列出的文件为准。
+
+**使用原生单机包**　Linux amd64 单机包内已包含工作台、Python 和 PostgreSQL。安装和登录无需本机配备 GPU。要让智能体执行任务，还需接入推理服务。单机包不启用知识库。
 
 按照[安装指南](deploy/quickstart.md#先准备)确认安装包来自可信来源，并比对 SHA-256 校验值。解压后，在**单机包根目录**运行以下命令。如果你下载的是源码，请先[构建单机包](docs/development/workbench_package.md)。
 
@@ -110,7 +118,7 @@ sudo ./lyfk instance status
 
 ### 模型与数据流向
 
-在[模型目录](docs/governance/model_configuration.md#在工作台注册模型)中添加 Ollama 或 vLLM 文本服务。要让智能体读取附件、检索知识库或使用外部工具，请选择能调用工具并根据返回结果继续回答的模型。提取扫描件中的文字需要 OCR 服务，分析图片内容需要视觉服务。
+单机部署请按[容器版](deploy/standalone/README.md#可选接入首个文本模型)或[原生版](deploy/quickstart.md#接入第一个文本服务)的步骤接入 Ollama 或 vLLM 文本服务。受管工作台可在[模型目录](docs/governance/model_configuration.md#在工作台注册模型)中注册模型。要让智能体读取附件、检索知识库或使用外部工具，请选择能调用工具并根据返回结果继续回答的模型。提取扫描件中的文字需要 OCR 服务，分析图片内容需要视觉服务。
 
 会话和资料保存在你部署的实例中。调用外部服务时，系统会把已获授权的文本、图像或工具参数发送给相应服务。[查看各项服务会收到哪些数据](docs/governance/capabilities.md#模型与资料去向)
 
@@ -143,6 +151,7 @@ sudo ./lyfk instance status
 - **[.github/](.github)**
   - **[workflows/](.github/workflows)**
     - [ci.yml](.github/workflows/ci.yml) — 手工触发远端准出；与本地共用验证入口，真实镜像验收由显式输入选择。
+    - [release-workbench.yml](.github/workflows/release-workbench.yml) — 构建单机工作台镜像，按受保护标签核验签名、匿名安装和正式发行附件。
 - **[contracts/](contracts/README.md)** — 平台数据契约与工具目录
 - **[deploy/](deploy/README.md)** — 部署与运行
 - **[docs/](docs/README.md)** — LyraFlock 文档

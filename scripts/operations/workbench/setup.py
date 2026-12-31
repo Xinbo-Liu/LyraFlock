@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import getpass
-import ipaddress
 import json
 import os
 import platform
@@ -12,21 +10,21 @@ import secrets
 import shutil
 import stat
 import sys
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+from cryptography.hazmat.primitives import hashes
 
 from agent_contracts.deployment.runtime_layout import OPERATION_LOCK_FILE_NAME, RUNTIME_LOCK_FILE_MODE
 from agent_contracts.release_identity import APPLICATION_VERSION
 from agent_contracts.runtime.credentials import SensitiveCredential
 from app.infrastructure.storage.postgres_backup.archive import digest_file, open_regular_file
+from lyraflock_server.standalone_model import ChatService
 from scripts.operations.workbench.database import bootstrap
-from scripts.operations.workbench.instance import PACKAGE, Instance, absolute, private_file
-from scripts.operations.workbench.models import ChatService, save_model
+from scripts.operations.workbench.files import PACKAGE, absolute, private_file
+from scripts.operations.workbench.initial_access import install_site_certificate
+from scripts.operations.workbench.instance import Instance
+from scripts.operations.workbench.models import save_model
 from scripts.operations.workbench.services import start_database, start_web, stop
 
 
@@ -96,43 +94,6 @@ def require_empty(root: Path) -> None:
         raise ValueError("可用磁盘空间低于默认存储预警线 2 GiB")
 
 
-def read_password(path: Path | None) -> str:
-    """口令来自交互终端或管理员提供的私有文件，不接受命令行明文。"""
-    if path is None:
-        if not sys.stdin.isatty():
-            raise ValueError("请使用终端，或通过 --password-file 指定私密文件")
-        value = getpass.getpass("首位管理员口令（15～256 字符） ")
-        if value != getpass.getpass("再次输入口令 "):
-            raise ValueError("两次口令不一致")
-    else:
-        from_stat = absolute(path).lstat()
-        if (not stat.S_ISREG(from_stat.st_mode) or from_stat.st_nlink != 1 or from_stat.st_uid
-                or from_stat.st_mode & 0o077 or from_stat.st_size > 1025):
-            raise ValueError("口令文件必须由 root 持有，且仅限属主读取")
-        value = path.read_text().removesuffix("\n")
-    if not 15 <= len(value) <= 256 or any(c in value for c in "\n\r\x00"):
-        raise ValueError("请使用 15～256 个字符的单行口令")
-    return value
-
-
-def _certificate(path: Path, uid: int) -> None:
-    """每个本机站点使用独立的叶证书，不安装系统级信任锚。"""
-    key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "LyraFlock local")])
-    now = datetime.now(UTC)
-    cert = (x509.CertificateBuilder().serial_number(x509.random_serial_number()).issuer_name(name)
-            .subject_name(name).public_key(key.public_key()).not_valid_before(now - timedelta(minutes=2))
-            .not_valid_after(now + timedelta(days=365))
-            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
-            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
-                           critical=False)
-            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
-            .sign(key, hashes.SHA256()))
-    private_file(path / "site.key", key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                                      serialization.NoEncryption()), owner=uid)
-    private_file(path / "site.crt", cert.public_bytes(serialization.Encoding.PEM), owner=uid)
-
-
 def fingerprint(root: Path) -> str:
     cert = x509.load_pem_x509_certificate((root / "access/site.crt").read_bytes())
     return cert.fingerprint(hashes.SHA256()).hex()
@@ -161,7 +122,7 @@ def initialize(root: Path, instance: Instance, username: str, password: str,
     )).encode(), mode=0o644)
     private_file(root / "group", ("root:x:0:\n" + "".join(f"{name}:x:{uid}:\n" for name, uid in users)
                                   ).encode(), mode=0o644)
-    _certificate(root / "access", instance.web_uid)
+    install_site_certificate(root / "access", instance.web_uid)
     try:
         start_database(root, instance, initialize=True)
         asyncio.run(bootstrap(root, instance, username, password))

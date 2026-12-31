@@ -23,6 +23,7 @@ class BranchAddress(StrictSchema):
     sources: list[ResultVersion] = Field(default_factory=list, max_length=15)
     missing: list[StepKey] = Field(default_factory=list, max_length=8)
     missing_labels: list[AgentName] = Field(default_factory=list, max_length=8)
+    required_missing: bool | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CollaborationMessage(WorkbenchMessageCreate):
@@ -41,7 +42,14 @@ class BranchReceipt(StrictSchema):
     lineage: list[ResultVersion] = Field(max_length=64)
     omissions: list[AgentName] = Field(default_factory=list, max_length=64)
 
+    @property
+    def required_missing(self) -> bool:
+        """未记录必需性时，即使只剩继承的缺项说明，也不能断言所有依据均已齐备。"""
+        if self.branch.required_missing is not None:
+            return self.branch.required_missing
+        return bool(self.omissions or self.branch.missing or self.branch.missing_labels)
+
     def summary(self) -> BranchSummary:
         """仅选取在进度和任务详情均可读取的字段。"""
         return BranchSummary(group_ref=self.branch.group_ref, key=self.branch.key, attempt=self.branch.attempt,
-                             omissions=self.omissions)
+                             omissions=self.omissions or self.branch.missing_labels)

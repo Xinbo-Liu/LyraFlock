@@ -5,7 +5,8 @@ import type { AgentCard, TaskList } from '../api/client';
 import { choiceFor, scopeNames } from '../agents/useAgentWorkspace';
 import { reasoningLabels } from '../shared/reasoning';
 import { Icon } from '../shared/Icon';
-import { fileName, version, type DraftStep, type Resources } from './plan';
+import { ResultSelection } from './ResultSelection';
+import { fileName, type DraftStep, type Resources } from './plan';
 
 type Props = {
   step: DraftStep; steps: DraftStep[]; agents: AgentCard[]; resources: Resources;
@@ -23,8 +24,6 @@ export function StepEditor({ step, steps, agents, sources, resources, onFiles, o
   const upload = useRef<HTMLInputElement>(null);
   const change = (next: Partial<DraftStep>) => onChange({ ...step, ...next });
   const existing = step.sources ?? [];
-  const completed = sources.items.filter(task => task.state === 'completed');
-  const stale = existing.filter(item => !completed.some(task => task.task_ref === item.task_ref && task.revision === item.revision));
   const fileCount = (step.fileKeys?.length ?? 0) + (step.attachment_refs?.length ?? 0);
   const mode = step.model_profile?.mode ?? resources.model?.mode;
   const usage = selected?.published_usage;
@@ -85,30 +84,12 @@ export function StepEditor({ step, steps, agents, sources, resources, onFiles, o
             <Icon name="upload"/>添加文件</button>
         </>}
       </fieldset>
-      {Boolean(existing.length || completed.length || sources.next_before_task_ref) && <fieldset>
-        <legend>引用本对话已完成的结果</legend>
-        {stale.map(item => <label key={item.task_ref}>
-          <input type="checkbox" checked onChange={() => change({ sources: existing.filter(value => value !== item) })}/>
-          已选结果 · {item.task_ref.slice(-8)} · 第 {item.round_number} 轮 · 修订 {item.revision}
-        </label>)}
-        {completed.map(task => {
-          const included = existing.some(item => item.task_ref === task.task_ref && item.revision === task.revision);
-          return <label key={task.task_ref}>
-            <input type="checkbox" checked={included} disabled={!included && existing.length >= 8}
-              onChange={() => {
-                const rest = existing.filter(item => item.task_ref !== task.task_ref);
-                change({ sources: included ? rest : [...rest, version(task)] });
-              }}/>
-            <span>{task.goal}<small>第 {task.round_number} 轮 · 修订 {task.revision}</small></span>
-          </label>;
-        })}
-        {sources.next_before_task_ref && <button type="button" className="control" onClick={more}>加载更早结果</button>}
-      </fieldset>}
+      <ResultSelection sources={sources} selected={existing} more={more} onChange={next => change({ sources: next })}/>
       <fieldset>
         <legend>本步偏好</legend>
-        {resources.knowledge && <label><input type="checkbox" disabled={usage?.knowledge === 'disabled' && !step.knowledge}
+        {(resources.knowledge || step.knowledge) && <label><input type="checkbox" disabled={usage?.knowledge === 'disabled' && !step.knowledge}
           checked={Boolean(step.knowledge)} onChange={event => change({ knowledge: event.target.checked ? resources.knowledge : null })}/>
-          使用输入区的资料设置</label>}
+          {step.knowledge ? '保留本步资料设置' : '使用输入区的资料设置'}</label>}
         {(tools.length > 0 || step.mcp) && <label><input type="checkbox" checked={Boolean(step.mcp)}
           onChange={event => change({ mcp: event.target.checked ? { plugin_ids: tools } : null })}/>
           使用选定且允许的工具 · {step.mcp?.plugin_ids?.length ?? tools.length}</label>}

@@ -1,12 +1,15 @@
 """协作组与分支控制接口，沿用工作台认证、同源检查与原消息权限边界。"""
 
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from app.application.agents.directory import AgentError
+from app.application.collaboration.access import CollaborationStepError
 from app.application.collaboration.service import CollaborationService
 from app.schemas.collaboration import (
     CollaborationControl,
     CollaborationCreate,
+    CollaborationDetail,
     CollaborationPage,
     CollaborationView,
     GroupKey,
@@ -38,6 +41,12 @@ def register_collaboration_routes(
         """始终从当前认证请求投影成员。"""
         return contexts.contexts(request_session(request), trace_id=request.state.trace_id)
 
+    @app.exception_handler(CollaborationStepError)
+    async def step_error(request: Request, error: CollaborationStepError) -> JSONResponse:
+        """步骤校验被拒时返回公开原因和计划中的位置，保留原状态码。"""
+        return JSONResponse({"reason": error.reason, "step_number": error.step_number}, status_code=error.status,
+                            headers={"X-Trace-Id": request.state.trace_id})
+
     @app.get(collection, operation_id="businessWorkbenchCollaborations")
     async def groups(
         conversation_id: WireSafeRef, request: Request, before: GroupKey | None = None,
@@ -63,7 +72,7 @@ def register_collaboration_routes(
     @app.get(entry, operation_id="businessWorkbenchCollaboration")
     async def get(
         conversation_id: WireSafeRef, group_ref: GroupKey, request: Request,
-    ) -> ResponseEnvelope[CollaborationView]:
+    ) -> ResponseEnvelope[CollaborationDetail]:
         """读取指定协作组版本与分支结果来源。"""
         return success_envelope(request.state.trace_id, await service().get(user(request), conversation_id, group_ref))
 

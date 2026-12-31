@@ -441,7 +441,7 @@ def test_current_knowledge_capabilities_follow_history_without_restoring_old_sco
         if compact:
             first = model.requests[0]
             assert {tool.tool_ref for tool in first.tools} == {
-                "task.ask_user", "task.list_tools", "task.prepare_document",
+                "knowledge.search", "task.ask_user", "task.list_tools", "task.prepare_document",
             }
             state = next(m.content_text for m in first.messages if '"knowledge_status"' in m.content_text)
             assert first.host_observation and first.host_observation.tool_ref in state

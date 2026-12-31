@@ -41,6 +41,7 @@ def _text(value: str, *, maximum: int, empty: bool = False) -> None:
 
 CITATION_QUOTE_MAX_CHARS: Final = 16000
 ANSWER_CITATIONS_MAX: Final = 256
+ANSWER_CHECKS_MAX: Final = 32
 CITATION_INTERPRETATION_MAX_CHARS: Final = 16000
 ANSWER_DIRECT_QUOTES_MAX: Final = 32
 
@@ -356,6 +357,7 @@ TASK_QUESTION_OPTION_ID_PATTERN: Final[re.Pattern[str]] = re.compile(
 )
 TASK_QUESTION_OPTION_LABEL_MAX_LENGTH: Final[int] = 120
 TASK_QUESTION_OPTION_DESCRIPTION_MAX_LENGTH: Final[int] = 400
+_OPTION_SUPPLEMENT: Final = "\n\n补充说明："
 
 
 def validate_question_option_id(value: str) -> str:
@@ -405,7 +407,7 @@ def question_answer_text(options: tuple[TaskQuestionOption, ...], selected_optio
         option = next((item for item in options if item.option_id == selected_option_id), None)
         if option is None:
             raise ValueError("补答选项不属于原问题")
-        answer = option.label + ("\n\n补充说明：" + text if text.strip() else "")
+        answer = option.label + (_OPTION_SUPPLEMENT + text if text.strip() else "")
     validate_question_answer(options, selected_option_id, answer)
     return answer
 
@@ -503,7 +505,7 @@ class TaskAnswerEvidence:
                 or len(self.limitations) > 32 or len(self.direct_quotes) > ANSWER_DIRECT_QUOTES_MAX
                 or len(self.calculations) > 32):
             raise ValueError("最终事实声明超过容量")
-        if len(self.checks) > 32 or len({check.name for check in self.checks}) != len(self.checks):
+        if len(self.checks) > ANSWER_CHECKS_MAX or len({check.name for check in self.checks}) != len(self.checks):
             raise ValueError("核查事项重复或超过容量")
 
 
@@ -635,6 +637,10 @@ class TaskUserInput:
     question: str | None
     answer: str
     selected_option_id: str | None = None
+
+    def confirmation_note(self) -> str:
+        """仅供单行标签的系统确认使用，按受理格式取回用户另填的完整说明。"""
+        return self.answer.partition(_OPTION_SUPPLEMENT)[2] if self.selected_option_id else ""
 
     def __post_init__(self) -> None:
         """问题与补答均有界，轮次不能来自未受理的执行。"""

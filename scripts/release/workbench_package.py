@@ -35,7 +35,8 @@ _OPERATIONS = (
     "scripts/__init__.py", "scripts/common/__init__.py", "scripts/common/cli_arguments.py",
     "scripts/operations/__init__.py", "scripts/operations/application_schema.py",
     "scripts/operations/edge_security/__init__.py", "scripts/operations/edge_security/local_bind.py",
-    "scripts/operations/runtime/__init__.py", "scripts/operations/runtime/application_postgres.py",
+    "scripts/operations/runtime/__init__.py",
+    "scripts/operations/runtime/application_postgres_roles.py",
 )
 
 

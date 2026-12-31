@@ -40,6 +40,25 @@ def _missing_vision(binding: AttachmentSourceBinding = _BINDING) -> TaskObservat
         "visual_attempt": 1, "images": {"total": 1, "read": None}, "reason_code": "visual_model_unavailable"})
 
 
+@pytest.mark.parametrize("named", [False, True])
+def test_document_distinguishes_unread_originals_without_unique_labels(named: bool) -> None:
+    """同名或缺名时以本轮选择顺序区分；一次失败涉及两个绑定不能算作逐件读取。"""
+    other = replace(_BINDING, attachment_ref="01940000-0000-7000-8000-000000000002")
+    selected = (other.attachment_ref, _REFERENCE)
+    labels = dict.fromkeys(selected, "材料.docx") if named else None
+    failed = TaskObservation(tool_ref="attachment.read", status="rejected", text="没有唯一选件",
+                             source_bindings=(_BINDING, other))
+    notes = attachment_disclosures((failed,), (), attachment_coverage((failed,)),
+        attachment_refs=selected, attachment_labels=labels, document=True)
+    assert [note for note in notes if "已随附" in note] == [
+        "本轮附件 1：已随附，尚未核验。", "本轮附件 2：已随附，尚未核验。",
+    ]
+    read = _window(0, None, citation_id="first")
+    notes = attachment_disclosures((read,), ("first",), attachment_coverage((read,)),
+        attachment_refs=selected, attachment_labels=labels, document=True)
+    assert notes == ("本轮附件 1：已随附，尚未核验。",)
+
+
 def test_visual_status_requires_all_selected_originals_and_no_other_evidence() -> None:
     """只读状态不消费其他工具或零散来源，旧会话和变更版本也不能混入。"""
     first = _missing_vision()

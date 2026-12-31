@@ -108,6 +108,7 @@ def task_summary(run: TaskRun, *, include_question: bool = True) -> WorkbenchTas
     receipt = run.receipt
     return WorkbenchTaskSummaryData(
         branch=receipt.summary() if receipt is not None else None,
+        required_missing=receipt.required_missing if receipt is not None else False,
         agent=None if policy is None else policy.identity, parallel=is_parallel_root(run),
         task_ref=run.task_ref,
         conversation_id=run.require_conversation_id(),

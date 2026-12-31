@@ -8,7 +8,8 @@ import { activeSourceState, documentAvailability, useDocumentCatalog } from '../
 
 const PAGE_SIZE = 20;
 const nameKey = (value: string) => value.normalize('NFC').toLowerCase();
-const knowledgeSelection = (spaceRef: string, sourceRefs: string[]): MessageKnowledge => ({ mode: 'auto',
+const knowledgeSelection = (spaceRef: string, sourceRefs: string[], mode?: MessageKnowledge['mode']): MessageKnowledge => ({
+  mode: sourceRefs.length && mode === 'required' ? 'required' : 'auto',
   ...(spaceRef ? { space_ref: spaceRef } : {}), ...(sourceRefs.length ? { source_refs: sourceRefs } : {}) });
 
 export function MessageFiles({ client, conversationId, settingsOpen, value, onChange, onSelectionReadinessChange, disabled, queryAvailable, openLibrary,
@@ -146,10 +147,10 @@ export function MessageFiles({ client, conversationId, settingsOpen, value, onCh
     [onSelectionReadinessChange, selectionReady, checking]);
 
   function applyFiles(refs: string[]) {
-    const value = knowledgeSelection(draftSpace, refs);
+    const selection = knowledgeSelection(draftSpace, refs, value.mode);
     const space = binding && spaces.items.find(item => item.space_ref === draftSpace);
-    if (space) onChange(value, knowledgeSpaceLabel(space));
-    else onChange(value);
+    if (space) onChange(selection, knowledgeSpaceLabel(space));
+    else onChange(selection);
     cancel();
   }
 
@@ -190,6 +191,9 @@ export function MessageFiles({ client, conversationId, settingsOpen, value, onCh
       <button type="button" className="control control--quiet" onClick={openLibrary}>文件库</button>
       <button type="button" className="control message-files-trigger" aria-haspopup="dialog" aria-expanded={open}
         disabled={disabled} onClick={beginSelection}>{binding ? '绑定空间或文档' : '选择文档'}</button>
+      {!binding && originalSpace && originalRefs.length > 0 &&
+        <button type="button" className="control" aria-pressed={value.mode === 'required'} disabled={disabled}
+          onClick={() => onChange({ ...value, mode: value.mode === 'required' ? 'auto' : 'required' })}>须引用资料</button>}
       {!binding && <button type="button" className="control control--quiet"
         disabled={disabled} onClick={() => {
           if (value.mode === 'disabled') onChange(knowledgeSelection(reopenSpace.current.spaceRef, []));
@@ -197,6 +201,9 @@ export function MessageFiles({ client, conversationId, settingsOpen, value, onCh
         }}>
         {value.mode === 'disabled' ? '开启资料检索' : '关闭资料检索'}</button>}
     </div>
+    {!binding && originalRefs.length > 0 && <span>{value.mode === 'required'
+      ? '回答须引用所选范围内的资料。依据不足时可能需要补充信息。'
+      : '已限定查找范围，智能体按需检索。'}</span>}
     {originalRefs.length > 0 ? <details className="message-files-applied">
       <summary className="disclosure-trigger">已选 {originalRefs.length} 份文档</summary>
       {!binding && originalRefs.length === 1 && <p>移除后恢复自动模式，{automaticScope}。若不想检索，请选择「关闭资料检索」。</p>}
@@ -204,7 +211,7 @@ export function MessageFiles({ client, conversationId, settingsOpen, value, onCh
         const status = documentAvailability(selectedCatalog.snapshot, selectedCatalog.summaries[ref], ref, selectedCatalog.loading, true);
         return <li key={ref}><span>{selectedLabels[index]}</span><small>{status.status}</small>
           {!binding && <button className="control" type="button" disabled={disabled} aria-label={`移除 ${selectedLabels[index]}（${ref}）`}
-            onClick={() => onChange(knowledgeSelection(originalSpace, originalRefs.filter(item => item !== ref)))}>移除</button>}</li>;
+            onClick={() => onChange(knowledgeSelection(originalSpace, originalRefs.filter(item => item !== ref), value.mode))}>移除</button>}</li>;
       })}</ul>
       {selectedCatalog.error && <p role="status">{selectedCatalog.error}</p>}
     </details> : value.mode === 'disabled' ? <span>资料检索已关闭</span>

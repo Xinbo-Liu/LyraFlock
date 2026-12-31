@@ -975,11 +975,59 @@ def test_selected_knowledge_requires_a_consistent_coverage_decision_before_adopt
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("action", ["document", "question", "plain"])
+async def test_selected_file_keeps_delivery_and_clarification_available_after_search(action: str) -> None:
+    """指定文件只限定检索。读完后可按任务交付文件或追问，未读时不得暗示已取证。"""
+    class Search(Tool):
+        @property
+        def definition(self) -> ToolSpec:
+            return knowledge_tool_spec("search")
+
+    space, source, version = new_uuidv7_v1(), new_uuidv7_v1(), new_uuidv7_v1()
+    quote = "档案室每周二开放。"
+
+    async def read(_context: TaskToolContext) -> TaskObservation:
+        item = replace(CITATION, citation_id="C1", quote=quote, source_ref=source, space_ref=space,
+                       source_version_ref=version)
+        return TaskObservation(tool_ref="knowledge.search", status="success", text=quote, citations=(item,))
+
+    search = native_tool_turn(("knowledge.search", {"query": "档案室"}))
+    if action == "document":
+        model = ScriptModel(search, native_tool_turn(("task.prepare_document", {
+            "document": {"title": "开放公告", "headings": [], "counts": []}, "citation_ids": ["C1"],
+        })), native_assistant_turn(f"# 开放公告\n\n{quote}[^C1]"))
+    elif action == "question":
+        model = ScriptModel(search, task_ask_user_turn(TaskAskUser(question="公告需要哪一年的日期？")))
+    else:
+        model = ScriptModel(native_assistant_turn("请确认公告的收件人。"))
+    runner, store, _, _, run = await setup_run(model, tool=Search(read))
+    run = run.model_copy(update={
+        "source_scope": (source,), "goal": "把档案室开放时间写成公告文件。",
+        "metadata": {**run.metadata, "space_ref": space, "explicit_source_selection": True,
+                     "knowledge_scope": json.loads(source_binding().scope_json)},
+    })
+    store.runs[run.task_ref] = run
+    result = await runner.run(run)
+    if action == "plain":
+        assert result.result and "本轮正文未引用外部资料。" in result.result.limitations
+        return
+    choice = model.requests[1]
+    assert not isinstance(choice, StructuredModelRequest)
+    assert {"task.prepare_answer", "task.prepare_document", "task.ask_user"} <= {t.tool_ref for t in choice.tools}
+    if action == "question":
+        assert result.state is TaskState.WAITING_INPUT and result.question
+    else:
+        assert result.state is TaskState.COMPLETED and result.result
+        assert result.result.outputs[0].kind == "document" and quote in result.result.text
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("filters", [{}, {"source_refs": []}])
-async def test_selected_search_uses_the_task_scope_for_the_first_cited_answer(
-    filters: dict[str, JsonValue],
+@pytest.mark.parametrize("supplement", [False, True])
+async def test_selected_search_uses_the_task_scope_for_the_revised_cited_answer(
+    filters: dict[str, JsonValue], supplement: bool,
 ) -> None:
-    """检索按本轮指定资料执行时，首答直接使用已核对的原文标记，无需模型回填文件号。"""
+    """未请求的陈述不能充当答复。修订沿用指定资料与已核对的原文标记，无需回填文件号。"""
     class Search(Tool):
         @property
         def definition(self) -> ToolSpec:
@@ -990,15 +1038,19 @@ async def test_selected_search_uses_the_task_scope_for_the_first_cited_answer(
 
     async def read(context: TaskToolContext) -> TaskObservation:
         assert context.source_scope == (source,)
-        citation = replace(CITATION, quote=quote, source_ref=source, space_ref=space, source_version_ref=version)
+        citation = replace(CITATION, citation_id=context.step_ref, quote=quote, source_ref=source,
+                           space_ref=space, source_version_ref=version)
         return TaskObservation(tool_ref="knowledge.search", status="success", text=quote, citations=(citation,),
             data={"query_status": "sufficient", "numeric_facts": [
                 {"citation_id": citation.citation_id, "value": "30",
                  "value_start_byte": quote.encode().index(b"30"), "value_end_byte": quote.encode().index(b"30") + 2}]})
 
     tool = Search(read)
-    answer = {"result": [{"subject": "北馆服务台", "text": quote, "source": "[^s1.1]"}]}
+    entry = {"text": quote, "source": "[^s2.1]" if supplement else "[^s1.1]"}
+    answer = {"result": [dict(entry, subject="北馆服务台")]}
+    extra = [native_tool_turn(("knowledge.search", {"query": "北馆楼层"}))] if supplement else []
     model = ScriptModel(native_tool_turn(("knowledge.search", {"query": "北馆服务台", **filters})),
+                        *extra, native_assistant_turn(json.dumps({"statements": [entry]}, ensure_ascii=False)),
                         native_assistant_turn(json.dumps(answer, ensure_ascii=False)))
     runner, store, _, _, run = await setup_run(model, tool=tool)
     run = run.model_copy(update={
@@ -1008,17 +1060,20 @@ async def test_selected_search_uses_the_task_scope_for_the_first_cited_answer(
     })
     store.runs[run.task_ref] = run
     result = await runner.run(run)
-    search, response = model.requests
-    assert not isinstance(search, StructuredModelRequest) and isinstance(response, StructuredModelRequest)
+    *choices, response = model.requests
+    assert len(choices) == 2 + len(extra) and not any(isinstance(m, StructuredModelRequest) for m in choices)
+    assert isinstance(response, StructuredModelRequest)
     guidance = "\n".join(m.content_text for m in response.messages if m.role is MessageRole.SYSTEM)
     assert '{"result":[{"source":' in guidance
     assert '{"result":"read_more"}' in guidance and '{"result":"insufficient"}' in guidance
-    assert tool.calls == 1 and len(model_observations(response, "knowledge.search")) == 1
-    visible, = model_observations(response, "knowledge.search")
+    reads = model_observations(response, "knowledge.search")
+    assert tool.calls == len(reads) == 1 + len(extra)
+    visible = reads[-1]
     assert visible.citations[0].quote == quote
     assert visible.data == {"query_status": "sufficient"}
     assert result.state is TaskState.COMPLETED and result.result is not None
     assert quote.rstrip("。") in result.result.text
+    assert result.result.citations[0].citation_id == visible.citations[0].citation_id
     assert [(c.source_ref, c.source_version_ref) for c in result.result.citations] == [(source, version)]
 
 
@@ -1085,6 +1140,7 @@ async def test_selected_knowledge_corrects_inconsistent_coverage_once_with_fresh
 
     tool = Search(read)
     model = ScriptModel(native_tool_turn(("knowledge.search", {"query": "参观券", "source_refs": [source]})),
+                        native_assistant_turn("尚未声明依据。"),
                         native_assistant_turn(json.dumps(draft, ensure_ascii=False)), revise,
                         task_ask_user_turn(TaskAskUser(question="请确认要核对的日期。")))
     runner, store, authorization, _, run = await setup_run(model, tool=tool)
@@ -1095,7 +1151,8 @@ async def test_selected_knowledge_corrects_inconsistent_coverage_once_with_fresh
     })
     store.runs[run.task_ref] = run
     result = await runner.run(run)
-    search_request, initial, retry, *more = model.requests
+    search_request, choice, initial, retry, *more = model.requests
+    assert not isinstance(choice, StructuredModelRequest)
     assert not isinstance(search_request, StructuredModelRequest)
     assert isinstance(initial, StructuredModelRequest) and isinstance(retry, StructuredModelRequest)
     assert initial.response_schema_json == retry.response_schema_json
@@ -1257,6 +1314,7 @@ async def test_selected_answer_binds_the_origin_field_without_parsing_prompts(qu
     entry = {"subject": "月桥站", "text": excerpt, "source": "[^s1.1]"}
     answer = {"result": [entry]}
     model = ScriptModel(native_tool_turn(("knowledge.search", {"query": question, "source_refs": [source]})),
+                        native_assistant_turn(f"{excerpt}[^C1]"),
                         native_assistant_turn(json.dumps(answer, ensure_ascii=False)))
     runner, store, _, _, run = await setup_run(model, tool=tool)
     run = run.model_copy(update={
@@ -1271,7 +1329,7 @@ async def test_selected_answer_binds_the_origin_field_without_parsing_prompts(qu
         assert result.state is not TaskState.COMPLETED and result.result is None
         return
     assert result.state is TaskState.COMPLETED and result.result is not None
-    assert len(model.requests) == 2
+    assert len(model.requests) == 3
     assert excerpt in result.result.text and [c.source_ref for c in result.result.citations] == [source]
 
 
@@ -1966,14 +2024,8 @@ async def test_unscoped_lookup_rebinds_an_unmarked_draft_only_to_current_sources
         ]}, ensure_ascii=False))
 
     tool = Search(read)
-    turns = [native_tool_turn(("knowledge.search", {"query": "北馆服务台"}))]
-    if case == "switch":
-        turns.append(native_tool_turn(("task.prepare_answer", {
-            "checks": [{"name": "西馆", "quotes": [0]}], "direct_quotes": [{"citation_id": "C1", "text": quote}],
-        })))
-    else:
-        turns.append(native_assistant_turn("一个未经核实的草稿。"))
-    model = ScriptModel(*turns, revise)
+    model = ScriptModel(native_tool_turn(("knowledge.search", {"query": "北馆服务台"})),
+                        native_assistant_turn("一个未经核实的草稿。"), revise)
     if case == "switch":
         model.turns.append(native_tool_turn(("task.prepare_answer", {"citation_ids": ["C1"], "quotes_only": True})))
     runner, store, authorization, _, run = await setup_run(model, tool=tool)
@@ -1988,7 +2040,7 @@ async def test_unscoped_lookup_rebinds_an_unmarked_draft_only_to_current_sources
     assert isinstance(repair, StructuredModelRequest) and not repair.tools
     feedback = repair.messages[-1].content_text
     receipt = json.loads(feedback)
-    assert receipt["issues"] == [{"code": "check_outside_request" if case == "switch" else "prepare_required"}]
+    assert receipt["issues"] == [{"code": "prepare_required"}]
     assert "next_action" not in receipt
     assert not any(tool.tool_ref in feedback for tool in model.requests[1].tools)
     assert all(option in repair.response_schema_json for option in ("read_more", "insufficient"))
@@ -1997,13 +2049,13 @@ async def test_unscoped_lookup_rebinds_an_unmarked_draft_only_to_current_sources
         assert "task.prepare_answer" in {tool.tool_ref for tool in retry.tools}
         reasons = [json.loads(m.content_text) for m in retry.messages if m.role is MessageRole.TOOL
                    and m.tool_ref in {"answer_feedback", "task.prepare_answer"}]
-        assert [r["issues"] for r in reasons] == [[{"code": "check_outside_request"}],
-                                                 [{"code": "source_statement_invalid"}]]
+        # 连续正文反馈只投影最近一次，审计仍保留两次拒绝。
+        assert [r["issues"] for r in reasons] == [[{"code": "source_statement_invalid"}]]
         assert all("next_action" not in r and "draft_ref" not in r for r in reasons)
         audit = [json.loads(step.result_json)["data"]["output_rejection"] for step in store.journal[run.task_ref]
                  if step.kind in {"tool", "validation"} and step.result_json
                  and json.loads(step.result_json).get("status") == "rejected"]
-        assert [r["issues"][0]["field"] for r in audit] == ["checks", "result"]
+        assert [r["issues"][0]["field"] for r in audit] == ["answer", "result"]
         assert result.state is TaskState.COMPLETED and result.result and quote in result.result.text
         assert [c.source_ref for c in result.result.citations] == [source]
     elif case == "withdraw":

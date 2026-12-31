@@ -11,7 +11,7 @@ from agent_contracts.runtime.spreadsheet_coordinates import xlsx_cell_origin_v1
 from agent_contracts.tasks.models import TaskAnswer
 from agent_contracts.tasks.outputs import DocumentOutput, MessageOutput, OutputFormat, TaskOutput
 from app.policies.assistant_output import PublicAssistantOutputError, validate_public_assistant_content_security
-from app.policies.markdown_output import markdown_append_separator, markdown_literal
+from app.policies.markdown_output import markdown_append_separator, markdown_literal, markdown_paragraph_texts
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,18 +42,20 @@ def select_output_evidence(
     *,
     outputs: Sequence[TaskOutput],
     citation_ids: Sequence[str],
-    limitation_count: int,
+    limitations: Sequence[str],
 ) -> OutputEvidenceSelection:
     """文件与阅读投影共用输出的披露范围，附言不继承同轮直接文档的来源。"""
-    if isinstance(output, DocumentOutput):
-        return OutputEvidenceSelection(
-            tuple(number for number, identity in enumerate(citation_ids, start=1)
-                  if identity in output.citation_ids),
-            tuple(index for index in range(limitation_count) if index in output.limitation_indexes),
-        )
-    if any(isinstance(item, DocumentOutput) for item in outputs):
+    if isinstance(output, MessageOutput) and any(isinstance(item, DocumentOutput) for item in outputs):
         return OutputEvidenceSelection((), ())
-    return OutputEvidenceSelection(tuple(range(1, len(citation_ids) + 1)), tuple(range(limitation_count)))
+    # 保留原始披露与编号。独立段落或列表项已展示的限制无需再列一次。
+    visible = markdown_paragraph_texts(output.markdown) if limitations else set()
+    return OutputEvidenceSelection(
+        tuple(number for number, identity in enumerate(citation_ids, start=1)
+              if not isinstance(output, DocumentOutput) or identity in output.citation_ids),
+        tuple(index for index, value in enumerate(limitations)
+              if (not isinstance(output, DocumentOutput) or index in output.limitation_indexes)
+              and markdown_literal(value) not in visible),
+    )
 
 
 def _ordinal(value: object) -> str | None:
@@ -106,7 +108,7 @@ def _source_position(locator: str) -> str | None:
 def _markdown(output: MessageOutput | DocumentOutput, result: TaskAnswer) -> bytes:
     """保留正文空白，在文件末尾列出该输出实际采用的来源与限制。"""
     selected = select_output_evidence(output, outputs=result.outputs,
-        citation_ids=tuple(item.citation_id for item in result.citations), limitation_count=len(result.limitations))
+        citation_ids=tuple(item.citation_id for item in result.citations), limitations=result.limitations)
     citations = [(number, result.citations[number - 1]) for number in selected.citation_numbers]
     limits = [result.limitations[index] for index in selected.limitation_indexes]
     sections = []

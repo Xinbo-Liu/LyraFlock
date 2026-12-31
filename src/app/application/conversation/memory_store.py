@@ -20,7 +20,7 @@ from app.application.business_audit import (
     BusinessAuditResult,
     require_business_audit_binding,
 )
-from app.application.conversation.agreements import agreement_fields, related_agreements, version_fields
+from app.application.conversation.agreements import agreement_candidate, related_agreements, version_fields
 from app.application.conversation.contracts import (
     AgreementSource,
     ConversationOperationAdmission,
@@ -377,9 +377,9 @@ class InMemoryConversationStore:
             conversation = self._require_conversation(authorization_space_ref=authorization_space_ref,
                                                       conversation_id=conversation_id)
             sources = [
-                (AgreementSource(index, message.message_id, message.content_text), fields)
+                (AgreementSource(index, message.message_id, message.content_text), candidate)
                 for index, message in enumerate(conversation.messages)
-                if message.content_text and (fields := agreement_fields(message)) is not None
+                if message.content_text and (candidate := agreement_candidate(message)) is not None
             ]
             requested = requested_agreements(query)
             return related_agreements(query, sources, requested, version_fields(query, requested))

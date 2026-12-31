@@ -424,6 +424,40 @@ it.each(['valid', 'false', 'unknown', 'missing', 'unavailable'] as const)(
     } finally { await act(async () => root.unmount()); }
   });
 
+it('选文档默认按需检索，明确要求引用后重新应用和移除部分文件不降级', async () => {
+  const { host, root, change, mount, rerender, open, check, click } = setup();
+  const toggle = () => host.querySelector<HTMLButtonElement>('.message-files-tools [aria-pressed]');
+  try {
+    await mount();
+    expect(toggle()).toBeNull();
+    await open(); await check(); await check(1); await click('应用选择');
+    expect(change).toHaveBeenLastCalledWith({ mode: 'auto', space_ref: 'space', source_refs: ['source-001', 'source-002'] });
+    await click('须引用资料');
+    expect(toggle()?.getAttribute('aria-pressed')).toBe('true');
+    await click('选择文档'); await click('应用选择');
+    expect(change).toHaveBeenLastCalledWith({ mode: 'required', space_ref: 'space', source_refs: ['source-001', 'source-002'] });
+    await click('移除');
+    expect(change).toHaveBeenLastCalledWith({ mode: 'required', space_ref: 'space', source_refs: ['source-002'] });
+    await rerender({ disabled: true });
+    expect(toggle()?.disabled).toBe(true);
+    await rerender({ disabled: false });
+    await click('须引用资料');
+    expect(change).toHaveBeenLastCalledWith({ mode: 'auto', space_ref: 'space', source_refs: ['source-002'] });
+    await click('须引用资料'); await click('移除');
+    expect(change).toHaveBeenLastCalledWith({ mode: 'auto', space_ref: 'space' });
+    expect(toggle()).toBeNull();
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('重新编辑既有的查证任务时保留明确模式', async () => {
+  const initial: MessageKnowledge = { mode: 'required', space_ref: 'space', source_refs: ['source-001'] };
+  const { root, change, mount, click } = setup(1, initial);
+  try {
+    await mount(); await click('选择文档'); await click('应用选择');
+    expect(change).toHaveBeenLastCalledWith(initial);
+  } finally { await act(async () => root.unmount()); }
+});
+
 it('移除最后一份已应用文档恢复同空间完整检索，输入范围锁定时无法修改', async () => {
   const { host, root, mount, click, rerender, change } = setup(1, { mode: 'auto', space_ref: 'space', source_refs: ['source-001'] });
   try {

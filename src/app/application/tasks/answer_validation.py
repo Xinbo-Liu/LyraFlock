@@ -7,6 +7,7 @@ from hashlib import sha256
 
 from agent_contracts.foundation.strict_json import canonical_json_bytes, dumps_canonical_json
 from agent_contracts.tasks.models import (
+    ANSWER_CHECKS_MAX,
     PUBLIC_ANSWER_TEXT_MAX_CHARS,
     CalculationRecord,
     TaskAnswer,
@@ -25,14 +26,16 @@ from agent_contracts.tasks.outputs import (
 )
 from app.application.answers.attachment_claims import unread_attachment_reference
 from app.application.answers.attachment_coverage import attachment_disclosures, unavailable_visual_binding
-from app.application.answers.checks import check_gap, verify_checks
+from app.application.answers.checks import check_gap, omitted_checks, verify_checks, with_check_notes
 from app.application.answers.citations import (
     CitationConflict,
     answer_citations,
+    cited_quote_ranges,
     conflicting_table_filename,
     contains_direct_quote,
     number_answer_citations,
     parse_cited_body,
+    quote_source_text,
     without_cited_quotes,
 )
 from app.application.answers.document_requirements import document_count_issue
@@ -45,7 +48,7 @@ from app.application.answers.evidence import (
 )
 from app.application.answers.policy import AnswerReview
 from app.application.answers.quantities import quantity_issue
-from app.application.answers.table_evidence import read_rows, review_table
+from app.application.answers.table_evidence import TableSelection, read_rows, review_table
 from app.application.answers.visual_evidence import visual_issue, visual_readings
 from app.application.collaboration.delivery import calendar_issue, delivery_limits
 from app.application.tasks.ports import TaskAnswerValidatorPort
@@ -132,10 +135,11 @@ def _calculation_markers(
 
 def _delivery_gap(
     decision: TaskAnswerDeclaration, observations: tuple[TaskObservation, ...], selected: tuple[str, ...], *,
-    missing_check: bool, knowledge_missing: bool,
+    missing_check: bool, knowledge_missing: bool, omitted: bool,
 ) -> TaskDeliveryGap | None:
     """以采纳的回执判定未交付项。一般范围说明、局部阅读和已有替代依据的失败不表明任务未完成。"""
-    if decision.follow_up:
+    # 明确约定的阶段稿仍可同时索件。改稿遗漏的已知事项不能借追问转成可下载的阶段成果。
+    if decision.follow_up and not omitted:
         return None
     if missing_check or knowledge_missing:
         return "evidence_incomplete"
@@ -161,12 +165,14 @@ async def validate_task_answer(
     decision: TaskAnswerDeclaration | TaskFinish, *,
     observations: tuple[TaskObservation, ...],
     is_root: bool, validator: TaskAnswerValidatorPort | None = None,
-    knowledge_unavailable: bool = False, knowledge_scope_selected: bool = False, knowledge_required: bool = False,
+    knowledge_unavailable: bool = False, disclose_unused_sources: bool = False, knowledge_required: bool = False,
     knowledge_citation_ids: frozenset[str] = frozenset(),
     attachment_refs: tuple[str, ...] = (),
     attachment_labels: Mapping[str, str] | None = None,
     review: AnswerReview | None = None,
+    table_selections: tuple[TableSelection, ...] = (),
     user_statements: tuple[str, ...] = (),
+    check_scope: tuple[str, ...] = (),
     branch: BranchSummary | None = None,
 ) -> tuple[TaskAnswer | None, tuple[TaskValidationIssue, ...]]:
     """按本轮实际观察核验依据和正文，公开答复使用同一套引用与安全检查。"""
@@ -185,6 +191,16 @@ async def validate_task_answer(
         validate_task_answer_content(answer=plan.message or "",
                                      limitations=(plan.title, *plan.headings),
                                      direct_quotes=(), calculations=())
+        # 会话附言单独交付，不继承文档来源。沿用正文解析，保留代码和转义示例。
+        if plan.message and "[^" in plan.message:
+            try:
+                _, references = parse_cited_body(plan.message, {}, frozenset())
+                unsupported = bool(references)
+            except ValueError:
+                unsupported = True
+            if unsupported:
+                issues.append(TaskValidationIssue(code="citation_unknown", field="document.message",
+                    message="会话附言不含独立来源。请将引用和对应陈述写入文档正文。"))
     if conflicting_citations:
         issues.append(TaskValidationIssue(code="citation_conflict", field="observations.citations",
             message="来源引用号发生冲突，请重新读取并选择唯一来源。"))
@@ -228,6 +244,7 @@ async def validate_task_answer(
             required.update(observed.citation_ids)
     selected = tuple(dict.fromkeys(decision.citation_ids))
     answer_text = raw_answer
+    quote_source = ""
     quote_passages: dict[str, list[tuple[int, int]]] = {}
     try:
         protected = frozenset(citations).union(selected, conflicting_citations)
@@ -250,6 +267,7 @@ async def validate_task_answer(
             selected = tuple(reference for reference in selected if reference in marked or reference in required)
             answer_text = number_answer_citations(citation_body, markers, selected)
             if decision.direct_quotes:
+                quote_source = quote_source_text(citation_body)
                 for marker in markers:
                     quote_passages.setdefault(marker.reference, []).append(marker.passage)
     except ValueError as error:
@@ -283,26 +301,22 @@ async def validate_task_answer(
                         "请保留已承诺的逐字原文和相应脚注。"))
         # 跨段引文可以从更早的区块开始，末字必须落在该来源标记所指的正文内。
         elif (passages := quote_passages.get(quote.citation_id)) and not contains_direct_quote(
-            raw_answer, quote.text, passages,
+            quote_source, quote.text, passages,
         ):
             issues.append(TaskValidationIssue(code="citation_required", field="direct_quotes", index=index,
-                message="请在逐字引文之后、同一正文区块内标记该引文的原 citation_id。"
+                message="请在可见正文中列出逐字引文，紧随其后在同一区块标记该引文的原 citation_id。"
                         "核对重复陈述的事实，使每处标记都指向支持该陈述的片段。"))
     clocks = tuple(obs for obs in observations if obs.tool_ref == "calendar.query" and obs.status == "success")
     if branch is not None or clocks:
-        # 时钟只引述当地日期。与日期连用的星期仍是作者的断言，须连同日期核对。
+        # 只接受同一条逐字引文完整覆盖的日期与星期。时钟仅提供当地日期。
         clock_refs = {c.citation_id for obs in clocks for c in obs.citations if c.source_ref == "system_clock"}
-        other_quotes = {ref: spans for ref, spans in quote_passages.items() if ref not in clock_refs}
-        dated = (without_cited_quotes(raw_answer, decision.direct_quotes, other_quotes)
-                 if other_quotes else raw_answer)
-        if clock_refs and markers:
-            # 日期与星期之间可以有脚注。仅隐藏解析器识别的标记，保留原始行号和正文。
-            chars = list(dated)
-            for marker in markers:
-                if marker.reference in clock_refs:
-                    chars[marker.start:marker.end] = " " * (marker.end - marker.start)
-            dated = "".join(chars)
-        if calendar := calendar_issue(dated):
+        source_spans = {ref: spans for ref, spans in quote_passages.items() if ref not in clock_refs}
+        quoted = tuple(cited_quote_ranges(raw_answer, decision.direct_quotes, source_spans))
+        # 行内脚注可能位于日期和星期之间。只遮去已识别的脚注，保留原始偏移。
+        chars = list(raw_answer)
+        for marker in markers:
+            chars[marker.start:marker.end] = " " * (marker.end - marker.start)
+        if calendar := calendar_issue("".join(chars), quoted=quoted):
             issues.append(calendar)
     if plan and review and review.unread_attachments:
         author_text = (without_cited_quotes(raw_answer, decision.direct_quotes, quote_passages)
@@ -314,7 +328,7 @@ async def validate_task_answer(
                 issues.append(TaskValidationIssue(code="selected_attachment_reported_missing",
                     field=field, index=field_index,
                     message=f"本轮已随附该文件，尚无读取回执。请用 attachment.read 读取 attachment_ref={ref}，"
-                            "或如实说明文件已随附但内容尚未核验。"))
+                            "无需采用时请省去该文件名和内容结论。系统会在文档限制说明中标明未核验状态。"))
     checked_sources: set[str] = set()
     for index, reference in enumerate(decision.citation_ids):
         source = citations.get(reference)
@@ -353,7 +367,7 @@ async def validate_task_answer(
     disclosures = _required_disclosures(observations, attachment_disclosures(observations, selected,
         evidence.attachments,
         attachment_refs=attachment_refs if is_root else (),
-        attachment_labels=attachment_labels) if complete else ())
+        attachment_labels=attachment_labels, document=plan is not None) if complete else ())
     if issues:
         return None, _bounded_answer_issues(issues)
     if (decision.document is None and decision.checks and decision.citation_ids
@@ -374,7 +388,7 @@ async def validate_task_answer(
     calculated_refs = {ref for calculation in adopted_calculations for ref in calculation.citation_ids}
     if issue := visual_issue(decision, visual_readings(observations)):
         return None, (issue,)
-    issue, table_gap = review_table(decision, rows, statements, calculated_refs)
+    issue, table_gap = review_table(decision, rows, statements, calculated_refs, table_selections)
     if issue:
         return None, (issue,)
     if any(q.citation_id in rows for q in decision.direct_quotes):
@@ -384,6 +398,11 @@ async def validate_task_answer(
         return None, (issue,)
     if issue := verify_checks(decision, statements, citations):
         return None, (issue,)
+    # 补答只声明新增项时也要保留已受理范围，否则最终可能无法在同一份声明中逐项核对。
+    scope = tuple(dict.fromkeys((*check_scope, *(item.name for item in decision.checks))))
+    if len(scope) > max(ANSWER_CHECKS_MAX, len(check_scope)):
+        return None, (TaskValidationIssue(code="check_scope_full", field="checks",
+            message=f"本次核查累计最多 {ANSWER_CHECKS_MAX} 项。请保留已受理事项，将新增事项另行核查。"),)
     if not complete:
         return None, ()
     if (not (decision.follow_up or selected or decision.calculations)
@@ -400,19 +419,22 @@ async def validate_task_answer(
         issues.append(TaskValidationIssue(code="document_headings_missing", field=f"document.{field}",
                                           index=heading_index, message=message))
     cards, card_limits = observation_result_cards(observations) if is_root else ((), ())
-    if (knowledge_scope_selected and is_root and requirements and requirements.previous_inputs is not None
-            and plan is None and not (selected or decision.calculations or cards)):
+    if disclose_unused_sources and is_root and plan is None and not (selected or decision.calculations or cards):
         source_note = ("本次回答未采用知识库资料。第三方信息未经核实。" if knowledge_unavailable
                        else "本轮正文未引用外部资料。")
         disclosures = (*disclosures, source_note)
     elif knowledge_unavailable and not knowledge_citation_ids.intersection(selected):
         disclosures = (*disclosures, "本次回答未采用知识库资料。")
     missing_knowledge = knowledge_required and not knowledge_citation_ids.intersection(selected)
-    if missing_knowledge and not decision.follow_up and not (decision.limitations and observations):
+    # 带追问的阶段稿也会发布。未采用必需来源时只能单独追问，或按缺证规则保留受限结果。
+    if missing_knowledge and (decision.follow_up or not (decision.limitations and observations)):
         return None, (TaskValidationIssue(code="knowledge_evidence_required", field="citation_ids",
             message="本次要求使用知识库。请读取并引用可核原文，确实没有依据时说明未核实项，不能用其他来源代替。"),)
-    gap = " ".join(x for x in (check_gap(decision.checks), table_gap) if x)
-    message_gap = markdown_literal(gap) if plan is None else ""
+    omitted = omitted_checks(check_scope, decision.checks)
+    gap = " ".join(x for x in (check_gap(decision.checks, omitted), table_gap) if x)
+    if omitted and not plan and answer_text == markdown_literal(check_gap(decision.checks)):
+        # 全部未核实时，逐项排版的正文只有原缺项。直接补全该行，避免重复列出已有缺项。
+        answer_text = markdown_literal(gap)
     value_notes: list[str] = []
     original_positions = raw_answer.startswith(citation_body)
     issue = quantity_issue(citation_body, markers, observations, adopted_calculations, citations=citations,
@@ -424,7 +446,7 @@ async def validate_task_answer(
                                             and plan is None else None),
                            user_statements=requirements.statements if requirements else user_statements,
                            display_units=requirements.display_units if requirements else None,
-                           requested_fields=tuple(check.name for check in decision.checks))
+                           requested_fields=scope)
     if issue:
         issues.append(issue if original_positions else replace(issue, line_number=None))
     if issues:
@@ -432,7 +454,7 @@ async def validate_task_answer(
     if decision.citation_ids and not selected:
         return None, (unused_source_issue("正文没有引用已声明的任何来源。请在有依据的陈述后保留 [^原citation_id]。"
                                          "若实际不采用这些来源，请重新声明所用依据，并如实说明材料未用于结论。"),)
-    partial_reason = _delivery_gap(decision, observations, selected, missing_check=bool(gap),
+    partial_reason = _delivery_gap(decision, observations, selected, missing_check=bool(gap), omitted=bool(omitted),
                                    knowledge_missing=missing_knowledge)
     if not (selected or adopted_calculations or gap) and partial_reason:
         # 只有状态、没有事实时，不让自由正文夹带一个未核结论或伪造的文档。
@@ -444,9 +466,7 @@ async def validate_task_answer(
                            else VISUAL_INCONCLUSIVE)
         elif not plan:
             answer_text = INSUFFICIENT_EVIDENCE
-    body = normalize_markdown(answer_text)
-    if message_gap and body != message_gap:
-        body = f"{body}\n\n{message_gap}"
+    body = with_check_notes(normalize_markdown(answer_text), scope=scope, gap=gap, document=plan is not None)
     limits = tuple(dict.fromkeys((*declared_limits, *((gap,) if gap else ()), *card_limits, *disclosures,
                                 *value_notes, *delivery_limits(branch))))
     if body != raw_answer:
@@ -471,7 +491,7 @@ async def validate_task_answer(
         if plan is not None and len(body) <= PUBLIC_ANSWER_TEXT_MAX_CHARS:
             return None, (TaskValidationIssue(code="answer_too_long", field="document",
                 message="文档及说明超过本轮可交付长度，请缩短正文或会话说明。"),)
-        if message_gap and len(answer_text) <= PUBLIC_ANSWER_TEXT_MAX_CHARS:
+        if gap and len(answer_text) <= PUBLIC_ANSWER_TEXT_MAX_CHARS:
             return None, (TaskValidationIssue(code="answer_too_long", field="direct_quotes",
                 message="逐项报告和必要说明超出正文长度限制，请选择足以支持各项的较短原句。"),)
         return None, (TaskValidationIssue(code="answer_too_long", field="answer",

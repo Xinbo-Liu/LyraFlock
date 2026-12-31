@@ -132,6 +132,7 @@ JSON/NDJSON 成功响应的累计解压上限和 SSE 单事件上限均最多 2 
 - [\_sse.py](_sse.py) — 有界 UTF-8 SSE 解码；只交付完整事件，不解释模型 JSON 或结束标记。
 - [\_transmission.py](_transmission.py) — 从实际 HTTP 传输阶段记录每请求证据；没有肯定证据的失败一律禁止重放。
 - [client.py](client.py) — 失败关闭的业务上游 HTTP 客户端与独立 TCP/TLS 可达性探针。
+- [compose\_database.py](compose_database.py) — 单机容器只解析本项目的固定数据库服务，禁止多目标或非私网地址。
 - [credentials.py](credentials.py) — 安全出站边界使用的受控敏感请求头。
 - [loopback\_probe.py](loopback_probe.py) — 本机探测只访问回环地址和固定路径，工作台 HTTPS 使用实例专属证书。
 - [mcp\_http.py](mcp_http.py) — MCP 的精确目标、公共 DNS 与分层流预算。

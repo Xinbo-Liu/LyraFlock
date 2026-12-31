@@ -15,7 +15,7 @@ from agent_contracts.tasks.models import (
 from app.application.answers.citations import contains_direct_quote
 from app.application.answers.quantities import checked_quote_display
 from app.application.answers.source_statements import evidence_statements
-from app.policies.markdown_output import markdown_literal
+from app.policies.markdown_output import markdown_append_separator, markdown_literal, markdown_paragraph_texts
 
 
 def _contains_name(text: str, name: str) -> bool:
@@ -38,13 +38,20 @@ def verify_checks(
             message="按原句列示的答复不包含推算结果。请在普通正文中说明计算和依据。")
     used: set[int] = set()
     for index, check in enumerate(declaration.checks):
-        if check.name != check.name.strip() or not any(_contains_name(text, check.name) for text in statements):
+        if (check.name != check.name.strip() or len(check.name.splitlines()) != 1
+                or not any(_contains_name(text, check.name) for text in statements)):
             return TaskValidationIssue(code="check_outside_request", field="checks", index=index,
-                message="事项名须选自本轮用户消息。无法对应时可改用有出处的普通正文。")
+                message="事项名须选自本轮用户消息中的单行文字。无法对应时可改用有出处的普通正文。")
+        invalid = [str(pos) for pos in check.quotes if pos >= len(quotes)]
+        if invalid:
+            if quotes:
+                valid = "0" if len(quotes) == 1 else f"0 至 {len(quotes) - 1}"
+                hint = f"本次 direct_quotes 有 {len(quotes)} 条原句，可用序号为 {valid}。请按原句顺序重新核对。"
+            else:
+                hint = "本次 direct_quotes 为空，没有可用序号。请先提交对应原句，缺证项的 quotes 填 []。"
+            return TaskValidationIssue(code="check_quote_unknown", field="checks", index=index,
+                message=f"checks[{index}].quotes 中的序号 {'、'.join(invalid)} 无效。" + hint)
         for pos in check.quotes:
-            if pos >= len(quotes):
-                return TaskValidationIssue(code="check_quote_unknown", field="checks", index=index,
-                    message="quotes 仅可选取本次 direct_quotes 中存在的原句序号，从 0 开始。")
             item = quotes[pos]
             source = citations.get(item.citation_id)
             if (not source or not source.quote or source.requires_context or source.interpretation
@@ -61,10 +68,33 @@ def verify_checks(
     return None
 
 
-def check_gap(checks: tuple[AnswerCheck, ...]) -> str:
-    """仅披露实际提交但没有可核依据的事项。"""
-    missing = [item.name for item in checks if not item.quotes]
+def omitted_checks(scope: tuple[str, ...], checks: tuple[AnswerCheck, ...]) -> tuple[str, ...]:
+    """仅按明确登记的事项核对范围。引文里出现同名文字不代表已回答该项。"""
+    declared = {item.name for item in checks}
+    return tuple(name for name in scope if name not in declared)
+
+
+def check_gap(checks: tuple[AnswerCheck, ...], omitted: tuple[str, ...] = ()) -> str:
+    """合并本次明确缺证及改稿漏列的事项，保留各自的声明顺序。"""
+    missing = [*(item.name for item in checks if not item.quotes), *omitted]
     return "尚未核实" + "、".join(missing) + "。" if missing else ""
+
+
+def with_check_notes(body: str, *, scope: tuple[str, ...], gap: str, document: bool) -> str:
+    """将报告范围及缺项放入可见正文。文档使用列表，避免改变已确认的自然段数。"""
+    notes = []
+    if scope and (document or len(scope) > 1):
+        notes.append("核查范围包括" + "、".join(scope) + "。")
+    if gap:
+        notes.append(gap)
+    if not notes:
+        return body
+    existing = markdown_paragraph_texts(body)
+    added = [text for item in notes if (text := markdown_literal(item)) not in existing]
+    if not added:
+        return body
+    extra = "\n".join("- " + text for text in added) if document else "\n\n".join(added)
+    return body + markdown_append_separator(body) + extra
 
 
 def cited_quote_body(

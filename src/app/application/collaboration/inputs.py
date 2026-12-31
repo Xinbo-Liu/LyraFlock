@@ -5,13 +5,17 @@ from hashlib import sha256
 
 from pydantic import JsonValue, TypeAdapter
 
+from agent_contracts.knowledge.context import KnowledgeScopeV1
 from agent_contracts.tasks.outputs import DocumentReference
 from agent_contracts.tasks.sources import TaskSourceBinding, unique_task_source_bindings
 from app.application.agents.directory import AgentError
 from app.application.agents.policy import AgentPolicy
+from app.application.collaboration.models import bind_version
 from app.application.conversation.flow_state import MessageFlowContext
+from app.application.conversation.message_options import MessageKnowledgeOptions
 from app.application.tasks.authorization import task_owner
 from app.application.tasks.errors import TaskAuthorizationDenied, TaskConflict, TaskNotFound
+from app.application.tasks.history import TaskHistoryEntry
 from app.application.tasks.models import TaskOwner, TaskRun, TaskState
 from app.application.tasks.service import TaskService
 from app.policies.assistant_output import validate_public_assistant_content_security
@@ -22,7 +26,7 @@ _DOCUMENTS = TypeAdapter(tuple[DocumentReference, ...])
 
 
 async def check_source(tasks: TaskService, owner: TaskOwner, conversation: str, version: ResultVersion) -> TaskRun:
-    """同账号跨会话、未完成、过时、撤权和不存在的结果均拒绝作为输入。"""
+    """只允许从当前会话采用已授权的完成版本，拒绝缺少必需输入的历史成果。"""
     try:
         run = await tasks.get(owner, version.task_ref)
     except (TaskAuthorizationDenied, TaskConflict, TaskNotFound) as exc:
@@ -30,7 +34,30 @@ async def check_source(tasks: TaskService, owner: TaskOwner, conversation: str, 
     if (run.conversation_id != conversation or run.state != TaskState.COMPLETED
             or run.round.number != version.round_number or run.revision != version.revision):
         raise AgentError("collaboration_input_changed")
+    if (receipt := run.receipt) and receipt.required_missing:
+        raise AgentError("collaboration_input_unavailable", 403)
     return run
+
+
+async def source_entry(
+    tasks: TaskService, owner: TaskOwner, version: ResultVersion,
+    options: MessageKnowledgeOptions | None, policy: AgentPolicy, *,
+    scope: KnowledgeScopeV1 | None, allow_attachments: bool,
+) -> TaskHistoryEntry:
+    """派发与草稿都按接收角色的实际资料、附件和工具权限读取同一轮公开内容。"""
+    try:
+        entry = await tasks.history_entry(
+            owner, version.task_ref, round_number=version.round_number, scope=scope,
+            space_ref=None if options is None else options.space_ref,
+            source_refs=() if options is None else options.source_refs,
+            attachment_refs=None if allow_attachments else frozenset(), receiver=policy,
+        )
+        if entry is None or entry.state_only:
+            raise AgentError("collaboration_input_unavailable", 403)
+        validate_public_assistant_content_security(entry.text, "task_history")
+    except (TaskAuthorizationDenied, TaskNotFound, TaskConflict, ValueError) as exc:
+        raise AgentError("collaboration_input_unavailable", 403) from exc
+    return entry
 
 
 async def collect_inputs(
@@ -49,26 +76,14 @@ async def collect_inputs(
         raise AgentError("collaboration_agent_denied", 403)
     for version in request.branch.sources:
         run = await check_source(tasks, owner, context.conversation_id, version)
-        lineage[version.task_ref] = version
+        bind_version(lineage, version)
         if (receipt := run.receipt) is not None:
-            for label in receipt.omissions:
+            for label in receipt.summary().omissions:
                 missing[label] = None
             for earlier in receipt.lineage:
-                if earlier.task_ref in lineage and lineage[earlier.task_ref] != earlier:
-                    raise AgentError("collaboration_input_changed")
-                lineage[earlier.task_ref] = earlier
-        try:
-            entry = await tasks.history_entry(
-                owner, version.task_ref, round_number=version.round_number, scope=context.knowledge_scope,
-                space_ref=None if options is None else options.space_ref,
-                source_refs=() if options is None else options.source_refs,
-                attachment_refs=None if context.allow_attachments else frozenset(), receiver=policy,
-            )
-            if entry is None or entry.state_only:
-                raise AgentError("collaboration_input_unavailable", 403)
-            validate_public_assistant_content_security(entry.text, "task_history")
-        except (TaskAuthorizationDenied, TaskNotFound, TaskConflict, ValueError) as exc:
-            raise AgentError("collaboration_input_unavailable", 403) from exc
+                bind_version(lineage, earlier)
+        entry = await source_entry(tasks, owner, version, options, policy,
+                                   scope=context.knowledge_scope, allow_attachments=context.allow_attachments)
         bindings.extend(entry.source_bindings)
         item: dict[str, JsonValue] = {"role": "assistant", "text": entry.text}
         if entry.documents:

@@ -698,7 +698,7 @@ it.each(['not_configured', 'not_selected', 'text'] as const)('成员按实际聊
     await render();
     const hint = host.querySelector('.composer-issue, .composer-notice');
     expect(hint?.textContent).toContain(chat === 'text' ? '可粘贴文字提问'
-      : chat === 'not_selected' ? '请联系平台管理员选择默认模型' : '请联系平台管理员接入模型');
+      : chat === 'not_selected' ? '请联系平台管理员选择默认模型' : '请联系部署管理员接入文本服务');
     expect(hint?.querySelector('button')).toBeNull();
     expect(host.querySelector<HTMLTextAreaElement>('textarea')?.disabled).toBe(false);
   } finally { await act(async () => root.unmount()); }

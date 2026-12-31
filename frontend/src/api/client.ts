@@ -53,6 +53,7 @@ export type CollaborationPage = components['schemas']['CollaborationPage'];
 export type CollaborationPlan = components['schemas']['CollaborationPlan'];
 export type CollaborationStep = components['schemas']['CollaborationStep'];
 export type CollaborationView = components['schemas']['CollaborationView'];
+export type CollaborationDetail = components['schemas']['CollaborationDetail'];
 export type ResultVersion = components['schemas']['ResultVersion'];
 export type AgentBudget = components['schemas']['AgentBudget'];
 export type AgentCard = components['schemas']['AgentCard'];
@@ -334,9 +335,9 @@ export class BusinessWorkbenchApiClient {
       path, { method: op.method, signal })).data;
   }
 
-  async collaboration(conversationId: string, groupRef: string, signal?: AbortSignal): Promise<CollaborationView> {
+  async collaboration(conversationId: string, groupRef: string, signal?: AbortSignal): Promise<CollaborationDetail> {
     const op = businessWorkbenchOperations.businessWorkbenchCollaboration;
-    return (await this.#request<components['schemas']['ResponseEnvelope_CollaborationView_']>(
+    return (await this.#request<components['schemas']['ResponseEnvelope_CollaborationDetail_']>(
       bindOperationPath(op, { conversationId, groupRef }), { method: op.method, signal })).data;
   }
 

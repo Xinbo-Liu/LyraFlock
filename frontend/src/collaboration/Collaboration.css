@@ -106,6 +106,9 @@
 .coop-alert, .coop-dialog .coop-partial, .coop-dialog .coop-note { padding: 12px 16px; font: var(--type-data); }
 .coop-dialog .coop-partial, .coop-dialog .coop-note { border-radius: 9px; }
 .coop-partial span { display: block; }
+.coop-draft-source { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.coop-draft-source small { color: var(--subtle); font: var(--type-data); }
+.coop-draft-source p { white-space: pre-wrap; }
 .coop-partial > .control { display: flex; margin-top: 8px; }
 .coop-note { background: var(--paper); }
 @media (max-width: 640px) {

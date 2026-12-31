@@ -1,0 +1,126 @@
+# 单机工作台的安装、运行和停机维护服务。
+x-install: &install
+  image: "@@SETUP@@"
+  pull_policy: never
+  user: "0:0"
+  read_only: true
+  cap_drop: [ALL]
+  cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+  security_opt: ["no-new-privileges=true"]
+  tmpfs: ["/tmp:mode=1777,size=32m"]
+  environment:
+    LYFK_PORT: "${LYFK_PORT:-8443}"
+  mem_limit: 768m
+  cpus: 1.0
+  pids_limit: 128
+
+services:
+  prepare:
+    <<: *install
+    command: ["prepare"]
+    network_mode: none
+    volumes: &all-volumes
+      - &control {type: volume, source: control, target: /control, volume: {nocopy: true}}
+      - &locks {type: volume, source: locks, target: /run/lyfk-locks, volume: {nocopy: true}}
+      - &runtime {type: volume, source: runtime, target: /run/lyraflock, volume: {nocopy: true}}
+      - &state {type: volume, source: state, target: /app/.local_state, volume: {nocopy: true}}
+      - &access {type: volume, source: db-access, target: /db-access, volume: {nocopy: true}}
+      - &pg {type: volume, source: pgdata, target: /var/lib/postgresql, volume: {nocopy: true}}
+
+  maintenance:
+    <<: *install
+    profiles: [admin]
+    network_mode: none
+    environment:
+      LYFK_PORT: "${LYFK_PORT:-8443}"
+      LYFK_OFFLINE: "1"
+    volumes: *all-volumes
+
+  db:
+    image: "@@POSTGRES@@"
+    pull_policy: never
+    depends_on:
+      prepare: {condition: service_completed_successfully}
+    entrypoint: ["/bin/bash", "/db-access/guard.sh"]
+    read_only: true
+    tmpfs: ["/tmp:mode=1777,size=32m", "/var/run/postgresql:uid=999,gid=999,mode=0770"]
+    volumes:
+      - *pg
+      - *locks
+      - {<<: *access, read_only: true}
+    networks: [data]
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE, FOWNER, KILL]
+    security_opt: ["no-new-privileges=true"]
+    shm_size: 128m
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 160
+    stop_grace_period: 45s
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
+
+  setup:
+    <<: *install
+    profiles: [admin]
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [data]
+    volumes:
+      - *control
+      - *locks
+      - *runtime
+      - *state
+      - *access
+
+  web:
+    image: "@@WEB@@"
+    pull_policy: never
+    depends_on:
+      db: {condition: service_healthy}
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges=true"]
+    tmpfs: ["/tmp:mode=1777,size=64m", "/run/secrets:uid=10001,gid=10001,mode=0700,size=1m"]
+    volumes:
+      - *state
+      - {<<: *locks, read_only: true}
+      - {<<: *runtime, read_only: true}
+      - type: volume
+        source: pgdata
+        target: /run/pg-capacity
+        read_only: true
+        volume: {nocopy: true, subpath: capacity}
+    networks: [data, egress]
+    ports: ["127.0.0.1:${LYFK_PORT:-8443}:8443"]
+    environment:
+      LYFK_PORT: "${LYFK_PORT:-8443}"
+    mem_limit: 1536m
+    cpus: 2.0
+    pids_limit: 192
+    stop_grace_period: 45s
+    restart: "on-failure:5"
+    healthcheck:
+      test: ["CMD", "python", "-B", "-m", "lyraflock_server.oci.standalone", "health"]
+      interval: 15s
+      timeout: 15s
+      retries: 6
+      start_period: 30s
+      start_interval: 3s
+
+networks:
+  data: {internal: true}
+  egress: {}
+volumes:
+  control: {}
+  locks: {}
+  runtime: {}
+  state: {}
+  db-access: {}
+  pgdata: {}

@@ -1,5 +1,5 @@
 {
-  "definition_hash": "3679cafe440c7d2812344faaeb8fdb9d1f1fce4a692375b5784772e4b0f389df",
+  "definition_hash": "f9c08101e175cca5c11bb15f2536feedc489cab473b7c2d61e8c2a8e621aa760",
   "result_schemas": {
     "runtime_result": {
       "$defs": {
@@ -2170,7 +2170,7 @@
     },
     {
       "category": "task_control",
-      "contract_version": 9,
+      "contract_version": 11,
       "description": "提交选用的依据。仅摘录、原表、图像和逐项核查由系统按所选记录排版，不另写正文。",
       "lifecycle": "active",
       "operations": [
@@ -2221,7 +2221,7 @@
           },
           "TableSelection": {
             "additionalProperties": false,
-            "description": "同一条已读表格原行中的对象格和所需数据格，不填表头坐标。",
+            "description": "每个对象单独确定所问列，再从同一原行选取对象格和对应的数据格。",
             "properties": {
               "cells": {
                 "items": {
@@ -2231,11 +2231,20 @@
               },
               "citation_id": {
                 "type": "string"
+              },
+              "columns": {
+                "description": "逐项列出该对象要回答的表头地址，无表头时用本行数据格地址。比较项全部列出，排除项不列。",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
               }
             },
             "required": [
               "citation_id",
-              "cells"
+              "cells",
+              "columns"
             ],
             "type": "object"
           },
@@ -2349,6 +2358,11 @@
               "$ref": "#/$defs/TableSelection"
             },
             "type": "array"
+          },
+          "scope_revision": {
+            "default": "",
+            "description": "仅在用户本轮要求缩小核查范围时，逐字填写本次补答全文，在 checks 保留其余事项。系统列出拟撤回项供用户选择。普通补充、已确认的调整不填。",
+            "type": "string"
           }
         },
         "type": "object"
@@ -2359,7 +2373,7 @@
     },
     {
       "category": "task_control",
-      "contract_version": 5,
+      "contract_version": 6,
       "description": "交付可下载的 Markdown 文档。新建时 document 内填 title、headings、counts 和可选的 message。附加依据和正文状态按当前工具的顶层字段填写。headings 按序列出约定的标题，可带层级。",
       "lifecycle": "active",
       "operations": [
@@ -2632,6 +2646,11 @@
               "output_ref"
             ],
             "type": "object"
+          },
+          "scope_revision": {
+            "default": "",
+            "description": "仅在用户本轮要求缩小核查范围时，逐字填写本次补答全文，在 checks 保留其余事项。系统列出拟撤回项供用户选择。普通补充、已确认的调整不填。",
+            "type": "string"
           }
         },
         "type": "object"

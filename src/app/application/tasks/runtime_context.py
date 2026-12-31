@@ -64,13 +64,14 @@ from app.application.tasks.runtime_evidence import (
     NAME_FILTER_GUIDANCE,
     PARAPHRASE_ONLY,
     STATEMENT_FORMS,
+    PreparedAnswer,
     RuntimeEvidence,
-    after_document_read,
     answer_preparation,
     catalog_opening,
     has_answer_text,
+    has_document_supplement,
+    missing_declaration,
     receipt_revision,
-    revise_evidence,
     selectable_rows,
 )
 from app.application.tasks.runtime_journal import RuntimeRecord
@@ -95,6 +96,8 @@ _SELECTED_KNOWLEDGE_GUIDANCE = (
 _INSTRUCTIONS = (
     "最后一条用户消息给出当前任务。此前的请求和答复用于理解本轮指代、约定与更正。"
     "发现误解时按用户更正调整答复。\n"
+    "多项请求先按原问和后续修订梳理必需项、条件项、可选项和排除项。逐项回答必需和已满足条件的事项，"
+    "在核查报告中直接说明核查范围及适用条件，排除项不列结果。缺少依据时保留有出处的事实，明确写出未核实项。"
     "达到交付条件后，默认在聊天中答复。用户要求解释、补充或细化时，沿用最近交付的对象和约束，直接给出所需增量。"
     "用户明确要下载、保存或修订独立文件时才交付文档。"
     "推导须有计算依据。"
@@ -104,6 +107,8 @@ _INSTRUCTIONS = (
 _WAIT_FOR_USER = (
     "先判断是否需要等待用户。用户要求先确认、等他补充或缺少必要选择时，"
     "必须单独调用 task.ask_user，参数 question 写一个具体问题。不要先写草稿、猜测或用占位符。"
+    "不同解释会改变结论时，在 question 中先列已核实的事实及出处 [^原citation_id]，再询问具体选择，不附报告。"
+    "意图明确而资料缺失时直接说明缺口，不要求用户补事实。只有交付阶段成果且确需用户决定或按约定索件时才用 follow_up。"
     "直接输出正文会结束任务，在正文里提问无法等待补答。已确认的内容不再问，普通问答和可选偏好无需等待。"
 )
 
@@ -224,9 +229,10 @@ def _preparation_guidance(
                         "若并列文字原文一并提供 direct_quotes，不另写正文。"
                         "位置只采用同一画面有定位依据的条目，不自行推断。仍需辨认时可继续读取。")
     elif parameters.tables:
-        guidance.append("按表格作答用 task.prepare_answer 的 rows 声明 citation_id 和 cells。"
-                        "cells 选同一行内能确认对象、限定条件和所问结果的单元格地址。"
-                        "不附正文。没有依据时补读或说明限制。")
+        guidance.append("按表格作答用 task.prepare_answer 的 rows，每个对象单独选 citation_id。"
+                        "先按原问把所问列的表头地址列入 columns，缺表头时用本行数据格地址。比较项选齐，排除项不选。"
+                        "cells 只填本行对象标识格、各所问列对应的数据格和必要的限定条件格，不填表头。"
+                        "不附正文。缺少依据时补读或说明限制，口径不明时请用户确认。")
     elif no_evidence:
         guidance.append("信息充分时调用 task.prepare_answer 确认交付。可同次写完整正文并设 body_complete=true，"
                         "也可提交空对象后写正文。仍需补答则只追问。")
@@ -234,6 +240,8 @@ def _preparation_guidance(
         guidance.append("查证后先用 task.prepare_answer 选择本轮依据。取得新资料后重新选择。"
                         "自行解读时在事实后注明 [^原citation_id]，仅改正文可沿用已核依据。")
         if any(c.field == "direct_quotes" and c.values for c in parameters.evidence):
+            guidance.append("逐项核对原句时，checks 列全必需项，缺证项保留 name 且 quotes 留空。"
+                            "转述用普通正文并注明出处，不冒充逐字引文。")
             guidance.append("只需原文及出处时设 quotes_only=true，整条用 citation_ids，"
                             "节选用 direct_quotes。不要重写正文，脚注及已知页码随来源显示。")
     return guidance
@@ -306,8 +314,8 @@ class RuntimeContext:
         elif isinstance(history, list):
             if any(isinstance(item, dict) and "agreement_sequence" in item for item in history):
                 messages.append(ModelMessage(role=MessageRole.SYSTEM, content_text=(
-                    "以下回读的是本会话用户原先的陈述，按原提交顺序列出。区分项目和期间，"
-                    "当前口径采用用户最近一次有效更正；已撤销且未重新设定时说明没有有效值。"
+                    "以下是按原提交顺序回读的本会话用户消息。区分陈述、追问和材料转述，"
+                    "核对项目与期间后采用用户最近一次有效设定或更正。已撤销且未重新设定时说明没有有效值。"
                     "询问变更过程时才分别列出旧值与新值。用户陈述不能证明原资料或独立核验结论。")))
             if {"role": "history_status", "status": "unavailable"} in history:
                 messages.append(ModelMessage(role=MessageRole.SYSTEM, content_text=(
@@ -387,7 +395,7 @@ class RuntimeContext:
         parameters = self._parameters(job, clock, observations, available)
         clock = parameters.context
         prepared = answer_preparation(job, observations)
-        superseded = superseded_drafts(job, renewed_at=prepared[0] - 1 if prepared else 0)
+        superseded = superseded_drafts(job, renewed_at=prepared.receipt_index - 1 if prepared else 0)
         if job.response_context_json is not None:
             return self._writing_context(job, clock, observations, prepared, superseded)
         business = tuple(spec for spec in definitions if spec.read_only)
@@ -415,16 +423,17 @@ class RuntimeContext:
             return replace(clock, response_schema_json=receipts.schema(),
                            messages=(_guidance_message(clock, [instruction], {}),), superseded_exchanges=superseded)
         originals = {}
-        supplemented = after_document_read(active, target, observations)
-        tried_answer = has_answer_text(active) and not supplemented
+        supplemented = has_document_supplement(active, target, observations)
+        assess = isinstance(target, SelectedKnowledgeSources)
+        tried_answer = has_answer_text(active) and (assess or not supplemented)
         if unexpanded and evidence_preparation and job.parent_ref is None and not parameters.structured_records:
-            if target is not None and not tried_answer:
+            if isinstance(target, UploadQuestionSources) and not tried_answer:
                 originals = target.original_citations(observations)
             elif target is None and any(o.tool_ref == "attachment.read" for o in observations):
                 originals = AnswerEvidence.read(observations).attachment_originals(())
         correct_quantities = bool(run.attachments.approved) and tried_answer
         retrieved = (self.evidence.unselected_knowledge_sources(job, observations)
-                     if structured and revise_evidence(active, observations) else {})
+                     if structured and missing_declaration(active) else {})
         if (structured and evidence_preparation and not parameters.structured_records
                 and not isinstance(target, UploadQuestionSources)
                 and not pending and (not tried_answer or correct_quantities or retrieved)
@@ -492,6 +501,9 @@ class RuntimeContext:
             # 本地运算和已核权的读取可直接调用，其余能力仍可从本轮目录展开。
             direct = {spec.tool_ref for spec in business if spec.category == "local"}
             direct.update((EXPAND_TOOLS.tool_ref, "agent.read_context", "task.ask_user"))
+            # 追问保留当前授权的首次检索入口，不继承上一轮的来源选择或读取权限。
+            if followup and not originals and not any(o.tool_ref in _SOURCE_FILTERS for o in observations):
+                direct.add("knowledge.search")
             if originals or self._inherited_results:
                 direct.add(OBSERVE_TOOL.tool_ref)
             if "task.prepare_document" in available:
@@ -554,26 +566,30 @@ class RuntimeContext:
                     source_labels = (ModelMessage(role=MessageRole.USER, content_text=json.dumps(
                         {"selected_files": labels}, ensure_ascii=False, separators=(",", ":"))),)
                     guidance.append("所选文件名仅用于定位。")
-                if isinstance(target, SelectedKnowledgeSources):
+                if assess:
                     guidance.append("所选文件只限定检索范围。先核对问题所指的对象、限定条件和所问事实。"
                                     "检索可能只命中邻近内容，同一编号也可能对应不同对象。"
                                     "没有原文支持所问事项时，说明本轮未找到依据，省去无关的摘要和引用。")
                 guidance.append("检索范围已限定在所选文件，默认无需传 source_refs。按已读原文核对问题。"
                                 "事实不足时可细化检索，或用 citation_id 读取原文。")
-                assess = isinstance(target, SelectedKnowledgeSources)
-                review_selection = (tried_answer and assess and structured and unexpanded
-                                    and not pending and job.parent_ref is None)
+                # 指定文件只收窄来源。首次读取后仍须允许核查、追问和文件交付。
+                review_selection = (assess and structured and unexpanded and tried_answer
+                                    and not pending and job.parent_ref is None
+                                    and not self.evidence.document_pending(job)
+                                    and self.evidence.confirmed_count_scope is None
+                                    and not self.evidence.check_scope(job))
                 if not parameters.structured_records and (not evidence_preparation or review_selection):
                     upload_originals = originals or target.original_citations(observations)
                     markers_for_view = source_markers(observations, upload_originals)
                     if (structured and markers_for_view and job.parent_ref is None
-                            and (not tried_answer or review_selection)):
+                            and (review_selection if assess else not tried_answer)):
                         view = upload_statement_view(initial_search_calls(job.messages, job.initial_message_count),
                                                      observations, upload_originals, markers_for_view,
                                                      source_scope=target.source_refs, supplemented=supplemented)
                         if view is not None:
                             schema = statement_schema(view.markers, assess_coverage=assess)
-                            if not tried_answer or self.evidence.retry_statement(schema, selected_knowledge=True):
+                            if (not assess or missing_declaration(active)
+                                    or self.evidence.retry_statement(schema, selected_knowledge=True)):
                                 leading_hits = view.leading_hits
                                 response_schema = schema
                     if response_schema or not evidence_preparation:
@@ -581,7 +597,7 @@ class RuntimeContext:
                     if response_schema and assess:
                         # 此次结构化提交没有可调用工具。只说明当前回答格式，补读后再按最新授权投影工具。
                         rules = [_SELECTED_KNOWLEDGE_GUIDANCE]
-                        if review_selection:
+                        if not missing_declaration(active):
                             rules.append("上次声明未采用。请重新核对原文和标记，只选择一种结果。")
                         return replace(clock, messages=(_guidance_message(clock, rules, {}),),
                                        response_schema_json=response_schema, superseded_exchanges=superseded,
@@ -686,6 +702,8 @@ class RuntimeContext:
         source_ids = tuple(sorted({ref for item in observations if item.tool_ref in _SOURCE_FILTERS
                                 and item.status == "success" for ref in item.source_refs}))
         deferred = knowledge_parameter_visibility(sources_known=prior_sources or bool(source_ids))
+        if not self.evidence.scope_revision(job):
+            deferred |= {(tool, "scope_revision") for tool in PREPARATIONS}
         if not any(o.status == "success" and o.citations for o in observations):
             deferred |= {("knowledge.read", "citation_id")}
         if "calculator.compute" in available:
@@ -707,8 +725,7 @@ class RuntimeContext:
         ):
             # 纯记录交付由宿主按回执排版。没有可随声明提交的聊天正文。
             deferred |= {("task.prepare_answer", "body_complete")}
-        reuse = ("task.prepare_document" in available and bool(self.evidence.documents)
-                 and not self.evidence.document_pending(job))
+        reuse = "task.prepare_document" in available and self.evidence.offers_document_reuse(job)
         if "task.prepare_document" in available and not reuse:
             deferred |= {("task.prepare_document", "reuse_document")}
         return _Parameters(
@@ -718,7 +735,7 @@ class RuntimeContext:
 
     def _writing_context(
         self, job: RuntimeJob, clock: ModelRequestContext, observations: tuple[TaskObservation, ...],
-        prepared: tuple[int, str, bool] | None, superseded: frozenset[int],
+        prepared: PreparedAnswer | None, superseded: frozenset[int],
     ) -> ModelRequestContext:
         """重送已声明的依据和稿件开头，按实际支持的输出方式投影提纲。"""
         run = self.record.run
@@ -738,7 +755,7 @@ class RuntimeContext:
             writing += ("算式保留原文数值和单位，用对应的 answer_marker 标明每个输入的来源。"
                         "已确认的计算结果与原文共享这些出处，不另编脚注。")
         if prepared is not None:
-            index, prefix, _ = prepared
+            index, prefix = prepared.receipt_index, prepared.prefix
             superseded |= frozenset(i for i in range(job.initial_message_count, index - 1)
                 if job.messages[i].tool_calls and all(
                     call.tool_ref in PREPARATIONS or call.tool_ref == EXPAND_TOOLS.tool_ref
