@@ -4,6 +4,7 @@ import asyncio
 from dataclasses import asdict
 
 import pytest
+from pydantic import JsonValue
 
 from agent_contracts.tasks.models import TaskFinish
 from agent_contracts.tasks.outputs import DocumentPlan, DocumentReference, OutputAddress
@@ -70,11 +71,11 @@ async def test_required_gap_prevents_document_reuse_and_stage_download(follow_up
         native_assistant_turn("# 活动通知\n\n活动日期为本周六。"),
     )
     runner, store, _, _, run = await setup_run(model)
-    metadata = {
+    metadata: dict[str, JsonValue] = {
         **run.metadata, "history": [{"role": "assistant", "text": "原通知。", "documents": [asdict(document)]}],
         "collaboration": {"branch": {"group_ref": BRANCH.group_ref, "key": BRANCH.key, "attempt": 1,
                                      "missing": ["venue"], "required_missing": True},
-                          "adopted": [], "lineage": [], "omissions": BRANCH.omissions},
+                          "adopted": [], "lineage": [], "omissions": list(BRANCH.omissions)},
     }
     admitted = run.model_copy(update={"metadata": metadata, "goal": "请将本周六的活动通知保存为文件。"})
     done = await runner.run(store._save_run(admitted))
