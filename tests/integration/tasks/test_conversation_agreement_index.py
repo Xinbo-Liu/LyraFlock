@@ -25,7 +25,7 @@ async def test_concurrent_agreement_index_rebuild_without_cursor_crosses_pages(
 ) -> None:
     """进度缺失时从本会话重建索引。更正和撤销按提交序生效，即使其消息时间戳更早。"""
     original = _stored_conversation("conversation_missing_cursor")
-    mixed_text = "记住，Ａlpha设备巡检规范用于本次维护。"
+    mixed_text = "记住，Ａlpha设备巡检规范用于本次维护。记住了吗？"
     mixed = _stored_user_message("mixed", mixed_text)
     original.messages.append(mixed)
     orphan = term_prefixes(mixed_text, set())[0] + f"{0:016x}"
@@ -39,6 +39,14 @@ async def test_concurrent_agreement_index_rebuild_without_cursor_crosses_pages(
     cancel = replace(_stored_user_message("third", "撤销本次测算的观测期间约定，待重新确认。"),
                      created_at=first.created_at - timedelta(minutes=2))
     original.messages.append(first)
+    original.messages.append(_stored_user_message("ask", "还记得设备巡检规范的约定吗？"))
+    original.messages.append(_stored_user_message("quote", "“请记住设备巡检规范。”这是什么意思？"))
+    # 旧游标曾划过整条消息，新候选规则应从原话重建，不能只索引后来的消息。
+    old = "agreement.v3.cursor"
+    original.session_facts[old] = ConversationSessionFact(
+        old, AGREEMENT_INDEX_KIND, {"message_id": mixed.message_id, "sequence": "1"},
+        content_hash(mixed_text), mixed.created_at,
+    )
     original.messages.extend(_stored_user_message(f"neutral_{i}", "会议纪要待归档。") for i in range(INDEX_BATCH))
     original.messages.extend((correction, cancel))
     await conversation_database.add_conversation(original, build_test_creation_audit(original))

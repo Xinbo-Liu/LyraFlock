@@ -39,15 +39,18 @@ from tests.unit.tasks.support import MemoryStore, ScriptModel, ScriptResult, set
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(("turn_count", "code"), [(6, "YT-68431"), (7, "YT-68431"), (14, "LM-57329")])
-async def test_legacy_conversation_agreement_is_available_to_new_task(turn_count: int, code: str) -> None:
+@pytest.mark.parametrize(("turn_count", "code", "suffix"), [
+    (6, "YT-68431", ""), (7, "YT-68431", ""), (14, "LM-57329", ""),
+    (6, "YT-68431", "记住了吗？"), (14, "LM-57329", "记住了吗？"),
+])
+async def test_legacy_conversation_agreement_is_available_to_new_task(turn_count: int, code: str, suffix: str) -> None:
     """模型桩只在真正看到原值时作答；相同归属的另一个会话不能取回该值。"""
     backend, task_store = InMemoryConversationStore(), MemoryStore()
     now = now_utc()
     original = _stored_conversation("conversation_with_agreement")
     empty = _stored_conversation("conversation_without_agreement")
     for index in range(turn_count):
-        text = f"请记下本次演练的项目核对码是 {code}。" if index == 0 else f"补充第 {index} 项会议安排。"
+        text = f"请记下本次演练的项目核对码是 {code}。{suffix}" if index == 0 else f"补充第 {index} 项会议安排。"
         user_message = _stored_user_message(f"user_{index}", text)
         assistant_message = _stored_assistant_message(f"assistant_{index}", "已收到。")
         time = now - timedelta(seconds=2 * (turn_count - index))

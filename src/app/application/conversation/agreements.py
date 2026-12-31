@@ -51,11 +51,12 @@ def agreement_fields(message: StoredMessage) -> set[str] | None:
     text = message.content_text
     if (message.role is not MessageRole.USER or message.finish_reason is not MessageFinishReason.COMPLETED
             or message.display.attachments or message.reply_to_question or not text
-            or len(text) > USER_MESSAGE_TEXT_MAX_CHARS or _QUESTION.search(text)):
+            or len(text) > USER_MESSAGE_TEXT_MAX_CHARS):
         return None
-    changed = {setting_key(scope, field) for scope, field, _ in setting_sequence((text,))}
-    ordinary = any(_DECLARATION.search(re.split("[,，]", s, maxsplit=1)[0])
-                   for s in user_instructions(text, split_clauses=False))
+    # 只筛选候选陈述。命中后仍回读完整原消息，保留原始顺序及限定。
+    statements = [s for s in user_instructions(text, split_clauses=False) if not _QUESTION.search(s)]
+    changed = {setting_key(scope, field) for scope, field, _ in setting_sequence(statements)}
+    ordinary = any(_DECLARATION.search(re.split("[,，]", s, maxsplit=1)[0]) for s in statements)
     return changed if changed or ordinary else None
 
 

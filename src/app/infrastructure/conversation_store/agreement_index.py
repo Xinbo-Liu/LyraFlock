@@ -19,7 +19,7 @@ from app.infrastructure.postgres import PostgresTransaction
 from app.infrastructure.task_locks import lock_knowledge_projection
 from app.infrastructure.task_metadata_sql import PARENT_CONVERSATION_SQL, TASK_CONVERSATION_SQL
 
-_CURSOR = "agreement.v3.cursor"
+_CURSOR = "agreement.v4.cursor"
 _CURSOR_QUERY = """SELECT (fact_payload_json::json->'payload'->>'sequence')::bigint AS seq
     FROM session_facts WHERE authorization_space_ref=%s AND conversation_id=%s
     AND fact_key=%s AND fact_kind=%s"""
