@@ -353,8 +353,7 @@ async def validate_task_answer(
     disclosures = _required_disclosures(observations, attachment_disclosures(observations, selected,
         evidence.attachments,
         attachment_refs=attachment_refs if is_root else (),
-        attachment_labels=attachment_labels,
-        unread=frozenset(review.unread_attachments.values()) if plan and review else frozenset()) if complete else ())
+        attachment_labels=attachment_labels, document=plan is not None) if complete else ())
     if issues:
         return None, _bounded_answer_issues(issues)
     if (decision.document is None and decision.checks and decision.citation_ids

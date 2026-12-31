@@ -191,13 +191,16 @@ def attachment_disclosures(
     observations: Sequence[TaskObservation], selected: tuple[str, ...], grouped: AttachmentCoverages, *,
     attachment_refs: tuple[str, ...] = (),
     attachment_labels: Mapping[str, str] | None = None,
-    unread: frozenset[str] = frozenset(),
+    document: bool = False,
 ) -> tuple[str, ...]:
-    """随附附件与实际读取各自保留依据和范围事实，正文引用裁剪不删除已记录缺口。"""
+    """按附件身份核对实际读取与正文采用。文档另按本轮选件列出尚未核验的原件。"""
     adopted = set(selected)
     required = dict.fromkeys(attachment_refs)
     labels = dict(attachment_labels or {})
+    # 文件名只用于展示，重名不影响按选件生成回执。
+    unread = set(attachment_refs) if document else set()
     for (reference, digest), coverage in grouped.items():
+        unread.discard(reference)
         for observation in coverage.observations:
             citations = [item for item in observation.citations if item.source_ref == reference
                          and item.source_version_ref == digest]
@@ -209,6 +212,7 @@ def attachment_disclosures(
         observed_ref = observation.data.get("attachment_ref")
         if observation.tool_ref == "attachment.read" and isinstance(observed_ref, str):
             required[observed_ref] = None
+            unread.discard(observed_ref)
             if isinstance(name := observation.data.get("filename"), str):
                 labels.setdefault(observed_ref, f"“{name}”")
     disclosures: list[str] = []
@@ -315,10 +319,9 @@ def attachment_disclosures(
         if file.unread_images:
             disclosures.append(f"{label}：仍有图片内容未完成读取，不能确认未读图片中的信息。")
     for reference in required:
-        if reference not in explained and not unknown_failure:
-            label = labels.get(reference, "所附文件")
-            if reference in unread:
-                disclosures.append(f"{label}已随附，尚未核验。")
-            else:
-                disclosures.append(f"{label}：本次回答未采用其内容依据，未形成基于该附件的结论。")
+        label = labels.get(reference, "所附文件")
+        if reference in unread:
+            disclosures.append(f"{label}：已随附，尚未核验。")
+        elif reference not in explained and not unknown_failure:
+            disclosures.append(f"{label}：本次回答未采用其内容依据，未形成基于该附件的结论。")
     return tuple(dict.fromkeys(disclosures))

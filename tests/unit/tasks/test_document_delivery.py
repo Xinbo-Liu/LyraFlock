@@ -523,6 +523,28 @@ async def test_new_document_corrects_claims_of_an_unreceived_selected_file() -> 
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("wrong_id", [False, True])
+async def test_document_receipts_distinguish_files_with_the_same_name(wrong_id: bool) -> None:
+    """同名附件按选定顺序逐件披露。身份不明的读取失败不能覆盖已知的随附状态。"""
+    refs = ("01940000-0000-7000-8000-000000000001", "01940000-0000-7000-8000-000000000002")
+    metadata: dict[str, JsonValue] = {"attachment_refs": list(refs), "attachment_catalog": [
+        {"attachment_ref": ref, "filename": "鉴定书.docx", "available": True} for ref in refs]}
+    rejected = TaskObservation(tool_ref="attachment.read", status="rejected", text="附件编号不在本轮范围。")
+    observations = (rejected,) if wrong_id else ()
+    policy = AnswerPolicy.from_statements(("生成核查报告。",))
+    names = unread_attachment_names(metadata, observations)
+    assert not names
+    review = policy.review(AnswerEvidence.read(observations), unread_attachments=names)
+    task = TaskFinish(answer="# 核查报告\n\n核验范围待确认。", document=DocumentPlan(title="核查报告", headings=()))
+    report, issues = await validate_task_answer(task, observations=observations, is_root=True, review=review,
+        attachment_refs=refs, attachment_labels={ref: f"本轮附件 {i}" for i, ref in enumerate(refs, 1)})
+    assert report and not issues
+    receipts = [note for note in report.limitations if "已随附，尚未核验" in note]
+    assert len(receipts) == 2 and all(f"本轮附件 {i}" in note for i, note in enumerate(receipts, 1))
+    assert any("编号校验失败" in note for note in report.limitations) == wrong_id
+
+
+@pytest.mark.anyio
 async def test_attachment_receipt_claim_preserves_other_materials_and_read_results() -> None:
     catalog: list[JsonValue] = [{"attachment_ref": ref, "filename": name, "available": available}
                                 for ref, name, available in (
