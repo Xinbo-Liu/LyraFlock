@@ -1010,7 +1010,9 @@ async def test_selected_search_uses_the_task_scope_for_the_first_cited_answer(
     result = await runner.run(run)
     search, response = model.requests
     assert not isinstance(search, StructuredModelRequest) and isinstance(response, StructuredModelRequest)
+    assert any("目标与排除条件" in m.content_text for m in search.messages if m.role is MessageRole.SYSTEM)
     guidance = "\n".join(m.content_text for m in response.messages if m.role is MessageRole.SYSTEM)
+    assert "换题" in guidance and "排除项" in guidance
     assert '{"result":[{"source":' in guidance
     assert '{"result":"read_more"}' in guidance and '{"result":"insufficient"}' in guidance
     assert tool.calls == 1 and len(model_observations(response, "knowledge.search")) == 1

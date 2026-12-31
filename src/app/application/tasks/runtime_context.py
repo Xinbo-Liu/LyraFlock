@@ -83,11 +83,12 @@ from app.application.tasks.upload_questions import (
 )
 
 _SELECTED_KNOWLEDGE_GUIDANCE = (
-    "按本轮问题核对 citations 中的原文。历史只用于理解指代。每条的对象、字段、限定和读数须由同一条原文支持。\n"
+    "按本轮问题核对 citations 中的原文。历史只用于理解指代。换题后按新对象核对，排除项不能作为答案。"
+    "每条的对象、字段、限定和读数须由同一条原文支持。\n"
     '原文能回答时，返回 {"result":[{"source":"完整 answer_marker",'
     '"subject":"对象名或编号","text":"包含答案的完整原句"}]}。\n'
     "subject 只摘录问题与原文共有的连续对象名或编号，不写所问字段。"
-    "例如问“青湖馆的地址和开放时间”，subject 为“青湖馆”。未点名对象填空串。\n"
+    "例如问“青湖馆的地址和开放时间”，subject 为“青湖馆”。未点名对象填空串，仍须核实原文适用。\n"
     "text 逐字摘录完整连续原句，保留条件、编号和数值格式。读数只可作等值换算。同一句支持多个字段时只列一次。\n"
     '仍需补读或执行其他动作时返回 {"result":"read_more"}。已读依据不足时返回 {"result":"insufficient"}。'
 )
@@ -446,6 +447,9 @@ class RuntimeContext:
             "knowledge_status": "enabled" if knowledge else "disabled" if mode == "disabled" else "unavailable",
         }
         guidance = []
+        if "knowledge.search" in available:
+            guidance.append("检索时区分目标与排除条件。只用目标编号定位资料，不能把排除的编号作为检索目标。"
+                            "没有可选项时可缩小范围并精简为单行重查，不能据此断言资料不存在。")
         if "task.prepare_document" in available:
             guidance.append("用户要求下载、导出、保存文件或修改已有文件时，单独调用 task.prepare_document。"
                             "只有文件交付成功才能告诉用户已生成文件。条件齐备的普通问答、写作和预览直接在聊天交付。"
