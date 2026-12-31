@@ -97,9 +97,9 @@ from app.application.tasks.runtime_evidence import (
     RESERVED_DECISIONS,
     STATEMENT_FORMS,
     RuntimeEvidence,
-    after_document_read,
     answer_preparation,
     has_answer_text,
+    has_document_supplement,
     missing_declaration,
     prior_preparation,
     receipt_revision,
@@ -593,18 +593,17 @@ class RuntimeAnswers:
             target = self.evidence.selected_documents()
             if target is not None and (upload_originals := target.original_citations(observations)):
                 aliases = source_markers(observations, upload_originals)
-                supplemented = after_document_read(active, target, observations)
+                supplemented = has_document_supplement(active, target, observations)
                 candidate = answer_text.strip()
                 if candidate.startswith("```json\n") and candidate.endswith("\n```"):
                     candidate = candidate[8:-4].strip()
+                require_each = isinstance(target, UploadQuestionSources)
                 if candidate.startswith("{") and (view := upload_statement_view(
                     initial_search_calls(job.messages, job.initial_message_count), observations,
                     upload_originals, aliases, source_scope=target.source_refs, supplemented=supplemented,
-                )) is not None:
-                    require_each = isinstance(target, UploadQuestionSources)
-                    assess = not require_each and self.evidence.sent_schema(
-                        reference, statement_schema(view.markers, assess_coverage=True),
-                    )
+                )) is not None and (require_each or self.evidence.sent_schema(
+                        reference, statement_schema(view.markers, assess_coverage=True))):
+                    assess = not require_each
                     run = self.journal.run
                     scope = selected_question_context(run.goal, run.metadata.get("history")) if assess else ()
                     stated = sourced_statements(candidate, view.markers, upload_originals, observations,
@@ -622,10 +621,12 @@ class RuntimeAnswers:
                             issues=[{"code": "source_statement_invalid", "field": field}],
                             message="逐项提供 text 和对应原文的 source 标记，直接引用须与所选原文一致。" + rule)
                     answer_text, declaration = stated
-                else:
+                elif require_each or (self.journal.run.model_binding is not None
+                                      and not self.journal.run.model_binding.structured_output
+                                      and not candidate.startswith("{")):
                     answer_text = bind_answer_markers(answer_text, aliases)
                     cited = inline_declaration(answer_text, upload_originals, observations,
-                                               cover_all_sources=isinstance(target, UploadQuestionSources))
+                                               cover_all_sources=require_each)
                     if isinstance(cited, TaskAnswerDeclaration):
                         declaration = cited
         if (declaration is None and not message.tool_calls and job.parent_ref is None
@@ -784,7 +785,9 @@ class RuntimeAnswers:
                 is_root=job.parent_ref is None, validator=self.validator, knowledge_unavailable=knowledge_unavailable,
                 knowledge_required=(root and not name_only
                                     and self.journal.run.knowledge.mode == "required"),
-                knowledge_scope_selected=self.journal.run.knowledge.enabled,
+                disclose_unused_sources=(self.journal.run.knowledge.enabled and (
+                    review.requirements.previous_inputs is not None
+                    or self.journal.run.knowledge.explicit and bool(self.journal.run.source_scope))),
                 knowledge_citation_ids=knowledge_citation_ids, attachment_labels=attachment_labels,
                 attachment_refs=attachment_refs,
                 review=review, check_scope=self.evidence.check_scope(job))

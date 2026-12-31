@@ -13,7 +13,13 @@ from agent_contracts.tasks.models import TaskDirectQuote, TaskFinish, TaskObserv
 from agent_contracts.tasks.sources import EvidenceSourceBinding
 from agent_runtime.state import RuntimeLimits
 from app.application.answers.citations import quote_body
-from app.application.answers.table_evidence import TableSelection, needs_table_review, read_rows, selected_cells
+from app.application.answers.table_evidence import (
+    TableSelection,
+    needs_table_review,
+    read_rows,
+    review_table,
+    selected_cells,
+)
 from app.application.tasks.answer_validation import validate_task_answer
 from app.application.tasks.models import TaskState
 from app.application.tasks.ports import TaskToolContext
@@ -465,6 +471,75 @@ async def test_partial_selection_is_not_a_final_answer_or_reusable_prose() -> No
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("column", ["A", "D"])
+async def test_group_rows_can_declare_distinct_subjects_without_repeating_them_in_the_question(column: str) -> None:
+    """用户按组提问时，编号或名称均可用于区分原行。旧引文和明确点名的其他对象不能借用该声明。"""
+    reader, context, _ = _setup(_workbook([table_row_bytes_v1(_station_frame(row=row)) for row in (7, 8)]))
+    observed = (await reader.execute({}, context),)
+    refs = tuple(c.citation_id for c in observed[0].citations)
+    selections = tuple(TableSelection(ref, (f"{column}{n}", f"C{n}"), ("C2",)) for n, ref in enumerate(refs, 7))
+    quotes = selected_cells(selections, observed)
+    finish = TaskFinish(answer=quote_body(quotes), citation_ids=refs, direct_quotes=quotes)
+    question = "把各测站的采样时长分别列出。"
+    result, issues = await validate_task_answer(
+        finish, observations=observed, user_statements=(question,), is_root=True, table_selections=selections)
+    assert result and not issues and result.partial_reason is None
+    assert "C7 · 18" in result.text and "C8 · 21" in result.text
+    assert needs_table_review(selections, (), observed)
+    for goal, chosen in ((question, ()), (question, tuple(replace(s, columns=()) for s in selections)),
+                         ("只核对 C7 的采样时长。", selections),
+                         ("只给东站的采样时长。", selections), ("只查 YS-77 的采样时长。", selections)):
+        rejected, issues = await validate_task_answer(
+            finish, observations=observed, is_root=True, user_statements=(goal,), table_selections=chosen)
+        assert not rejected and issues[0].code == "table_subject_mismatch"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("change", [
+    "single", "duplicate", "measured", "number", "different_column", "version", "sheet", "renamed", "moved",
+])
+async def test_group_subjects_require_distinct_original_rows_and_a_common_identifier(change: str) -> None:
+    """组内标识须来自同一版本的同一表头区块。读数、重名或单行均不能证明区分了多个对象。"""
+    frames = [_station_frame(row=row) for row in (7, 8)]
+    if change == "number":
+        frames = [_station_frame("预计时长", row=row) for row in (7, 8)]
+    if change == "moved":
+        headers = frames[1]["headers"]
+        assert isinstance(headers, list)
+        for letter, header in zip("ABCD", headers, strict=True):
+            header[0] = letter + "3"
+    if change == "duplicate":
+        cells = frames[1]["cells"]
+        assert isinstance(cells, list)
+        cells[0][1] = "ys-51"
+    reader, context, _ = _setup(_workbook([table_row_bytes_v1(frame) for frame in frames]))
+    observed = (await reader.execute({}, context),)
+    refs = tuple(c.citation_id for c in observed[0].citations)
+    if change == "single":
+        refs = refs[:1]
+    columns = {"measured": "BB", "number": "BB", "different_column": "AD"}.get(change, "AA")
+    selections = tuple(TableSelection(ref, (f"{columns[n - 7]}{n}", f"C{n}"),
+                                      ("C3",) if change == "moved" and n == 8 else ("C2",))
+                       for n, ref in enumerate(refs, 7))
+    quotes = selected_cells(selections, observed)
+    finish = TaskFinish(answer=quote_body(quotes), citation_ids=refs, direct_quotes=quotes)
+    rows = read_rows(observed)
+    if change == "renamed":
+        # 单次读取已拒绝同址异名，模拟两份回执分别到达核验层。
+        row = rows[refs[1]]
+        assert row
+        rows[refs[1]] = replace(row, headers={k: v.replace("预计", "排班") for k, v in row.headers.items()})
+    if change in {"sheet", "version"}:
+        row = rows[refs[1]]
+        assert row
+        source = (replace(row.source, sheet="另表") if change == "sheet"
+                  else replace(row.source, source_version_ref="v2"))
+        rows[refs[1]] = replace(row, source=source)
+    issue, _ = review_table(finish, rows, ("请按测站列出采样时长。",), set(), selections)
+    assert issue and issue.code == "table_subject_mismatch"
+
+
+@pytest.mark.anyio
 async def test_other_rows_coordinates_are_not_subject_identifiers() -> None:
     """引用的两行可各按站名和坐标匹配，不能把原问中的其他编号也当成地址略过。"""
     reader, context, _ = _setup(_workbook([table_row_bytes_v1(_station_frame(row=row)) for row in (7, 8)]))
@@ -670,12 +745,16 @@ async def test_public_row_feedback_only_addresses_writable_parameters(
 @pytest.mark.anyio
 async def test_measurement_alone_cannot_identify_an_object() -> None:
     """问题中的计量读数不能取代该行对象，纯数字编号仍可定位原行。"""
-    for header, goal, valid in (("采样时长（秒）", "西站的预计时长是 18 秒吗？", False),
-                                ("站号", "18 的预计时长是多少秒？", True)):
+    for header, value, goal, valid in (("采样时长（秒）", "18", "西站的预计时长是 18 秒吗？", False),
+                                       ("站号", "18", "18 的预计时长是多少秒？", True),
+                                       ("站号", "7", "7 的预计时长是多少秒？", True),
+                                       ("站号", "7", "17 的预计时长是多少秒？", False),
+                                       ("站号", "7", "B7 的预计时长是多少秒？", False)):
         frame = _station_frame()
-        headers = frame["headers"]
-        assert isinstance(headers, list)
+        headers, cells = frame["headers"], frame["cells"]
+        assert isinstance(headers, list) and isinstance(cells, list)
         headers[2][1] = header
+        cells[2][1] = value
         observed = (_record(frame=frame),)
         rows = (TableSelection("C1", ("C7", "B7"), ("B2",)),)
         quotes = selected_cells(rows, observed)

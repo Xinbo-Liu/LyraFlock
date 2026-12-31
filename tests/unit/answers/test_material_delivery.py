@@ -137,6 +137,7 @@ async def test_model_cannot_offer_a_host_withdrawal_option() -> None:
 @pytest.mark.anyio
 @pytest.mark.parametrize("change", [
     "withdraw", "ordinal", "supplement", "invented", "keep", "keep_note", "free", "replay", "readd", "restore",
+    "keep_question", "withdraw_question",
 ])
 async def test_accepted_user_revision_can_withdraw_one_requested_item(change: str) -> None:
     """只有选择本次撤回选项才能缩减范围。收到新的业务补答前，智能体不得自行恢复已撤回项。"""
@@ -167,6 +168,8 @@ async def test_accepted_user_revision_can_withdraw_one_requested_item(change: st
             turns.append(task_ask_user_turn(TaskAskUser(question="还有哪些核查要求？")))
         turns.append(native_tool_turn(("task.prepare_answer", {
             **draft, "checks": [required, {"name": "湿度", "quotes": []}]})))
+    if change in ("keep_question", "withdraw_question"):
+        turns.append(task_ask_user_turn(TaskAskUser(question="需要核对哪一项补充记录？")))
     if change == "replay":
         draft["document"] = {"title": "核查报告", "headings": [], "counts": []}
         draft["body_complete"] = True
@@ -199,11 +202,21 @@ async def test_accepted_user_revision_can_withdraw_one_requested_item(change: st
             assert final.question and "湿度" in final.question and "北岸大学的距离" not in final.question
             assert len(final.question_options) == 2
             keep, approve = final.question_options
-            choice = None if change == "free" else (keep if change in ("keep", "keep_note") else approve).option_id
+            option = keep if change in ("keep", "keep_note", "keep_question") else approve
+            choice = None if change == "free" else option.option_id
             note = {"free": approve.label, "keep_note": "还要核对风速。", "readd": "湿度暂不核实。"}.get(change, "")
+            if change in ("keep_question", "withdraw_question"):
+                note = "请再核对补充记录。"
             await service.answer_input(OWNER, first.task_ref, expected_revision=final.revision, request_key="decision",
                 round_number=final.round.number, question_step_ref=final.question_step_ref,
                 answer=note, selected_option_id=choice)
+            final = await service.wait(OWNER, first.task_ref, timeout_seconds=10)
+        if change in ("keep_question", "withdraw_question"):
+            # 纯澄清没有阶段稿，也不能覆盖前一轮已确认的核查范围。
+            assert final.question_step_ref and final.question == "需要核对哪一项补充记录？" and not final.result
+            await service.answer_input(OWNER, first.task_ref, expected_revision=final.revision, request_key="clarify",
+                round_number=final.round.number, question_step_ref=final.question_step_ref,
+                answer="补充记录仍是同一份距离测量。")
             final = await service.wait(OWNER, first.task_ref, timeout_seconds=10)
         if change == "restore":
             assert final.question_step_ref and final.question == "还有哪些核查要求？"
@@ -217,7 +230,7 @@ async def test_accepted_user_revision_can_withdraw_one_requested_item(change: st
             assert "scope_revision_invalid" in model.requests[-1].messages[-1].content_text
         if change == "readd":
             assert "check_withdrawn" in model.requests[-1].messages[-1].content_text
-        if change in ("withdraw", "ordinal", "replay", "readd"):
+        if change in ("withdraw", "ordinal", "replay", "readd", "withdraw_question"):
             assert final.state is TaskState.COMPLETED and "湿度" not in final.result.text
             assert not final.result.limitations
         else:

@@ -66,10 +66,10 @@ from app.application.tasks.runtime_evidence import (
     STATEMENT_FORMS,
     PreparedAnswer,
     RuntimeEvidence,
-    after_document_read,
     answer_preparation,
     catalog_opening,
     has_answer_text,
+    has_document_supplement,
     missing_declaration,
     receipt_revision,
     selectable_rows,
@@ -423,10 +423,11 @@ class RuntimeContext:
             return replace(clock, response_schema_json=receipts.schema(),
                            messages=(_guidance_message(clock, [instruction], {}),), superseded_exchanges=superseded)
         originals = {}
-        supplemented = after_document_read(active, target, observations)
-        tried_answer = has_answer_text(active) and not supplemented
+        supplemented = has_document_supplement(active, target, observations)
+        assess = isinstance(target, SelectedKnowledgeSources)
+        tried_answer = has_answer_text(active) and (assess or not supplemented)
         if unexpanded and evidence_preparation and job.parent_ref is None and not parameters.structured_records:
-            if target is not None and not tried_answer:
+            if isinstance(target, UploadQuestionSources) and not tried_answer:
                 originals = target.original_citations(observations)
             elif target is None and any(o.tool_ref == "attachment.read" for o in observations):
                 originals = AnswerEvidence.read(observations).attachment_originals(())
@@ -565,26 +566,30 @@ class RuntimeContext:
                     source_labels = (ModelMessage(role=MessageRole.USER, content_text=json.dumps(
                         {"selected_files": labels}, ensure_ascii=False, separators=(",", ":"))),)
                     guidance.append("所选文件名仅用于定位。")
-                if isinstance(target, SelectedKnowledgeSources):
+                if assess:
                     guidance.append("所选文件只限定检索范围。先核对问题所指的对象、限定条件和所问事实。"
                                     "检索可能只命中邻近内容，同一编号也可能对应不同对象。"
                                     "没有原文支持所问事项时，说明本轮未找到依据，省去无关的摘要和引用。")
                 guidance.append("检索范围已限定在所选文件，默认无需传 source_refs。按已读原文核对问题。"
                                 "事实不足时可细化检索，或用 citation_id 读取原文。")
-                assess = isinstance(target, SelectedKnowledgeSources)
-                review_selection = (tried_answer and assess and structured and unexpanded
-                                    and not pending and job.parent_ref is None)
+                # 指定文件只收窄来源。首次读取后仍须允许核查、追问和文件交付。
+                review_selection = (assess and structured and unexpanded and tried_answer
+                                    and not pending and job.parent_ref is None
+                                    and not self.evidence.document_pending(job)
+                                    and self.evidence.confirmed_count_scope is None
+                                    and not self.evidence.check_scope(job))
                 if not parameters.structured_records and (not evidence_preparation or review_selection):
                     upload_originals = originals or target.original_citations(observations)
                     markers_for_view = source_markers(observations, upload_originals)
                     if (structured and markers_for_view and job.parent_ref is None
-                            and (not tried_answer or review_selection)):
+                            and (review_selection if assess else not tried_answer)):
                         view = upload_statement_view(initial_search_calls(job.messages, job.initial_message_count),
                                                      observations, upload_originals, markers_for_view,
                                                      source_scope=target.source_refs, supplemented=supplemented)
                         if view is not None:
                             schema = statement_schema(view.markers, assess_coverage=assess)
-                            if not tried_answer or self.evidence.retry_statement(schema, selected_knowledge=True):
+                            if (not assess or missing_declaration(active)
+                                    or self.evidence.retry_statement(schema, selected_knowledge=True)):
                                 leading_hits = view.leading_hits
                                 response_schema = schema
                     if response_schema or not evidence_preparation:
@@ -592,7 +597,7 @@ class RuntimeContext:
                     if response_schema and assess:
                         # 此次结构化提交没有可调用工具。只说明当前回答格式，补读后再按最新授权投影工具。
                         rules = [_SELECTED_KNOWLEDGE_GUIDANCE]
-                        if review_selection:
+                        if not missing_declaration(active):
                             rules.append("上次声明未采用。请重新核对原文和标记，只选择一种结果。")
                         return replace(clock, messages=(_guidance_message(clock, rules, {}),),
                                        response_schema_json=response_schema, superseded_exchanges=superseded,

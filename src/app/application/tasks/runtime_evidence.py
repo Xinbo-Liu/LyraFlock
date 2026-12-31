@@ -94,17 +94,18 @@ def has_answer_text(messages: tuple[ModelMessage, ...]) -> bool:
     return any(msg.role is MessageRole.ASSISTANT and not msg.tool_calls and msg.content_text for msg in messages)
 
 
-def after_document_read(
+def has_document_supplement(
     messages: tuple[ModelMessage, ...], target: UploadQuestionSources | SelectedKnowledgeSources | None,
     observations: tuple[TaskObservation, ...],
 ) -> bool:
-    """限定单份资料的补读或空名称匹配后的首次内容检索，可凭新原文重新逐项回答。"""
-    if (len(observations) < 2 or observations[-1].status != "success" or not messages
-            or messages[-1].role is not MessageRole.TOOL or messages[-1].tool_ref != observations[-1].tool_ref):
+    """指定单份资料的补读随回执保留，正文被退回不使原文失效。上传仍只认名称无匹配后的即时检索。"""
+    if len(observations) < 2 or observations[-1].status != "success":
         return False
     if isinstance(target, SelectedKnowledgeSources) and len(target.source_refs) == 1:
-        return messages[-1].tool_ref in {"knowledge.read", "knowledge.search"}
-    return (messages[-1].tool_ref == "knowledge.search" and bool(observations[-1].citations)
+        return observations[-1].tool_ref in {"knowledge.read", "knowledge.search"}
+    return (bool(messages) and messages[-1].role is MessageRole.TOOL
+            and messages[-1].tool_ref == observations[-1].tool_ref == "knowledge.search"
+            and bool(observations[-1].citations)
             and only_unmatched_names(observations[:-1]))
 
 
@@ -451,7 +452,7 @@ class RuntimeEvidence:
         """仅在首次声明收到相应校验回执时，返回允许修订一次的模型步骤。"""
         steps = [step for step in self.record.steps
                  if step.round_number == self.record.run.round.number and step.parent_step_ref is None]
-        if len(steps) < 2 or sum(step.kind == "validation" for step in steps) != 1:
+        if len(steps) < 2:
             return None
         model, check = steps[-2:]
         if (check.kind != "validation" or check.state != "completed" or not check.result_json
@@ -468,9 +469,15 @@ class RuntimeEvidence:
             return None
         issues = rejection.get("issues")
         if selected_knowledge:
+            # 缺声明的普通正文也有校验回执。只计实际发送过的同一份陈述合同。
+            if any(step.kind == "model" and read_json_object(step.input_json).get("response_schema_json") == schema
+                   for step in steps[:-2]):
+                return None
             if (rejection.get("category") == "completion_protocol"
                     and issues == [{"code": "source_statement_invalid", "field": "result"}]):
                 return model
+            return None
+        if sum(step.kind == "validation" for step in steps) != 1:
             return None
         if rejection.get("category") == "answer_declaration" and isinstance(issues, list) and issues and all(
             isinstance(item, dict) and item.get("field") == "answer"

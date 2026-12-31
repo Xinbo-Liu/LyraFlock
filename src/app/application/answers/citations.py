@@ -30,9 +30,9 @@ def quote_body(quotes: Iterable[TaskDirectQuote]) -> str:
 
 
 def identifier_tokens(value: str) -> set[str]:
-    """提取带数字的完整标记，避免把编号前缀当成整个编号。"""
+    """提取带数字的完整标记。单个数字也按完整编号匹配，不能借用其他编号或坐标的尾数。"""
     return {word for word in (item.rstrip(".") for item in re.findall(r"[A-Za-z0-9_+./-]+", value))
-            if 2 <= len(word) <= 128 and any(c.isdigit() for c in word)}
+            if len(word) <= 128 and any(c.isdigit() for c in word)}
 
 
 @dataclass(frozen=True, slots=True)

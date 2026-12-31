@@ -165,7 +165,7 @@ async def validate_task_answer(
     decision: TaskAnswerDeclaration | TaskFinish, *,
     observations: tuple[TaskObservation, ...],
     is_root: bool, validator: TaskAnswerValidatorPort | None = None,
-    knowledge_unavailable: bool = False, knowledge_scope_selected: bool = False, knowledge_required: bool = False,
+    knowledge_unavailable: bool = False, disclose_unused_sources: bool = False, knowledge_required: bool = False,
     knowledge_citation_ids: frozenset[str] = frozenset(),
     attachment_refs: tuple[str, ...] = (),
     attachment_labels: Mapping[str, str] | None = None,
@@ -419,8 +419,7 @@ async def validate_task_answer(
         issues.append(TaskValidationIssue(code="document_headings_missing", field=f"document.{field}",
                                           index=heading_index, message=message))
     cards, card_limits = observation_result_cards(observations) if is_root else ((), ())
-    if (knowledge_scope_selected and is_root and requirements and requirements.previous_inputs is not None
-            and plan is None and not (selected or decision.calculations or cards)):
+    if disclose_unused_sources and is_root and plan is None and not (selected or decision.calculations or cards):
         source_note = ("本次回答未采用知识库资料。第三方信息未经核实。" if knowledge_unavailable
                        else "本轮正文未引用外部资料。")
         disclosures = (*disclosures, source_note)
