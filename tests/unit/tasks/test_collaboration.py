@@ -8,13 +8,17 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from app.application.agents.defaults import INITIAL_AGENTS
 from app.application.agents.directory import AgentError
+from app.application.collaboration.access import CollaborationAccess
 from app.application.collaboration.execution import BranchExecution, permits_document
 from app.application.collaboration.models import GroupRecord
 from app.application.collaboration.scheduler import CollaborationScheduler
+from app.application.collaboration.service import CollaborationService
 from app.application.collaboration.state import control, evaluate, next_delay
 from app.application.storage_errors import StorageCommitOutcomeUnknown
 from app.application.tasks.errors import TaskDependencyUnavailable
+from app.application.tasks.history import TaskHistoryEntry
 from app.application.tasks.models import TaskOwner, TaskState
 from app.application.tasks.policy import DEFAULT_RUNTIME_CONFIGURATION
 from app.schemas.agents import AgentIdentity
@@ -27,6 +31,7 @@ from app.schemas.collaboration import (
 )
 from app.schemas.collaboration_message import BranchAddress, BranchReceipt, BranchStage
 from app.schemas.conversation import WorkbenchMessageCreate
+from tests.identity_access_test_support import build_test_workbench_context
 
 pytestmark = pytest.mark.unit
 
@@ -143,6 +148,41 @@ def test_optional_failure_skips_but_revocation_does_not() -> None:
     branch.reason = "execution_failed"
     evaluate(record)
     assert record.view.missing == ["draft"] and record.node("draft").state == "skipped"
+
+
+@pytest.mark.anyio
+async def test_draft_requires_current_conversation_and_published_history() -> None:
+    """规划和受理共用原授权入口，只有读取受限草稿时加载会话范围并核对正式结果。"""
+    context = build_test_workbench_context("A" * 22)
+    record = _group()
+    record.node("draft").state = "failed"
+    other = record.node("other")
+    other.state, other.task_ref, other.round_number, other.task_revision = "completed", "task_ok", 1, 5
+    evaluate(record)
+    conversations = Mock(prepare_message_execution=AsyncMock(return_value=context))
+    conversations.agent_directory.resolve = AsyncMock(return_value=INITIAL_AGENTS["writing"])
+    now = datetime.now(UTC)
+    tasks = AsyncMock()
+    tasks.get.return_value = SimpleNamespace(
+        conversation_id=record.view.conversation_id, state=TaskState.COMPLETED,
+        round=SimpleNamespace(number=1), revision=5, updated_at=now,
+        result=SimpleNamespace(text="已核对。", partial_reason=None),
+    )
+    access = CollaborationAccess(conversations, tasks, Mock(runtime=None))
+    repository = AsyncMock()
+    repository.get.return_value = record
+    queries = AsyncMock()
+    queries.get_conversation_context.return_value = None
+    service = CollaborationService(Mock(), repository, access, Mock(), queries=queries, mode="manual")
+    assert not (await service.get(context, record.view.conversation_id, record.view.group_ref)).drafts
+    tasks.history_entry.assert_not_awaited()
+    queries.get_conversation_context.return_value = SimpleNamespace(conversation=SimpleNamespace(knowledge_scope=None))
+    tasks.history_entry.return_value = TaskHistoryEntry("已核对。", (), now, state_only=True)
+    assert not (await service.get(context, record.view.conversation_id, record.view.group_ref)).drafts
+    tasks.history_entry.assert_awaited_once()
+    tasks.history_entry.return_value = TaskHistoryEntry("已核对。", (), now)
+    detail = await service.get(context, record.view.conversation_id, record.view.group_ref)
+    assert detail.drafts[0].sources == {"other": "已核对。"}
 
 
 @pytest.mark.parametrize("reason", ["membership_revoked", "grant_expired", "dependency_unavailable"])

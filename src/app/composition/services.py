@@ -310,14 +310,15 @@ def build_conversation_services(
                                         actor_for=http_message_actor),
             workbench_execution_identity, tasks=task_service,
         )
-        access = CollaborationAccess(conversation, task_service, task_authorization, active_async_store)
+        access = CollaborationAccess(conversation, task_service, task_authorization)
         # 与普通任务共用同一额度。规划只拿模型端口，不持有任务执行器。
         planner = AutomaticPlanner(
             PostgresPlanningJournal(active_store.database), access,
             PlanningModel(gateways[0], model_configuration, model_slots, model_timeout),
         )
         collaboration = CollaborationService(
-            scheduler, repository, access, planner, mode=plan.conversation.workbench_collaboration_mode,
+            scheduler, repository, access, planner, queries=active_async_store,
+            mode=plan.conversation.workbench_collaboration_mode,
         )
         _register_runtime_resource(runtime_resources, scheduler)
     return ConversationServices(conversation, task_service, collaboration)
