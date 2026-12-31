@@ -63,6 +63,7 @@ def test_large_directory_requires_explicit_participants_before_dispatch(
         assert model.generate_turn.await_count == 0
 
         async def answer(request: ModelRequest) -> ModelTurn:
+            """显式指定后只有该角色进入规划请求。"""
             assert [c["名称"] for c in json.loads(request.messages[1].content_text)["候选人"]] == ["审校员24"]
             return await _respond('{"decision":{"steps":[{"agent":1,"goal":"核对简报"}]}}')
 

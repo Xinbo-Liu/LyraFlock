@@ -11,6 +11,8 @@ from app.schemas.common import StrictSchema
 from app.schemas.message_knowledge import ConversationMessageKnowledge
 from app.schemas.model_configuration import ModelProfileSelection
 
+PLANNING_CANDIDATE_LIMIT = 24
+
 
 class PlanningRequest(StrictSchema):
     """一条操作最多触发一次无工具规划。指定参与者即白名单，保留的步骤不可被模型改写。"""
@@ -58,7 +60,7 @@ class PlanningResult(StrictSchema):
 class PlannedStep(StrictSchema):
     """单次无工具模型调用使用顺序号匹配候选和前置，不允许模型构造稳定引用。"""
 
-    agent: int = Field(ge=1, le=24, strict=True)
+    agent: int = Field(ge=1, le=PLANNING_CANDIDATE_LIMIT, strict=True)
     goal: StepText
     needs: list[int] = Field(default_factory=list, max_length=5)
     files: list[int] = Field(default_factory=list, max_length=24)

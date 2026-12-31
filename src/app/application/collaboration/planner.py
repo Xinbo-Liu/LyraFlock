@@ -21,7 +21,7 @@ from app.application.tasks.authorization import task_identity_reference, task_ow
 from app.application.tasks.errors import TaskAuthorizationDenied, TaskDependencyUnavailable
 from app.schemas.agents import AgentChoice
 from app.schemas.context import TrustedContext
-from app.schemas.planning import PlanningRequest, PlanningResult
+from app.schemas.planning import PLANNING_CANDIDATE_LIMIT, PlanningRequest, PlanningResult
 
 
 class AutomaticPlanner:
@@ -51,7 +51,7 @@ class AutomaticPlanner:
         if directory is None:
             raise AgentError("collaboration_unavailable", 503)
         explicit = command.participants
-        required = list(explicit) + [step.agent for step in command.fixed]
+        required = explicit or [step.agent for step in command.fixed]
         candidates: list[Candidate] = []
         for card in await directory.catalog(AgentActor.from_context(context)):
             profile = card.published_profile
@@ -64,7 +64,8 @@ class AutomaticPlanner:
                 continue
             attachments = bool(card.published_usage and card.published_usage.allow_attachments)
             candidates.append(Candidate(choice, profile, attachments))
-        if any(choice not in [option.choice for option in candidates] for choice in required):
+        available = [option.choice for option in candidates]
+        if any(choice not in available for choice in required):
             raise AgentError("collaboration_agent_denied", 403)
         candidates.sort(key=lambda c: required.index(c.choice) if c.choice in required else len(required))
         return candidates
@@ -93,8 +94,8 @@ class AutomaticPlanner:
         """二次授权覆盖模型排队等待。解析或权限失败时不派发任何图内任务。"""
         if not choices:
             return PlanningResult(status="manual", reason="no_candidates")
-        # 规划工具只能引用前 24 个序号。先让用户缩小范围，避免按姓名命中或目录顺序丢掉可用专长。
-        if len(choices) > 24:
+        # 超出提案可引用的序号范围时，请用户限定参与者，保留完整的候选选择权。
+        if len(choices) > PLANNING_CANDIDATE_LIMIT:
             return PlanningResult(status="manual", reason="plan_too_large")
         sent = False
 
