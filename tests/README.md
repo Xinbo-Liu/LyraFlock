@@ -430,7 +430,7 @@ CI 检查点只保留跳过状态。一端的 skip 不证明另一端已经执�
     - [test\_idempotency\_execution\_lease.py](unit/conversation/test_idempotency_execution_lease.py) — 消息幂等执行租约在内存与 Postgres Store 全部写路径上的共同边界测试。
     - [test\_knowledge\_external\_inventory.py](unit/conversation/test_knowledge_external_inventory.py) — 外部观察绑定原运行实例；停止进程、过期观察和未知卷文件不能形成在线清退证明。
     - [test\_knowledge\_scope.py](unit/conversation/test_knowledge_scope.py) — 验证会话创建准入及消息、独立任务的资料范围，不依赖 PostgreSQL 或模型。
-    - [test\_long\_conversation\_recall.py](unit/conversation/test_long_conversation_recall.py) — 从升级前仅有的会话原消息启动独立新任务，分别检验实际模型输入与最终答复。
+    - [test\_long\_conversation\_recall.py](unit/conversation/test_long_conversation_recall.py) — 核对长会话中的原话回读、授权范围、模型输入和最终答复。
     - [test\_material\_integration.py](unit/conversation/test_material_integration.py) — 真实集成材料门禁单元测试。
     - [test\_message\_execution.py](unit/conversation/test_message_execution.py) — 消息执行协调器的顺序、心跳、截止时间和治理键测试。
     - [test\_operation\_conversation\_admission.py](unit/conversation/test_operation_conversation_admission.py) — 内部作业真实会话与受理审计的 PostgreSQL 原子合同。

@@ -4,6 +4,7 @@ import re
 import unicodedata
 from hashlib import sha256
 
+from app.application.answers.citations import identifier_tokens
 from app.application.answers.instructions import user_instructions
 from app.application.answers.settings import matches_setting, setting_key, setting_sequence
 from app.application.conversation.contracts import AgreementSource, StoredMessage
@@ -12,7 +13,7 @@ from app.schemas.limits import USER_MESSAGE_TEXT_MAX_CHARS
 
 AGREEMENT_INDEX_KIND = "user_agreement_index_v1"
 INDEX_BATCH = 128
-# 只标出用户主动登记、替换或撤回的表述，不从问句、助手答案或附件中推导业务事实。
+# 用于检索无字段键的候选原话，命中不证明用户已经设定或撤回了约定。
 _DECLARATION = re.compile(
     r"记(?:住|下)|约定|约好|规定为|设(?:为|置为)|定为|采用|以.{1,45}为准|统一(?:用|按|为)|"
     r"更正|修正|改(?:为|成|用)|调整为|取代|作废|撤(?:销|回)|取消|不再(?:使用|采用|适用)|"
@@ -47,17 +48,23 @@ def term_prefixes(text: str, keys: set[str]) -> tuple[str, ...]:
 
 
 def agreement_fields(message: StoredMessage) -> set[str] | None:
-    """返回可回读的用户陈述的字段键。普通约定为空集，问句、补答等无效来源返回 None。"""
+    """显式设置返回字段键，普通原话候选返回空集，排除的消息返回 None。"""
     text = message.content_text
     if (message.role is not MessageRole.USER or message.finish_reason is not MessageFinishReason.COMPLETED
             or message.display.attachments or message.reply_to_question or not text
             or len(text) > USER_MESSAGE_TEXT_MAX_CHARS):
         return None
-    # 只筛选候选陈述。命中后仍回读完整原消息，保留原始顺序及限定。
-    statements = [s for s in user_instructions(text, split_clauses=False) if not _QUESTION.search(s)]
+    statements = [s for s in user_instructions(text, split_clauses=False, retain_question_prefix=True)
+                  if not _QUESTION.search(s)]
     changed = {setting_key(scope, field) for scope, field, _ in setting_sequence(statements)}
-    ordinary = any(_DECLARATION.search(re.split("[,，]", s, maxsplit=1)[0]) for s in statements)
-    return changed if changed or ordinary else None
+    if changed:
+        return changed
+    # 编号能定位原话，无需用户另写登记指令。没有字段键的候选不提供可直接沿用的字段值。
+    for statement in statements:
+        if (_DECLARATION.search(re.split("[,，]", statement, maxsplit=1)[0])
+                or any(c.isalpha() for token in identifier_tokens(statement) for c in token)):
+            return set()
+    return None
 
 
 _VERSION_POINT = re.compile(r"最[初早]|起初|后来|(?:登记|设定|设置|变更|修改|调整)(?:之[初前后]|时|前|后)")

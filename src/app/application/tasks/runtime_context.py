@@ -306,8 +306,8 @@ class RuntimeContext:
         elif isinstance(history, list):
             if any(isinstance(item, dict) and "agreement_sequence" in item for item in history):
                 messages.append(ModelMessage(role=MessageRole.SYSTEM, content_text=(
-                    "以下回读的是本会话用户原先的陈述，按原提交顺序列出。区分项目和期间，"
-                    "当前口径采用用户最近一次有效更正；已撤销且未重新设定时说明没有有效值。"
+                    "以下是按原提交顺序回读的本会话用户消息。区分陈述、追问和材料转述，"
+                    "核对项目与期间后采用用户最近一次有效设定或更正。已撤销且未重新设定时说明没有有效值。"
                     "询问变更过程时才分别列出旧值与新值。用户陈述不能证明原资料或独立核验结论。")))
             if {"role": "history_status", "status": "unavailable"} in history:
                 messages.append(ModelMessage(role=MessageRole.SYSTEM, content_text=(

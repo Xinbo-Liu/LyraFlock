@@ -19,7 +19,7 @@ from app.infrastructure.postgres import PostgresTransaction
 from app.infrastructure.task_locks import lock_knowledge_projection
 from app.infrastructure.task_metadata_sql import PARENT_CONVERSATION_SQL, TASK_CONVERSATION_SQL
 
-_CURSOR = "agreement.v4.cursor"
+_CURSOR = "agreement.v5.cursor"
 _CURSOR_QUERY = """SELECT (fact_payload_json::json->'payload'->>'sequence')::bigint AS seq
     FROM session_facts WHERE authorization_space_ref=%s AND conversation_id=%s
     AND fact_key=%s AND fact_kind=%s"""
@@ -29,7 +29,7 @@ _HITS_FOR_TERM = """SELECT fact_payload_json::json->'payload'->>'message_id' AS 
       AND fact_key>=terms.prefix AND fact_key<=terms.prefix||%s"""
 
 async def _index_next_messages(connection: PostgresTransaction, space: str, conversation: str, through: int) -> bool:
-    """一次最多推进一页；词项和游标同事务提交，崩溃、重放及迟到写都沿逻辑序号收口。"""
+    """按用户消息序号推进一页，同一事务写入词项和游标。没有后续消息或已到读取上界时返回真。"""
     cursor = await connection.fetch_one(_CURSOR_QUERY, (space, conversation, _CURSOR, AGREEMENT_INDEX_KIND))
     last = -1 if cursor is None else int(cursor["seq"])
     if last >= through:
