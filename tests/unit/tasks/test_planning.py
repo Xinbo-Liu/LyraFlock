@@ -66,6 +66,20 @@ def test_truncated_turn_cannot_create_plan() -> None:
         to_plan(_request(), _CANDIDATES, turn)
 
 
+@pytest.mark.parametrize(("has_space", "selected"), [(False, False), (True, False), (True, True)])
+def test_planning_distinguishes_selected_knowledge_from_attachments(has_space: bool, selected: bool) -> None:
+    """规划可分配已选资料的查阅工作，不能获得资料标识或把资料当作附件。"""
+    space = "019540a3-13ab-76ef-ba53-ea8ffc832971"
+    source = "019540a3-13ab-76ef-ba53-ea8ffc832972"
+    knowledge = ConversationMessageKnowledge(space_ref=space if has_space else None,
+                                            source_refs=[source] if selected else [])
+    text = build_request(_request(knowledge=knowledge), _CANDIDATES, [], "trc_planning").messages[1].content_text
+    payload = json.loads(text)
+    assert payload["已指定知识范围"] is has_space
+    assert payload["已选知识资料数"] == int(selected)
+    assert payload["附件"] == [] and space not in text and source not in text
+
+
 def test_fixed_step_and_explicit_candidates_come_only_from_user() -> None:
     """保留原版角色、前置及附件归属，模型既不能覆盖原键也不能增加执行能力。"""
     first = CollaborationStep(key="auto_2", agent=_WRITER, goal="确认排练安排", attachment_refs=["att_original"])
