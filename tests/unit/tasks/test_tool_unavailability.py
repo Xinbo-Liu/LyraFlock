@@ -296,7 +296,7 @@ async def test_corrected_search_projects_rows_from_the_current_receipt(resume: b
         ids = schema["$defs"]["TableSelection"]["properties"]["citation_id"]["enum"]
         assert set(ids) == {f"r{lookup.calls}_0", f"r{lookup.calls}_1"}
         return native_tool_turn(("task.prepare_answer", {
-            "rows": [{"citation_id": ref, "cells": ["A2", "B2"]} for ref in ids],
+            "rows": [{"citation_id": ref, "columns": ["B2"], "cells": ["A2", "B2"]} for ref in ids],
         }))
 
     lookup = Rows(find_rows)

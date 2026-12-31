@@ -3,7 +3,7 @@
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from pydantic import JsonValue
 
@@ -40,10 +40,13 @@ class TableSelectionError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class TableSelection:
-    """同一条已读表格原行中的对象格和所需数据格，不填表头坐标。"""
+    """每个对象单独确定所问列，再从同一原行选取对象格和对应的数据格。"""
 
     citation_id: str
     cells: tuple[str, ...]
+    columns: tuple[str, ...] = field(default=(), metadata={
+        "description": "逐项列出该对象要回答的表头地址，无表头时用本行数据格地址。比较项全部列出，排除项不列。"
+    })
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,7 +242,7 @@ def _field_selection(
     fields: dict[str, str], answers: set[str], values: dict[str, str], matching: set[str],
     question: str, addressed: set[str],
 ) -> tuple[set[str], str]:
-    """返回已选读数中核对量纲的列和原行歧义。表头出现在问题中不代表用户要求选取该列。"""
+    """只在已选列中核对量纲和原行歧义。表头出现在问题中不代表该列必选。"""
     if not answers:
         return set(), "当前只能核对对象，尚未定位答复字段。请确认要查的列。"
     labels: dict[str, set[str]] = defaultdict(set)
@@ -281,7 +284,7 @@ def _field_selection(
 
 def review_table(
     decision: TaskAnswerDeclaration, rows: Mapping[str, ReadRow | None], statements: tuple[str, ...],
-    calculated_refs: set[str],
+    calculated_refs: set[str], selections: tuple[TableSelection, ...] = (),
 ) -> tuple[TaskValidationIssue | None, str]:
     """智能体选择相关列。核验原行、显式约束和原格摘录，不用用户是否逐字复述表头判断语义。"""
     gap = ""
@@ -290,6 +293,8 @@ def review_table(
     requested = explicit_dimensions(original)
     codes = identifier_tokens(question)
     object_codes = {key for key in codes if any(c.isalpha() for c in key)}
+    if selections and tuple(s.citation_id for s in selections) != decision.citation_ids:
+        raise ValueError("task_answer_selection_mismatch")
     adopted: list[TaskDirectQuote] = []
     for index, ref in enumerate(decision.citation_ids):
         if ref not in rows:
@@ -303,12 +308,17 @@ def review_table(
             continue  # 派生量另按原回执中的输入、值和量纲核验。
         addresses = {text: addr for addr, text in row.values.items()}
         cells = tuple(addresses[q.text] for q in quotes if q.text in addresses)
-        if (not cells or len(cells) != len(set(cells))
+        if (not cells or len(cells) != len(set(cells)) or selections and selections[index].cells != cells
                 or row.quotes(TableSelection(ref, cells)) != quotes):
             return TaskValidationIssue(code="table_record_required", field="direct_quotes", index=index,
                 message="请按原行选取对象格和数据格。每个地址须属于对应 citation_id，不可把不同记录拼在一起。"), ""
+        # 先按本行参照投影所问列。问句也可能含待确认的原值，不能再把该格当作对象或筛选条件。
+        fields = {addr: row.headers.get(pos[1], "") for addr in row.values if (pos := xlsx_cell_origin_v1(addr))}
+        scope = selections[index].columns if selections else ()
+        projected = {header.partition(" · ")[0] or cell: cell for cell, header in fields.items()}
+        required = {projected[column] for column in scope if column in projected}
         keys = {addr: text.partition(" · ")[2].strip().casefold() for addr, text in row.values.items()}
-        matching = {addr for addr, value in keys.items()
+        matching = {addr for addr, value in keys.items() if addr not in required
                     if value in (codes if identifier_tokens(value) == {value} else question)}
         subjects = {c for c in matching if not object_codes or keys[c] in object_codes}
         if not subjects.intersection(cells):
@@ -317,15 +327,21 @@ def review_table(
                 hint = "请核对本行与原问一致的地址 " + "、".join(sorted(subjects)[:8]) + "，确认后重新选格。"
             return TaskValidationIssue(code="table_subject_mismatch", field="direct_quotes", index=index,
                 message="所选原行缺少与问题对应的对象格。" + hint), ""
-        fields = {addr: row.headers.get(pos[1], "") for addr in row.values if (pos := xlsx_cell_origin_v1(addr))}
-        # 表头可能嵌在另一列名中，也可能属于别的对象或排除项。只按真实地址要求覆盖本行原格。
+        answers = set(cells) - matching
         positions = codes - set(keys.values())
         addressed = {cell for cell, header in fields.items() if cell.casefold() in positions
                      or header.partition(" · ")[0].casefold() in positions}
-        if not addressed.issubset(cells):
+        if scope:
+            if len(required) != len(scope) or required != answers:
+                return TaskValidationIssue(code="table_field_mismatch", field="direct_quotes", index=index,
+                    message="所问列与本行数据格不一致。请逐项核对 columns 的表头与 cells 的同列原格。"), ""
+            # 坐标也可能属于排除项或其他对象，只为已选列消歧，无法独立判断智能体是否漏报语义需求。
+            addressed.intersection_update(answers)
+        elif not addressed.issubset(cells):
+            # 旧回执没有逐行范围，继续核对原来必须覆盖的真实坐标。
             return TaskValidationIssue(code="table_field_mismatch", field="direct_quotes", index=index,
                 message="所选记录未覆盖问题明示的地址。请核对本行数据格和同列参照的位置。"), ""
-        targets, uncertainty = _field_selection(fields, set(cells) - matching, keys, matching, question, addressed)
+        targets, uncertainty = _field_selection(fields, answers, keys, matching, question, addressed)
         dimensions: set[str] = set()
         for cell in cells:
             header = fields[cell]

@@ -132,6 +132,12 @@ def control_tool[T](reference: str, description: str, adapter: TypeAdapter[T]) -
     for name in ("TaskDirectQuote", "AnswerCheck", "TaskCalculation", "TableSelection"):
         if name in schema.get("$defs", {}):
             schema["$defs"][name]["additionalProperties"] = False
+    if reference == "task.prepare_answer":
+        # 旧调用仍可解码，新的表格选择须在本轮同时提交所问范围。
+        row = schema["$defs"]["TableSelection"]
+        row["properties"]["columns"].pop("default", None)
+        row["properties"]["columns"]["minItems"] = 1
+        row["required"].append("columns")
     if reference == "task.prepare_document":
         fields.pop("rows")
         fields.pop("quotes_only")
@@ -153,7 +159,7 @@ def control_tool[T](reference: str, description: str, adapter: TypeAdapter[T]) -
         parameters=schema, result_contract="runtime_result",
         operations=(ToolOperation("execute", effect="runtime_control", recovery="safe_retry"),))
     if reference == "task.prepare_answer":
-        return replace(tool, contract_version=9)
+        return replace(tool, contract_version=10)
     return replace(tool, contract_version=5) if reference == "task.prepare_document" else tool
 
 

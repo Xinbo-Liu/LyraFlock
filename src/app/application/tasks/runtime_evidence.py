@@ -1,7 +1,7 @@
 """从原轮问答、工具回执和实际派发合同确定可用依据。"""
 
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import cached_property
 from itertools import dropwhile
 
@@ -28,7 +28,7 @@ from app.application.answers.evidence import (
     requires_answer_declaration,
 )
 from app.application.answers.policy import AnswerPolicy, AnswerReview
-from app.application.answers.table_evidence import ReadRow
+from app.application.answers.table_evidence import ReadRow, TableSelection
 from app.application.answers.visual_evidence import visual_readings
 from app.application.auth.task_identity_models import TaskWorkbenchUploadGrant
 from app.application.collaboration.execution import BranchExecution
@@ -203,8 +203,18 @@ def visual_selection(call: ToolCall, item: TaskObservation) -> TaskAnswerDeclara
     return TaskAnswerDeclaration(citation_ids=tuple(readings))
 
 
-def answer_preparation(job: RuntimeJob, observations: tuple[TaskObservation, ...]) -> tuple[int, str, bool] | None:
-    """沿成功准备的调用与回执恢复正文和完整标志；校验退回后不沿用旧稿。"""
+@dataclass(frozen=True, slots=True)
+class PreparedAnswer:
+    """已核对调用与回执的同轮答复信息。"""
+
+    receipt_index: int
+    prefix: str
+    complete: bool
+    rows: tuple[TableSelection, ...] = ()
+
+
+def answer_preparation(job: RuntimeJob, observations: tuple[TaskObservation, ...]) -> PreparedAnswer | None:
+    """从同一条成功调用恢复正文、完整标志和选列声明，校验退回后不沿用旧稿。"""
     if job.response_context_json is None:
         return None
     declaration = read_task_answer_declaration(job.response_context_json)
@@ -217,7 +227,7 @@ def answer_preparation(job: RuntimeJob, observations: tuple[TaskObservation, ...
         if (item.observation_ref != record.attempt_ref or item not in observations
                 or visual_selection(record.call, item) != declaration):
             raise RuntimeError("task_answer_preparation_invalid")
-        return len(job.messages) - 1, "", False
+        return PreparedAnswer(len(job.messages) - 1, "", False)
     for index in range(len(job.messages) - 2, job.initial_message_count - 1, -1):
         message = job.messages[index]
         if not any(call.tool_ref in PREPARATIONS for call in message.tool_calls):
@@ -231,7 +241,7 @@ def answer_preparation(job: RuntimeJob, observations: tuple[TaskObservation, ...
             raise RuntimeError("task_answer_preparation_invalid")
         has_body = bool(message.content_text.strip())
         prefix = message.content_text if has_body and not preparation.body_complete else ""
-        return index + 1, prefix, has_body and preparation.body_complete
+        return PreparedAnswer(index + 1, prefix, has_body and preparation.body_complete, preparation.rows)
     return None
 
 

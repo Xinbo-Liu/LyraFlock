@@ -50,7 +50,7 @@ from app.application.answers.inline_sources import (
 )
 from app.application.answers.policy import AnswerReview
 from app.application.answers.quantities import may_contain_quantity, quantity_issue
-from app.application.answers.table_evidence import TableSelectionError, read_rows
+from app.application.answers.table_evidence import TableSelection, TableSelectionError, read_rows
 from app.application.answers.visual_evidence import visual_body, visual_readings
 from app.application.collaboration.execution import permits_document
 from app.application.tasks.answer_draft import (
@@ -247,7 +247,7 @@ class RuntimeAnswers:
             identity = observation_digest([source.space_ref, source.source_ref, source.source_version_ref,
                                            source.sheet, source.row, current.excerpts])
             detail["source_identity"] = identity
-            attempt = observation_digest([identity, sorted(selection.cells)])
+            attempt = observation_digest([identity, sorted(selection.cells), sorted(selection.columns)])
         return self.reject(job, call.tool_ref, {}, category="answer_declaration", issues=[detail],
                             message=message, attempt=attempt, input_field=str(field))
 
@@ -326,7 +326,7 @@ class RuntimeAnswers:
                     issues=[{"code": "citation_required", "field": "citation_ids"}],
                     message="请保留仍采用的依据。撤回结论时请在 limitations 写明限制。")
         review = self.evidence.answer_review(job, observations, document=decision.document is not None)
-        _, issues = await validate_task_answer(decision, observations=observations,
+        _, issues = await validate_task_answer(decision, observations=observations, table_selections=preparation.rows,
                                                is_root=job.parent_ref is None, review=review)
         if issues:
             security = any(issue.rule_id for issue in issues)
@@ -400,7 +400,7 @@ class RuntimeAnswers:
             if not protected and not draft_revision_request(job.messages[-1]):
                 prepared = answer_preparation(job, observations)
                 publisher = AnswerDraftPublisher(self.journal.write_answer_stream, reference, check,
-                    retained_prefix=prepared[1] if prepared else "", observation=self.journal.answer_observation)
+                    retained_prefix=prepared.prefix if prepared else "", observation=self.journal.answer_observation)
             self._drafts[reference] = publisher
         publisher = self._drafts[reference]
         if publisher is not None:
@@ -615,11 +615,11 @@ class RuntimeAnswers:
         name_only = declaration == TaskAnswerDeclaration() and only_unmatched_names(observations)
         record_answer = bool(message.tool_calls and prepared and self.prepared_without_text(job)
                              and not name_only and not uses_check_layout(declaration))
-        if (message.tool_calls and prepared is not None and not prepared[2]
+        if (message.tool_calls and prepared is not None and not prepared.complete
                 and not uses_check_layout(declaration) and not name_only and not record_answer):
             return ToolResult("答复开头已保存，尚待核验。请按准备结果中的开头继续补齐正文，不重复开头；"
                               "前后合并后须能独立回答原问题。", response_context_json=job.response_context_json)
-        prefix = prepared[1] if prepared is not None and not message.tool_calls else ""
+        prefix = prepared.prefix if prepared is not None and not message.tool_calls else ""
         body_text = prepared_answer_body(prefix, message.content_text)
         editable_document = root and declaration is not None and declaration.document is not None
         reference = self.journal.active_models[job.job_ref]
@@ -659,7 +659,7 @@ class RuntimeAnswers:
         requirements = review.requirements
         if uses_check_layout(declaration) or name_only or record_answer:
             prepared_call = message.tool_calls[0] if len(message.tool_calls) == 1 else None
-            if prepared is None or prepared_call is None or job.messages[prepared[0] - 1] != message:
+            if prepared is None or prepared_call is None or job.messages[prepared.receipt_index - 1] != message:
                 raise ValueError("task_answer_preparation_invalid")
             if record_answer:
                 answer_text = (visual_body(declaration, visual_readings(observations))
@@ -718,6 +718,7 @@ class RuntimeAnswers:
             job, call, decision, observations, review, publisher, body_text,
             knowledge_unavailable=knowledge_unavailable, knowledge_citation_ids=knowledge_citation_ids,
             name_only=name_only, editable_document=editable_document, revised=assembled or revision is not None,
+            table_selections=prepared.rows if prepared else (),
             can_read_attachments=can_read_attachments,
         )
 
@@ -725,6 +726,7 @@ class RuntimeAnswers:
         self, job: RuntimeJob, call: ToolCall, decision: TaskFinish, observations: tuple[TaskObservation, ...],
         review: AnswerReview, publisher: AnswerDraftPublisher | None, body_text: str, *,
         knowledge_unavailable: bool, knowledge_citation_ids: frozenset[str], name_only: bool,
+        table_selections: tuple[TableSelection, ...],
         editable_document: bool, revised: bool, can_read_attachments: Callable[[], bool],
     ) -> ToolResult:
         """正式校验过程中保留计时、失败反馈与草稿发布顺序。"""
@@ -735,7 +737,7 @@ class RuntimeAnswers:
         started = try_monotonic_start_ns()
         try:
             branch = self.evidence.branch if root else None
-            validate = partial(validate_task_answer, observations=observations,
+            validate = partial(validate_task_answer, observations=observations, table_selections=table_selections,
                 branch=branch.summary if branch is not None else None,
                 is_root=job.parent_ref is None, validator=self.validator, knowledge_unavailable=knowledge_unavailable,
                 knowledge_required=(root and not name_only

@@ -64,6 +64,7 @@ from app.application.tasks.runtime_evidence import (
     NAME_FILTER_GUIDANCE,
     PARAPHRASE_ONLY,
     STATEMENT_FORMS,
+    PreparedAnswer,
     RuntimeEvidence,
     after_document_read,
     answer_preparation,
@@ -224,9 +225,9 @@ def _preparation_guidance(
                         "若并列文字原文一并提供 direct_quotes，不另写正文。"
                         "位置只采用同一画面有定位依据的条目，不自行推断。仍需辨认时可继续读取。")
     elif parameters.tables:
-        guidance.append("按表格作答用 task.prepare_answer 的 rows 声明 citation_id 和 cells。"
-                        "每个对象单独选行，cells 必须同时包含本行的对象标识格和所问值的数据格，必要时附本行限定条件格。"
-                        "比较时选齐各项，排除项不选。系统自动回读表头，不填表头地址。"
+        guidance.append("按表格作答用 task.prepare_answer 的 rows，每个对象单独选 citation_id。"
+                        "先按原问把所问列的表头地址列入 columns，缺表头时用本行数据格地址。比较项选齐，排除项不选。"
+                        "cells 只填本行对象标识格、各所问列对应的数据格和必要的限定条件格，不填表头。"
                         "不附正文。缺少依据时补读或说明限制，口径不明时请用户确认。")
     elif no_evidence:
         guidance.append("信息充分时调用 task.prepare_answer 确认交付。可同次写完整正文并设 body_complete=true，"
@@ -388,7 +389,7 @@ class RuntimeContext:
         parameters = self._parameters(job, clock, observations, available)
         clock = parameters.context
         prepared = answer_preparation(job, observations)
-        superseded = superseded_drafts(job, renewed_at=prepared[0] - 1 if prepared else 0)
+        superseded = superseded_drafts(job, renewed_at=prepared.receipt_index - 1 if prepared else 0)
         if job.response_context_json is not None:
             return self._writing_context(job, clock, observations, prepared, superseded)
         business = tuple(spec for spec in definitions if spec.read_only)
@@ -719,7 +720,7 @@ class RuntimeContext:
 
     def _writing_context(
         self, job: RuntimeJob, clock: ModelRequestContext, observations: tuple[TaskObservation, ...],
-        prepared: tuple[int, str, bool] | None, superseded: frozenset[int],
+        prepared: PreparedAnswer | None, superseded: frozenset[int],
     ) -> ModelRequestContext:
         """重送已声明的依据和稿件开头，按实际支持的输出方式投影提纲。"""
         run = self.record.run
@@ -739,7 +740,7 @@ class RuntimeContext:
             writing += ("算式保留原文数值和单位，用对应的 answer_marker 标明每个输入的来源。"
                         "已确认的计算结果与原文共享这些出处，不另编脚注。")
         if prepared is not None:
-            index, prefix, _ = prepared
+            index, prefix = prepared.receipt_index, prepared.prefix
             superseded |= frozenset(i for i in range(job.initial_message_count, index - 1)
                 if job.messages[i].tool_calls and all(
                     call.tool_ref in PREPARATIONS or call.tool_ref == EXPAND_TOOLS.tool_ref

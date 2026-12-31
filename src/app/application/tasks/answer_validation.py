@@ -45,7 +45,7 @@ from app.application.answers.evidence import (
 )
 from app.application.answers.policy import AnswerReview
 from app.application.answers.quantities import quantity_issue
-from app.application.answers.table_evidence import read_rows, review_table
+from app.application.answers.table_evidence import TableSelection, read_rows, review_table
 from app.application.answers.visual_evidence import visual_issue, visual_readings
 from app.application.collaboration.delivery import calendar_issue, delivery_limits
 from app.application.tasks.ports import TaskAnswerValidatorPort
@@ -166,6 +166,7 @@ async def validate_task_answer(
     attachment_refs: tuple[str, ...] = (),
     attachment_labels: Mapping[str, str] | None = None,
     review: AnswerReview | None = None,
+    table_selections: tuple[TableSelection, ...] = (),
     user_statements: tuple[str, ...] = (),
     branch: BranchSummary | None = None,
 ) -> tuple[TaskAnswer | None, tuple[TaskValidationIssue, ...]]:
@@ -374,7 +375,7 @@ async def validate_task_answer(
     calculated_refs = {ref for calculation in adopted_calculations for ref in calculation.citation_ids}
     if issue := visual_issue(decision, visual_readings(observations)):
         return None, (issue,)
-    issue, table_gap = review_table(decision, rows, statements, calculated_refs)
+    issue, table_gap = review_table(decision, rows, statements, calculated_refs, table_selections)
     if issue:
         return None, (issue,)
     if any(q.citation_id in rows for q in decision.direct_quotes):
