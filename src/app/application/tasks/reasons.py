@@ -12,7 +12,7 @@ _PUBLIC_REASONS = frozenset({
     *TASK_RECOVERY_REASONS, *TASK_DELIVERY_GAPS, "user_input", "transient_recovery",
     "authorization_revoked", "deadline_exhausted", "model_calls_exhausted", "tool_calls_exhausted",
     "delegations_exhausted", "active_children_exhausted", "model_not_dispatched", "model_result_unknown",
-    "model_response_invalid",
+    "model_response_invalid", "web_review_required",
     "tool_result_unknown", "result_unknown", "model_input_too_large", "runtime_blocked", "execution_failed",
     "repeated_invalid_output", "repeated_invalid_tool_arguments", "model_configuration_unavailable",
     "repeated_tool_unavailable", "knowledge_version_unavailable", "waiting_for_uploads",

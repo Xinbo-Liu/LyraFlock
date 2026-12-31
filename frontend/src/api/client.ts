@@ -33,6 +33,12 @@ export type OcrSelection = components['schemas']['OcrExecutionSelection'];
 export type OcrPluginConfiguration = components['schemas']['OcrPluginConfiguration'];
 
 export type BootstrapData = components['schemas']['BusinessWorkbenchBootstrapData'];
+export type WebCapabilities = NonNullable<BootstrapData['web']>;
+export type MessageWeb = NonNullable<components['schemas']['WorkbenchMessageCreate']['web']>;
+type TaskWebEnvelope = operations['businessWorkbenchTaskWeb']['responses'][200]['content']['application/json'];
+export type TaskWeb = TaskWebEnvelope['data'];
+export type TaskWebDecision = operations['businessWorkbenchTaskWebDecision']['requestBody']['content']['application/json'];
+export type TaskWebStop = operations['businessWorkbenchTaskWebStop']['requestBody']['content']['application/json'];
 export type ConversationSummary = components['schemas']['ConversationSummaryData'];
 export type ConversationList = components['schemas']['ConversationListData'];
 export type ConversationTrashPage = components['schemas']['ConversationTrashPage'];
@@ -737,13 +743,16 @@ export class BusinessWorkbenchApiClient {
     knowledge: MessageKnowledge | undefined = { mode: 'auto' },
     interaction: MessageInteraction = { kind: 'new_task' }, signal?: AbortSignal,
     modelProfile?: ModelProfileSelection, mcp?: MessageMcp, attachmentRefs?: string[],
-    agent?: AgentSubmission): Promise<components['schemas']['ConversationMessageData']> {
+    agent?: AgentSubmission, web?: MessageWeb): Promise<components['schemas']['ConversationMessageData']> {
+    if (web && (interaction.kind !== 'new_task' || mcp || agent?.parallel)) {
+      throw new Error('网页检索只适用于不使用 MCP 的前台新任务。');
+    }
     return this.#postMessage(conversationId, { message_text: interaction.kind === 'answer_task' ? undefined : messageText || undefined,
       ...(interaction.kind === 'new_task' ? agent : {}),
       ...(attachmentRefs?.length ? { attachment_refs: attachmentRefs } : {}),
       idempotency_key_ref: idempotencyKey, knowledge: interaction.kind === 'new_task' ? knowledge : undefined,
       interaction, model_profile: interaction.kind === 'new_task' ? modelProfile : undefined,
-      mcp: interaction.kind === 'new_task' ? mcp : undefined }, signal);
+      mcp: interaction.kind === 'new_task' ? mcp : undefined, web }, signal);
   }
 
   async sendUploadQuestion(conversationId: string, text: string, key: string, selection: UploadQuestionSelection,
@@ -785,6 +794,24 @@ export class BusinessWorkbenchApiClient {
       [operation.parameters.activeOnly.name]: activeOnly ? 'true' : undefined
     });
     return (await this.#request<TaskListEnvelope>(path, { method: operation.method, signal })).data;
+  }
+
+  async taskWeb(taskRef: string, signal?: AbortSignal): Promise<TaskWeb> {
+    const operation = businessWorkbenchOperations.businessWorkbenchTaskWeb;
+    return (await this.#request<TaskWebEnvelope>(bindOperationPath(operation, { taskRef }), {
+      method: operation.method, signal })).data;
+  }
+
+  async decideTaskWeb(taskRef: string, body: TaskWebDecision, signal?: AbortSignal): Promise<TaskWeb> {
+    const operation = businessWorkbenchOperations.businessWorkbenchTaskWebDecision;
+    return (await this.#request<TaskWebEnvelope>(bindOperationPath(operation, { taskRef }), {
+      method: operation.method, body: JSON.stringify(body), signal })).data;
+  }
+
+  async stopTaskWeb(taskRef: string, body: TaskWebStop, signal?: AbortSignal): Promise<TaskWeb> {
+    const operation = businessWorkbenchOperations.businessWorkbenchTaskWebStop;
+    return (await this.#request<TaskWebEnvelope>(bindOperationPath(operation, { taskRef }), {
+      method: operation.method, body: JSON.stringify(body), signal })).data;
   }
 
   async taskProgress(taskRef: string, signal?: AbortSignal, includeEvents = false): Promise<TaskProgress> {

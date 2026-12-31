@@ -93,6 +93,22 @@ def _policy(**changes: object) -> McpPluginConfiguration:
     })
 
 
+def test_mcp_cannot_claim_builtin_web_identity_permissions_or_tool_name() -> None:
+    """即使未部署网页服务，也不能借 MCP 别名改变联网授权及历史结果的身份。"""
+    binding = _binding()
+    with pytest.raises(ValueError, match="保留身份"):
+        parse_mcp_deployment(replace(binding, plugin_id="lyra_web"))
+    document = json.loads(binding.configuration_json)
+    permissions = document["admission"]["permissions"]
+    permissions["web.search"] = permissions.pop("research.read")
+    with pytest.raises(ValueError, match="保留权限"):
+        parse_mcp_deployment(replace(binding, configuration_json=dumps_canonical_json(document)))
+    with pytest.raises(McpPolicyInvalid, match="保留给网页检索"):
+        compose_mcp_configuration(binding, _policy(tools=[{
+            "remote_name": "read_records", "authorization_ref": "research.read", "local_ref": "web.search",
+        }]))
+
+
 def test_probe_contract_only_accepts_connection_and_preserves_saved_policy() -> None:
     """网页与 CLI 的探测都不能携带启用策略；共享用例校验准入与 CAS，且不写入配置。"""
     async def scenario() -> None:

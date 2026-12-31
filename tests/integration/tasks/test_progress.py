@@ -539,7 +539,9 @@ def test_progress_is_safe_current_round_metadata_without_source_permission(
             assert snapshot_fields["parallel"] is False
             assert linked.agent is None and linked.branch is None and linked.parallel is False
             assert not {"agent", "branch", "parallel"}.intersection(public_fields)
+            assert snapshot_fields["web_enabled"] is False
             assert set(snapshot_fields) == {
+                "web_enabled",
                 "agent",
                 "branch",
                 "parallel",

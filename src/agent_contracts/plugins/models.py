@@ -13,6 +13,7 @@ from typing import Literal, Protocol, runtime_checkable
 from agent_contracts.foundation.document_media import BINARY_INPUT_MAX_BYTES
 from agent_contracts.foundation.references import is_wire_safe_reference
 from agent_contracts.foundation.strict_json import canonical_json_bytes, dumps_canonical_json
+from agent_contracts.plugins.web import WebSearchBatch
 from agent_contracts.runtime.native_model import read_json_object
 from agent_contracts.runtime.network import NetworkEndpoint
 from agent_contracts.runtime.tool_catalog import ToolParameterValidation, ToolSpec
@@ -166,6 +167,7 @@ class PluginCallContext:
     require_admission: Callable[[], Awaitable[None]] | None = field(default=None, repr=False, compare=False)
     parameter_validation: ToolParameterValidation | None = None
     execution_limits: PluginExecutionLimits | None = None
+    web: WebSearchBatch | None = field(default=None, repr=False, compare=False, kw_only=True)
 
     def __post_init__(self) -> None:
         """把资源限制落实到整次调用，禁止重复引用和分片绕过总量上限。"""

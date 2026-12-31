@@ -183,6 +183,7 @@ export function PluginConfigurationEditor({ client, pluginId, title, onSaved, on
           <button className="control" type="button" disabled={busy}
             onClick={() => setAdmissionReload(value => value + 1)}>重新读取部署准入</button></p>
           : <p role="status">正在读取 MCP 部署准入。</p>)}
+      {pluginId === 'lyra_web' && <p>密钥、网站清单与自主检索开关由部署方管理。启用后，具有相应权限的用户可在前台新任务中选择网页检索。停用会阻止后续检索，已外发的请求无法撤回。</p>}
       {draft.kind !== 'ocr' && <label className="checkbox-field"><input type="checkbox" checked={draft.enabled} disabled={busy}
         onChange={event => updateDraft({ ...draft, enabled: event.target.checked })} />启用{title}</label>}
       <div className="configuration-actions" data-sticky={dirty || Boolean(error || notice) || Object.keys(issues).length > 0}>

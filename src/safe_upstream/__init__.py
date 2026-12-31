@@ -8,6 +8,7 @@
 from agent_contracts.observability.diagnostics import UpstreamDiagnosticContext
 from safe_upstream.client import (
     AllowedUpstreamEndpoint,
+    FrozenJsonPermit,
     IpNetwork,
     SafeNetworkReachabilityProbe,
     SafeNetworkReachabilityTarget,
@@ -53,6 +54,7 @@ from safe_upstream.url_policy import (
 
 __all__ = [
     "AllowedUpstreamEndpoint",
+    "FrozenJsonPermit",
     "AllowedUpstreamHost",
     "ValidatedHttpUrl",
     "IpNetwork",

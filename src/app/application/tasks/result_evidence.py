@@ -18,6 +18,7 @@ from agent_contracts.plugins.source_result import (
     mcp_text_sources,
     read_result_sources,
 )
+from agent_contracts.plugins.web import WEB_PLUGIN_ID
 from agent_contracts.tasks.models import SourceCitation, TaskObservation
 from agent_contracts.tasks.sources import PluginResultSourceBinding
 from app.application.tasks.tool_results import (
@@ -29,6 +30,14 @@ from app.application.tasks.tool_results import (
 
 _OBSERVATION = TypeAdapter(TaskObservation)
 RESULT_TEXT_READ_LIMIT = 4000
+
+
+def web_body_path(path: object) -> tuple[str, str, int, str] | None:
+    """模型读页请求、快照收据和原句定位只接受同一条正文路径，父对象不构成已读证据。"""
+    if (isinstance(path, list) and len(path) == 4 and path[:2] == ["data", "pages"]
+            and type(path[2]) is int and path[2] >= 0 and path[3] == "text"):
+        return "data", "pages", path[2], "text"
+    return None
 
 
 def result_read_arguments(observation_ref: str, path: JsonValue, *, start: int = 0,
@@ -100,6 +109,23 @@ def result_evidence_page(
     摘要可展示，但须回读原文才能生成计算事实。
     引用和候选连同页面共用容量上限；超出时要求减小页面，不静默省略数值。
     """
+    if original.tool_ref == "web.search":
+        limit = min(RESULT_TEXT_READ_LIMIT, limit)
+        while True:
+            try:
+                return _read_page(original, data_path, start, limit, observation_ref, expected_binding)
+            except ResultPageTooLarge:
+                if limit <= 1:
+                    raise
+                limit //= 2
+    return _read_page(original, data_path, start, limit, observation_ref, expected_binding)
+
+
+def _read_page(
+    original: TaskObservation, data_path: tuple[str | int, ...], start: int, limit: int,
+    observation_ref: str | None, expected_binding: PluginResultSourceBinding | None,
+) -> TaskObservation | None:
+    """页内容和范围用同一窗口生成，回查原调用参数也会得到相同的窗口。"""
     binding = result_source_binding(original)
     if expected_binding is not None and binding != expected_binding:
         raise ValueError("插件来源页与原结果身份不一致")
@@ -133,6 +159,17 @@ def result_evidence_page(
                 continue
             first, last = 0, None
         text = resolve_result_value(payload.value, source.path)
+        queried_at = binding.queried_at
+        web_fields: dict[str, JsonValue] = {}
+        if binding.plugin_id == WEB_PLUGIN_ID:
+            # 一次工具调用可能顺序执行多条检索，各页面保留对应请求的实际时间。
+            row = resolve_result_value(payload.value, source.path[:-1])
+            if not isinstance(row, dict) or row.get("url") != source.source_url:
+                raise ValueError("web_page_source_mismatch")
+            if isinstance(received := row.get("queried_at"), str):
+                queried_at = received
+            web_fields = {"plugin_id": WEB_PLUGIN_ID, "truncated": row.get("truncated") is True,
+                          "extraction": row.get("extraction")}
         if not isinstance(text, str) or any(stop > len(text) for _, stop, _ in source.segments):
             raise ValueError("plugin_result_source_text_invalid")
         last = len(text) if last is None else last
@@ -158,7 +195,8 @@ def result_evidence_page(
                     "byte_start": byte_start,
                     "byte_end": byte_end,
                     "content_kind": kind,
-                    "queried_at": binding.queried_at,
+                    "queried_at": queried_at,
+                    **web_fields,
                     "source_url": source.source_url,
                 }
             )
@@ -170,7 +208,7 @@ def result_evidence_page(
                 quote=quote,
                 content_digest=sha256(quote_bytes).hexdigest(),
                 source_label=("查询结果快照：" + source.title)[:120],
-                version_label="查询于 " + binding.queried_at,
+                version_label="查询于 " + queried_at,
                 requires_context=kind == "summary",
             )
             citations.append(citation)

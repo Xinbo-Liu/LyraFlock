@@ -46,6 +46,10 @@ def authorize_result_operation(
     """按原轮操作、受理上限和当前权限裁决结果读取。"""
     contribution = original_result_contribution(location, binding=binding)
     spec = contribution.spec
+    # 历史读取只复核原轮上限与当前读权，不要求新任务再次授权对外发送。
+    if (contribution.plugin_id == "lyra_web" and run.task_ref == location.task_ref
+            and not run.metadata.get("web_selection_v1")):
+        raise TaskAuthorizationDenied("web_selection_missing")
     policy = agent_policy(run.metadata)
     if policy is not None and not policy.allows_tool(
         spec.tool_ref, contribution.plugin_id if contribution.selection_required else None,

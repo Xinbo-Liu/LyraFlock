@@ -116,10 +116,12 @@ class TaskToolBindings:
         selected_ids = sorted(item for item in selected if isinstance(item, str))
         current = self.current_bindings()
         candidates = tuple(item for item in current._plugin_contributions
-                           if item.selection_required and item.plugin_id in selected)
+                           if item.selection_required and item.plugin_id != "lyra_web" and item.plugin_id in selected)
         proposed: dict[str, JsonValue] = {**metadata, "mcp_plugin_ids": [item for item in selected_ids],
                                         "mcp_tool_refs": [item.spec.tool_ref for item in candidates]}
         visible = {spec.tool_ref for spec in current.definitions_for(proposed)}
+        if "web_selection_v1" in metadata and (selected or "web.search" not in visible):
+            raise TaskConflict("web_selection_unavailable")
         policy = agent_policy(proposed)
         if policy is not None:
             policy.require_capabilities({spec.tool_ref for spec in current._definitions}, visible)
@@ -226,7 +228,7 @@ class TaskToolBindings:
     def selectable_services(self, metadata: dict[str, JsonValue], *, current: TaskToolAccess) -> list[JsonValue]:
         """仅说明当前获权、可选而未选的服务；不创建处理器或扩大原轮可调用目录。"""
         selected = metadata.get("mcp_plugin_ids", [])
-        if not isinstance(selected, list):
+        if not isinstance(selected, list) or "web_selection_v1" in metadata:
             return []
         active = (self._plugin_contributions if self._active_plugins is None else self._active_plugins.snapshot())
         permissions = {operation.authorization_ref for item in active for operation in item.spec.operations}
@@ -238,7 +240,8 @@ class TaskToolBindings:
             spec = contribution.spec
             if policy is not None and not policy.allows_tool(spec.tool_ref, contribution.plugin_id):
                 continue
-            if (not contribution.model_callable or not contribution.selection_required
+            if (contribution.plugin_id == "lyra_web" or not contribution.model_callable
+                    or not contribution.selection_required
                     or contribution.plugin_id in selected or not spec.lifecycle_allows_calls
                     or not set(contribution.required_authorization_refs) <= permissions):
                 continue
@@ -289,6 +292,21 @@ class TaskToolBindings:
                 continue
             if contribution is not None:
                 selected_refs = metadata.get("mcp_tool_refs", [])
+                if contribution.plugin_id == "lyra_web":
+                    web = metadata.get("web_selection_v1")
+                    if delegated or not isinstance(web, dict) or web.get("mode") not in ("review", "auto"):
+                        continue
+                    epoch = identity.get("permission_epoch") if identity else None
+                    if (not isinstance(epoch, str) or not epoch
+                            or current is not None and current.permission_epoch != epoch):
+                        continue
+                    if web["mode"] == "auto" and (
+                        not isinstance(allowed_scopes, list) or "workbench.web.auto" not in allowed_scopes
+                        or current is not None and "workbench.web.auto" not in current.scope_refs
+                        or policy is not None and policy.web_access != "auto"
+                    ):
+                        continue
+                    selected_refs = ["web.search"]
                 if contribution.selection_required and (
                     not isinstance(selected_refs, list) or spec.tool_ref not in selected_refs
                     or active_tools is not None and spec.tool_ref not in active_tools
@@ -349,6 +367,8 @@ class TaskToolBindings:
         # 派发只采用已核验操作的输入。历史、补答、回执和其他工具的原件不进入插件桥。
         if call.tool_ref in self._contribution_by_ref:
             refs = metadata.get("mcp_tool_refs", [])
+            if context.web is not None and call.tool_ref == "web.search":
+                refs = ["web.search"]
             context = replace(context, origin=TaskOrigin.read(metadata), observations=(), source_scope=(),
                               plugin_tools=tuple(ref for ref in refs if isinstance(ref, str))
                               if isinstance(refs, list) else ())

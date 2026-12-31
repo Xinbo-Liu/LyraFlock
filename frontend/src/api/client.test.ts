@@ -11,6 +11,41 @@ it.each([[403, '访问权限'], [503, '稍后刷新']] as const)('非结构化 H
   expect(error).toMatchObject({ status, code: 'REQUEST_FAILED', traceId: '' });
 });
 
+it('联网意图按新任务提交，兼容独立智能体和附件的四种组合，禁止 MCP 与并行混用', async () => {
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response(JSON.stringify({
+    success: true, trace_id: 'trc_' + 'a'.repeat(32), timestamp: '2026-10-09T00:00:00Z', data: {}, error: null
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  vi.stubGlobal('fetch', fetcher);
+  try {
+    const client = new BusinessWorkbenchApiClient();
+    const interaction = { kind: 'new_task' as const, expected_control_version: 'empty' };
+    const web = { mode: 'review' as const, policy_ref: 'policy_a', site_ref: 'site_a' };
+    const detail = { agent: { agent_id: 'assistant', version: 2 }, agent_revision: 1 };
+    for (const agent of [undefined, detail]) for (const attachments of [undefined, ['file_a']]) {
+      await client.sendMessage('conv', '核对版本', 'key', undefined, interaction, undefined, undefined, undefined,
+        attachments, { ...agent, parallel: false }, web);
+      expect(JSON.parse(fetcher.mock.calls.at(-1)![1]!.body as string)).toEqual({
+        message_text: '核对版本', idempotency_key_ref: 'key', interaction, knowledge: { mode: 'auto' },
+        ...agent, attachment_refs: attachments, parallel: false, web
+      });
+    }
+    await expect(client.sendMessage('conv', '问题', 'key', undefined, interaction, undefined, undefined,
+      { plugin_ids: ['service_a'] }, undefined, undefined, web)).rejects.toThrow('前台新任务');
+    await expect(client.sendMessage('conv', '问题', 'key', undefined, interaction, undefined, undefined,
+      undefined, undefined, { parallel: true }, web)).rejects.toThrow('前台新任务');
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    await client.taskWeb('task_a');
+    await client.decideTaskWeb('task_a', { action: 'skip', grant_ref: 'grant_a', round_number: 1, expected_revision: 2,
+      expected_web_revision: 3, policy_ref: 'policy_a', approval_ref: 'proposal', idempotency_key_ref: 'decision' });
+    await client.stopTaskWeb('task_a', { grant_ref: 'grant_a', idempotency_key_ref: 'stop' });
+    expect(fetcher.mock.calls.slice(-3).map(([url, init]) => [url, init?.method])).toEqual([
+      ['/business-workbench-api/v1/tasks/task_a/web', 'GET'],
+      ['/business-workbench-api/v1/tasks/task_a/web/decision', 'POST'],
+      ['/business-workbench-api/v1/tasks/task_a/web/stop', 'POST']
+    ]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('OCR 模型策略和启停使用独立 PATCH 合同，只序列化各自字段并保留修订', async () => {
   const configuration: OcrPluginConfiguration = { kind: 'ocr', enabled: false, default_model: 'native', models: [
     { model_ref: 'native', enabled: true, parameters: { adapter: 'unlimited', timeout_seconds: 120, max_crops: 4, max_new_tokens: 2048 } },

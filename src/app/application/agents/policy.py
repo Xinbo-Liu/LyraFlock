@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import replace
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import JsonValue
 
@@ -20,6 +20,7 @@ from app.schemas.message_knowledge import ConversationMessageKnowledge
 class AgentPolicy(StrictSchema):
     """受理快照不包含授权用户名单、密钥或完整账号身份。展示只能采用 identity。"""
 
+    web_access: Literal["off", "review", "auto"] = "off"
     identity: AgentIdentity
     instructions: str
     responsibilities: str
@@ -36,6 +37,7 @@ class AgentPolicy(StrictSchema):
     def bind(cls, choice: AgentChoice, configuration: AgentConfiguration) -> Self:
         """身份、角色和资源限制都从相同版本读取。"""
         return cls(
+            web_access=configuration.web_access,
             identity=AgentIdentity(**choice.model_dump(), name=configuration.name, icon=configuration.icon),
             instructions=configuration.instructions, responsibilities=configuration.responsibilities,
             style=configuration.style, capabilities=list(configuration.capabilities),
@@ -52,6 +54,8 @@ class AgentPolicy(StrictSchema):
 
     def allows_tool(self, tool_ref: str, mcp_id: str | None = None) -> bool:
         """MCP 另受本条消息显式选择限制，其他业务工具采用工具稳定引用。"""
+        if tool_ref == "web.search":
+            return self.web_access != "off"
         if mcp_id is not None:
             return self.mcp_ids is None or mcp_id in self.mcp_ids
         return self.tool_refs is None or tool_ref in self.tool_refs

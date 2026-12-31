@@ -51,9 +51,12 @@ from app.application.tasks.ports import TaskAnswerValidatorPort, TaskAuthorizati
 from app.application.tasks.recovery import recover_task_dependency, storage_authorization_failure
 from app.application.tasks.result_authorization import ResultReadAuthorizationPort
 from app.application.tasks.runtime_journal import ApplicationRuntimeJournal
-from app.application.tasks.runtime_snapshot import read_runtime_snapshot
+from app.application.tasks.runtime_snapshot import read_runtime_snapshot, write_runtime_snapshot
 from app.application.tasks.runtime_tools import ApplicationRuntimeTools, task_access_scope
+from app.application.tasks.runtime_web import WebGrantClosed, WebReviewRequired, block_for_review
 from app.application.tasks.tools import TaskToolBindings
+from app.application.tasks.web import WebPolicyReader
+from app.application.tasks.web_delivery import verify_stored_web_outcome
 from app.observability.diagnostics import emit_internal_failure
 from app.observability.events import try_monotonic_start_ns
 from app.observability.tracing import create_trace_id
@@ -180,10 +183,12 @@ class TaskRunner:
         model_timeout_seconds: float = 30.0,
         diagnostic_emitter: DiagnosticEmitter | None = None,
         model_configuration: TaskModelConfiguration | None = None,
+        web_policy: WebPolicyReader | None = None,
     ) -> None:
         """实际能力、授权和持久化由组合根注入，runtime 不依赖这些具体业务。"""
         self.store, self.model, self.tools, self.authorization = store, model, tools, authorization
         self.validator, self.clock = validator, clock
+        self.web_policy = web_policy
         self.result_authorization = result_authorization
         if not 0 < model_timeout_seconds <= 600:
             raise ValueError("模型调用截止必须在 0 到 600 秒以内")
@@ -318,7 +323,8 @@ class TaskRunner:
             )
             business = ApplicationRuntimeTools(journal, round_tools,
                                                self.authorization, self.validator,
-                                               result_authorization=self.result_authorization)
+                                               result_authorization=self.result_authorization,
+                                               web_policy=self.web_policy)
 
             model, model_timeout = self.model, self.model_timeout_seconds
             if self.model_configuration is not None:
@@ -342,9 +348,13 @@ class TaskRunner:
             stop = asyncio.Event()
             heartbeat = asyncio.create_task(self._heartbeat(journal, stop), name="task-lease-" + task_ref)
             primary_failure: BaseException | None = None
+            review = False
             try:
                 with bind_execution_budget(budget), task_access_scope():
                     snapshot = await engine.run()
+            except WebReviewRequired:
+                snapshot = block_for_review(engine.snapshot)
+                review = True
             except BaseException as error:
                 primary_failure = error
                 raise
@@ -364,10 +374,18 @@ class TaskRunner:
                             context={"failure_stage": "heartbeat_cleanup"})
             root = snapshot.job(snapshot.root_ref)
             await business.check(root)
+            if review:
+                await journal.update(
+                    runtime_state=write_runtime_snapshot(snapshot), state=TaskState.WAITING_INPUT,
+                    reason="web_review_required", claim_ref=None, lease_expires_at=None,
+                )
+                return journal.run
             await journal.ensure_tool_outcome(root)
             partial = root.status is JobStatus.BLOCKED and root.reason in TASK_DELIVERY_GAPS
             if root.status is JobStatus.COMPLETED or partial:
                 result = _ANSWER.validate_json(root.outcome_json or "{}", strict=True)
+                if "web_selection_v1" in journal.run.metadata:
+                    await verify_stored_web_outcome(journal.store, journal.run, result, journal.observations())
                 if result.partial_reason != root.reason or bool(result.partial_reason) != partial:
                     raise ValueError("task_delivery_receipt_mismatch")
                 state = TaskState.COMPLETED
@@ -388,6 +406,8 @@ class TaskRunner:
                 if step is None or step.result_json is None or step.result_json != root.outcome_json:
                     raise ValueError("task_question_validation_mismatch")
                 question = QUESTION_OUTCOME.validate_json(step.result_json, strict=True)
+                if "web_selection_v1" in journal.run.metadata:
+                    await verify_stored_web_outcome(journal.store, journal.run, question.report, (), question=True)
                 await journal.update(
                     state=TaskState.WAITING_INPUT,
                     result=question.report,
@@ -422,7 +442,7 @@ class TaskRunner:
                 )
         except (
             TaskDependencyUnavailable, RuntimeBudgetExhausted, ModelInputTooLarge, ModelNotDispatched,
-            ModelUnavailable, ModelConfigurationUnavailable, TimeoutError,
+            ModelUnavailable, ModelConfigurationUnavailable, TimeoutError, WebGrantClosed,
         ) as error:
             if isinstance(error, TimeoutError):
                 observation_end_reason = "timeout"
@@ -432,6 +452,9 @@ class TaskRunner:
             else:
                 if isinstance(error, TaskDependencyUnavailable):
                     reason = error.reason_code
+                elif isinstance(error, WebGrantClosed):
+                    # 结果采用事务已拒绝，仅有登记事实。沿用未知阻断，不重放。
+                    reason = "tool_result_unknown"
                 elif isinstance(error, ModelConfigurationUnavailable):
                     reason = "model_configuration_unavailable"
                 elif isinstance(error, ModelInputTooLarge):

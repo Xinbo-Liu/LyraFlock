@@ -17,6 +17,10 @@
 <details>
 <summary>展开目录与文件职责</summary>
 
+- **[lyra\_web/](lyra_web)**
+  - [\_\_init\_\_.py](lyra_web/__init__.py) — 公开网页检索。仅通过受控搜索服务取得正文，不连接返回的网址。
+  - [provider.py](lyra_web/provider.py) — 官方公开网页检索。只接收宿主冻结的短词和单批回调，绝不访问搜索结果中的页面。
+  - [results.py](lyra_web/results.py) — 从搜索结果筛选可采用的网页快照。只保存正文、来源和有限候选，不把摘要伪装成原文。
 - **[ocr/](ocr)**
   - [\_\_init\_\_.py](ocr/__init__.py) — 图片 OCR 专项：单图引擎适配和结果规范化，不持有宿主状态。
   - [configuration.py](ocr/configuration.py) — OCR 部署绑定只描述服务、部署身份与资源上限；用户策略由实例保存。

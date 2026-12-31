@@ -32,6 +32,39 @@ it('首屏用一个结果区区分三份来源，展开报告只读取该绑定�
   await act(async () => root.unmount());
 });
 
+it('网页脚注只读已保存的正文和时间，不执行网页标记。失权后撤回原文和外站链接', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const client = new BusinessWorkbenchApiClient();
+  const path = ['data', 'pages', 0, 'text'];
+  const quote = '[原始文字](https://bad.example.com) ![跟踪](https://bad.example.com/a.png)';
+  const citation = { citation_id: 'selected', source_ref: 'web_a', source_version_ref: 'snapshot_a',
+    source_label: '产品说明', quote, locator: JSON.stringify({ plugin_id: 'lyra_web', locator_kind: 'plugin_result',
+      result_ref: 'web_a', source_url: 'https://docs.example.com/product', queried_at: '2026-10-09T00:00:00Z',
+      data_path: path, byte_start: 0, byte_end: new TextEncoder().encode(quote).length, content_kind: 'original' }) };
+  const read = vi.spyOn(client, 'toolResult').mockResolvedValueOnce({ result_ref: 'web_a', tool_ref: 'web.search',
+    contract_ref: 'plugin.source_result.v1', data_path: path, start: 0, end_exclusive: quote.length, total: quote.length,
+    has_more: false, value_json: JSON.stringify(quote), citations: [citation] })
+    .mockRejectedValueOnce(new BusinessWorkbenchApiError('已失权', 'DENIED', '', 403));
+  const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
+  const invalidate = vi.fn();
+  const render = (key: number) => act(async () => root.render(<ToolResultReader client={client}
+    conversationId="conversation" resultRef="web_a" dataPath={['sources']} onAccessInvalidated={invalidate}
+    citationRequest={{ key, citation, entry: host }} />));
+  try {
+    await render(1);
+    expect(read).toHaveBeenCalledExactlyOnceWith('conversation', 'web_a', path, 0, expect.any(AbortSignal), 1000);
+    expect(host.textContent).toContain('网页正文快照 · docs.example.com');
+    expect(host.textContent).toContain(quote);
+    expect(host.textContent).toContain('查询于');
+    expect(host.querySelector('a[href*="bad.example.com"],img')).toBeNull();
+    expect(host.querySelector('a[href="https://docs.example.com/product"]')?.getAttribute('rel')).toContain('noreferrer');
+    await render(2);
+    expect(invalidate).toHaveBeenCalledOnce();
+    expect(host.textContent).not.toContain(quote);
+    expect(host.querySelector('a[href]')).toBeNull();
+  } finally { await act(async () => root.unmount()); }
+});
+
 it('异构记录直接显示服务端 JSON 文本', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const client = new BusinessWorkbenchApiClient();

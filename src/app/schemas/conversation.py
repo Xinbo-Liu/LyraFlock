@@ -48,6 +48,7 @@ from app.schemas.limits import (
 from app.schemas.message_knowledge import ConversationMessageKnowledge, WorkbenchUploadSelection
 from app.schemas.message_mcp import ConversationMessageMcp
 from app.schemas.model_configuration import ModelProfileSelection
+from app.schemas.web import WebChoice
 
 type DisplayRowValue = Annotated[str, Field(max_length=4000)] | int | float | bool | None
 type DisplayRow = Annotated[
@@ -219,6 +220,7 @@ class ConversationMessageCreate(_ConversationSchema):
 class WorkbenchMessageCreate(ConversationMessageCreate):
     """工作台可把新问题绑定到本次上传，复用普通会话消息的受理和幂等回执。"""
 
+    web: WebChoice | None = None
     upload_question: WorkbenchUploadSelection | None = None
     parallel: bool = False
     agent: AgentChoice | None = None
@@ -227,6 +229,13 @@ class WorkbenchMessageCreate(ConversationMessageCreate):
     @model_validator(mode="after")
     def require_upload_request(self) -> "WorkbenchMessageCreate":
         """上传提问有唯一目标集合，只能作为有重传身份的新问题提交。"""
+        if self.web is not None and (
+            type(self) is not WorkbenchMessageCreate or self.parallel or self.upload_question is not None
+            or self.mcp is not None or not isinstance(self.interaction, NewTaskInteraction)
+            or not self.interaction.expected_control_version or self.idempotency_key_ref is None
+            or (self.agent is not None and self.agent.preview)
+        ):
+            raise ValueError("网页检索仅适用于有幂等引用的工作台前台新任务，不可与其他外部服务混用")
         if self.parallel and (not isinstance(self.interaction, NewTaskInteraction)
                               or self.interaction.selected_task_ref is not None or self.idempotency_key_ref is None):
             raise ValueError("独立并行仅适用于带幂等身份且不替换旧任务的新目标")

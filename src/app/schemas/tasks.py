@@ -34,6 +34,7 @@ from app.schemas.conversation import DisplayCard, TaskStateValue
 from app.schemas.message_knowledge import ConversationMessageKnowledge
 from app.schemas.message_mcp import ConversationMessageMcp
 from app.schemas.model_configuration import ModelProfileSelection
+from app.schemas.web import WebLocalOnly
 
 
 def _unique_question_options(value: list[TaskQuestionOption]) -> list[TaskQuestionOption]:
@@ -102,9 +103,17 @@ class TaskContinue(TaskControl):
 
     round_number: int = Field(ge=1)
     idempotency_key_ref: WireIdempotencyRef
+    web_local_only: WebLocalOnly | None = None
     confirm_checked: bool = Field(
         default=False, strict=True, description="上一轮工具结果未知时，须先核对外部执行记录并明确确认。"
     )
+
+    @model_validator(mode="after")
+    def distinct_continuations(self) -> "TaskContinue":
+        """外呼未知核对与放弃待审属于两种不同的继续操作。"""
+        if self.web_local_only is not None and self.confirm_checked:
+            raise ValueError("不能同时确认外部结果和转本地执行")
+        return self
 
 
 class TaskContinuationData(StrictSchema):
@@ -187,6 +196,7 @@ class WorkbenchTaskSummaryData(TaskSummaryData):
     agent: AgentIdentity | None = None
     branch: BranchSummary | None = None
     parallel: bool = False
+    web_enabled: bool = False
 
 
 class TaskPageData(StrictSchema):
@@ -237,6 +247,7 @@ class TaskLinkedProgressData(TaskProgressData):
     agent: AgentIdentity | None = None
     branch: BranchSummary | None = None
     parallel: bool = False
+    web_enabled: bool = False
     latest_message_id: WireSafeRef | None = None
     model_profile: TaskModelConfigurationData | None = None
 

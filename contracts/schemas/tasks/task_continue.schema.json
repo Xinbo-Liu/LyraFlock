@@ -1,7 +1,33 @@
 {
   "$defs": {
+    "WebLocalOnly": {
+      "additionalProperties": false,
+      "description": "确认失效后明确关闭外发，使用资料继续本地任务。",
+      "properties": {
+        "expected_web_revision": {
+          "minimum": 1,
+          "title": "Expected Web Revision",
+          "type": "integer"
+        },
+        "grant_ref": {
+          "$ref": "#/$defs/WireSafeRef"
+        }
+      },
+      "required": [
+        "grant_ref",
+        "expected_web_revision"
+      ],
+      "title": "WebLocalOnly",
+      "type": "object"
+    },
     "WireIdempotencyRef": {
       "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "type": "string"
+    },
+    "WireSafeRef": {
+      "maxLength": 256,
       "minLength": 1,
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
       "type": "string"
@@ -28,6 +54,17 @@
       "minimum": 1,
       "title": "Round Number",
       "type": "integer"
+    },
+    "web_local_only": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WebLocalOnly"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

@@ -4,9 +4,11 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from agent_contracts.plugins.models import PluginDeploymentBinding
+from agent_contracts.plugins.web import WEB_IMPLEMENTATION_REF, WEB_PLUGIN_ID
 from app.infrastructure.plugins.mcp.configuration import initial_mcp_policy, is_mcp_binding
 from app.infrastructure.postgres import PostgresTransaction, utc_microseconds
 from app.schemas.plugin_configuration import PluginActivationConfiguration, PluginConfiguration
+from internal_plugins.lyra_web.provider import WebProvider
 from internal_plugins.ocr.models import (
     NativeOcrParameters,
     OcrModelPolicy,
@@ -19,10 +21,13 @@ from internal_plugins.ocr.provider import deployment_configuration
 def initial_plugin_policies(deployments: tuple[PluginDeploymentBinding, ...]) -> dict[str, str]:
     """从唯一部署声明生成待安装策略，准备意图与数据库写入共用这些已校验内容。"""
     policies: dict[str, str] = {}
+    disabled = PluginActivationConfiguration(enabled=False)
     for binding in deployments:
         if binding.plugin_id in policies:
             raise ValueError("postgres_initial_plugin_duplicate")
         policy: PluginConfiguration
+        if binding.plugin_id == WEB_PLUGIN_ID or binding.implementation_ref == WEB_IMPLEMENTATION_REF:
+            WebProvider.validate(binding.runtime_configuration(enabled=False))
         if binding.plugin_id == "ocr":
             models = deployment_configuration(binding.runtime_configuration(enabled=False)).models
             default = next((model for model in models if not model.uses_vision_transport), models[0])
@@ -43,8 +48,10 @@ def initial_plugin_policies(deployments: tuple[PluginDeploymentBinding, ...]) ->
         elif is_mcp_binding(binding):
             policy = initial_mcp_policy(binding)
         else:
-            policy = PluginActivationConfiguration(enabled=False)
+            policy = disabled
         policies[binding.plugin_id] = policy.model_dump_json()
+    # 首装后可以补充搜索部署。预置关闭策略，运行时不懒写，也不因新增部署自动启用。
+    policies.setdefault(WEB_PLUGIN_ID, disabled.model_dump_json())
     return policies
 
 

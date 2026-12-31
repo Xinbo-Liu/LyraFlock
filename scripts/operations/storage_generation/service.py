@@ -34,6 +34,7 @@ from app.infrastructure.storage.recovery.revocation_ledger import (
     write_revocation_facts,
 )
 from app.infrastructure.storage.recovery.tombstone_ledger import read_tombstone_ledger, write_tombstone_ledger
+from app.infrastructure.task_store.web import seal_restored
 from business_workbench.ocr.governance import replay_ocr_records
 from business_workbench.storage_validation import sanitize_workbench_restore_in_transaction
 from scripts.operations.application_schema import application_schema_bundles
@@ -285,6 +286,7 @@ class StorageGenerationService:
                 if identity is None or identity["state"] != "unpublished":
                     raise StorageGenerationOperationError("postgres_generation_publication_race")
                 await sanitize_workbench_restore_in_transaction(connection, now=datetime.now(UTC))
+                await seal_restored(connection)
             await self._verify_restored_uploads()
             async with self.database.transaction() as connection:
                 identity = await connection.fetch_one(

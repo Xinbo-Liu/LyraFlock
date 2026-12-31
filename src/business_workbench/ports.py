@@ -19,6 +19,7 @@ from app.application.readiness import ReadinessServicePort
 from app.schemas.context import TrustedContext
 from app.schemas.conversation import ConversationCitationsData, ConversationDetailData
 from app.schemas.feedback import FeedbackReference
+from app.schemas.web import WebCapabilities
 from business_workbench.control.evaluation import EvaluationManagement
 from business_workbench.control.evaluation_definitions import EvaluationDefinitionManagement
 from business_workbench.control.evaluation_preparation import EvaluationPreparationUseCases
@@ -62,6 +63,10 @@ class WorkbenchConversationPort(ConversationUseCasePort, Protocol):
     @property
     def collaboration(self) -> CollaborationService | None:
         """由应用运行时显式装配的协作用例。"""
+
+    async def web_capabilities(self, context: TrustedContext) -> WebCapabilities | None:
+        """当前实例和请求主体可选的检索方式。"""
+        ...
 
     def parallel_limits(self) -> tuple[int, int]:
         """单会话与单账号活动任务上限。"""

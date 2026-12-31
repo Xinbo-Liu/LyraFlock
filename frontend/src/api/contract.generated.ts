@@ -2501,6 +2501,39 @@ export const businessWorkbenchOperations = {
         "required": false
       }
     }
+  },
+  "businessWorkbenchTaskWeb": {
+    "method": "GET",
+    "path": "/business-workbench-api/v1/tasks/{task_ref}/web",
+    "parameters": {
+      "taskRef": {
+        "name": "task_ref",
+        "in": "path",
+        "required": true
+      }
+    }
+  },
+  "businessWorkbenchTaskWebDecision": {
+    "method": "POST",
+    "path": "/business-workbench-api/v1/tasks/{task_ref}/web/decision",
+    "parameters": {
+      "taskRef": {
+        "name": "task_ref",
+        "in": "path",
+        "required": true
+      }
+    }
+  },
+  "businessWorkbenchTaskWebStop": {
+    "method": "POST",
+    "path": "/business-workbench-api/v1/tasks/{task_ref}/web/stop",
+    "parameters": {
+      "taskRef": {
+        "name": "task_ref",
+        "in": "path",
+        "required": true
+      }
+    }
   }
 } as const;
 export const workbenchInputLimits = {

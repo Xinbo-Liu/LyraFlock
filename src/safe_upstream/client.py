@@ -38,7 +38,7 @@ from uuid import uuid4
 import httpx2
 
 from agent_contracts.foundation.references import is_safe_trace_reference
-from agent_contracts.foundation.upstream import SafeUpstreamErrorReason
+from agent_contracts.foundation.upstream import FROZEN_JSON_CONTENT_TYPE, SafeUpstreamErrorReason, frozen_json_digest
 from agent_contracts.observability.diagnostics import (
     DiagnosticEmitter,
     DiagnosticEvent,
@@ -75,6 +75,7 @@ from safe_upstream.url_policy import require_safe_upstream_ip, validate_uncreden
 
 __all__ = [
     "AllowedUpstreamEndpoint",
+    "FrozenJsonPermit",
     "IpNetwork",
     "SafeNetworkReachabilityProbe",
     "SafeNetworkReachabilityTarget",
@@ -318,6 +319,36 @@ class SafeUpstreamHttpStatusError(SafeUpstreamError):
             SafeUpstreamErrorReason.UPSTREAM_HTTP_ERROR,
             http_status=http_status,
         )
+
+
+@dataclass(slots=True)
+class FrozenJsonPermit:
+    """单次登记的不可重放 JSON 许可与传输计量，不保留密钥、请求或响应原文。"""
+
+    digest: str
+    on_auth_failure: Callable[[], None] = field(repr=False)
+    credential_available: Callable[[], bool] = field(repr=False)
+    consumed: bool = field(default=False, init=False)
+    dispatched: bool = field(default=False, init=False)
+    response_bytes: int = field(default=0, init=False)
+    complete: bool = field(default=False, init=False)
+    status_code: int | None = field(default=None, init=False)
+
+    def consume(self, url: str, payload: bytes, limits: UpstreamJsonLimits) -> None:
+        """首个异步等待前核对已登记的实际字节。失败同样耗用本次许可。"""
+        if self.consumed:
+            raise SafeUpstreamError(SafeUpstreamErrorReason.INVALID_POLICY)
+        self.consumed = True
+        if not url.startswith("https://") or type(payload) is not bytes or not payload:
+            raise SafeUpstreamError(SafeUpstreamErrorReason.REQUEST_JSON_INVALID)
+        if len(payload) > min(limits.request_bytes, _MAX_REQUEST_BYTES):
+            raise SafeUpstreamError(SafeUpstreamErrorReason.REQUEST_TOO_LARGE)
+        if frozen_json_digest(url, payload) != self.digest:
+            raise SafeUpstreamError(SafeUpstreamErrorReason.INVALID_POLICY)
+        try:
+            decode_strict_json_object(payload.decode("utf-8"))
+        except ValueError:
+            raise SafeUpstreamError(SafeUpstreamErrorReason.REQUEST_JSON_INVALID) from None
 
 
 @dataclass(frozen=True)
@@ -654,6 +685,7 @@ class _UpstreamExchangeObservation:
     diagnostic_context: UpstreamDiagnosticContext
     original_url: str
     method: str = "POST"
+    permit: FrozenJsonPermit | None = None
     span_id: str | None = field(default_factory=_try_diagnostic_span)
     parent_span_id: str | None = field(default_factory=get_current_parent_span_id)
     request_body: bytes = b""
@@ -906,6 +938,23 @@ class SafeUpstreamJsonClient:
             raise TypeError("安全上游 JSON POST 返回了不匹配的响应类型")
         return response
 
+    async def post_frozen_json_object(
+        self, url: str, payload: bytes, *, permit: FrozenJsonPermit, policy: SafeUpstreamPolicy,
+        limits: UpstreamJsonLimits, diagnostic_context: UpstreamDiagnosticContext,
+        sensitive_headers: SensitiveRequestHeaders,
+    ) -> SafeUpstreamJsonResponse:
+        """以已批准的原始 JSON 字节访问公开 HTTPS 地址，不透传跟踪头，不接受压缩响应。"""
+        permit.consume(url, payload, limits)
+        if tuple(name.lower() for name, _ in sensitive_headers.items()) != ("authorization",):
+            raise SafeUpstreamError(SafeUpstreamErrorReason.INVALID_POLICY)
+        response = await self._request(
+            url, payload, policy=policy, limits=limits, diagnostic_context=diagnostic_context,
+            sensitive_headers=sensitive_headers, permit=permit,
+        )
+        if not isinstance(response, SafeUpstreamJsonResponse):
+            raise TypeError("已登记 JSON 请求返回了不匹配的响应类型")
+        return response
+
     async def post_binary_object(
         self, url: str, payload: bytes, *, policy: SafeUpstreamPolicy,
         limits: UpstreamBinaryLimits, diagnostic_context: UpstreamDiagnosticContext,
@@ -965,6 +1014,7 @@ class SafeUpstreamJsonClient:
         receive: Callable[[dict[str, object]], Awaitable[None]] | None = None,
         receive_sse: Callable[[SafeUpstreamSseEvent], Awaitable[None]] | None = None,
         binary_request: bool = False,
+        permit: FrozenJsonPermit | None = None,
     ) -> SafeUpstreamJsonResponse | SafeUpstreamSseResponse:
         """各响应格式共用入口绝对截止、清理及唯一终态，日志与结果使用同一失败分类。
 
@@ -976,6 +1026,7 @@ class SafeUpstreamJsonClient:
             diagnostic_context=diagnostic_context,
             original_url=url,
             method=method,
+            permit=permit,
         )
         client: httpx2.AsyncClient | None = None
         terminal_exception: BaseException | None = None
@@ -986,7 +1037,9 @@ class SafeUpstreamJsonClient:
             try:
                 async with asyncio.timeout_at(budget.data_deadline):
                     client = await self._acquire_request_client()
-                    if binary_request:
+                    if permit is not None and type(payload) is bytes:
+                        observation.request_body = payload
+                    elif binary_request:
                         if type(payload) is not bytes or not payload:
                             raise ValueError("上游二进制请求必须为非空不可变字节")
                         if len(payload) > min(limits.request_bytes, UpstreamBinaryLimits._request_limit_bytes):
@@ -1073,6 +1126,9 @@ class SafeUpstreamJsonClient:
                 else "cancelled" if isinstance(terminal_exception, asyncio.CancelledError)
                 else "failed"
             )
+            if permit is not None:
+                permit.complete = observation.response_complete
+                permit.response_bytes = observation.response_body_bytes
             self._emit_request(observation)
             self._emit_response(observation, status=status, exception=terminal_exception)
 
@@ -1234,6 +1290,8 @@ class SafeUpstreamJsonClient:
         literal = _addressing._parse_ip_literal(host)
         if literal is not None:
             _require_safe_ip_or_raise(literal)
+            if observation.permit is not None and not literal.is_global:
+                raise SafeUpstreamError(SafeUpstreamErrorReason.DNS_ADDRESS_DENIED)
             selected_ip = literal
             observation.dns_candidates = (str(literal),)
         else:
@@ -1245,6 +1303,8 @@ class SafeUpstreamJsonClient:
                 raise SafeUpstreamError(SafeUpstreamErrorReason.DNS_RESOLUTION_FAILED) from exc
             for candidate in candidates:
                 _require_safe_ip_or_raise(candidate)
+                if observation.permit is not None and not candidate.is_global:
+                    raise SafeUpstreamError(SafeUpstreamErrorReason.DNS_ADDRESS_DENIED)
                 if not _addressing._ip_in_allowed_networks(candidate, policy.allowed_ip_networks):
                     raise SafeUpstreamError(SafeUpstreamErrorReason.DNS_ADDRESS_DENIED)
             selected_ip = min(candidates, key=lambda item: (item.version, int(item)))
@@ -1305,11 +1365,12 @@ class SafeUpstreamJsonClient:
         }
         if observation.method == "POST":
             request_headers["Content-Type"] = (
-                "application/octet-stream" if binary_request else "application/json; charset=utf-8"
+                "application/octet-stream" if binary_request else FROZEN_JSON_CONTENT_TYPE
             )
         if sensitive_headers is not None:
             request_headers.update(sensitive_headers.items())
-        if observation.span_id and is_safe_trace_reference(observation.diagnostic_context.trace_id):
+        permit = observation.permit
+        if permit is None and observation.span_id and is_safe_trace_reference(observation.diagnostic_context.trace_id):
             request_headers["traceparent"] = traceparent(observation.diagnostic_context.trace_id, observation.span_id)
         request = httpx2.Request(
             observation.method,
@@ -1325,13 +1386,25 @@ class SafeUpstreamJsonClient:
         primary_failed = False
         try:
             async with data_timeout:
+                if permit is not None:
+                    # 同一凭据的另一批可能在本批等待连接或 DNS 时收到认证拒绝。
+                    if not permit.credential_available():
+                        raise SafeUpstreamError(SafeUpstreamErrorReason.INVALID_POLICY)
+                    permit.dispatched = True
                 response = await client.send(request, auth=None, follow_redirects=False, stream=True)
                 observation.response_status = response.status_code
+                if permit is not None:
+                    permit.status_code = response.status_code
+                    if response.status_code in {401, 403}:
+                        permit.on_auth_failure()
                 if not isinstance(response.stream, httpx2.AsyncByteStream):
                     raise SafeUpstreamError(SafeUpstreamErrorReason.NETWORK_ERROR, http_status=response.status_code)
                 response_stream = DeferredResponseStream(response.stream)
                 response.stream = response_stream
                 status_code = response.status_code
+                if (permit is not None
+                        and response.headers.get("Content-Encoding", "identity").strip().lower() != "identity"):
+                    raise SafeUpstreamError(SafeUpstreamErrorReason.RESPONSE_ENCODING_INVALID, http_status=status_code)
                 observation.response_media_type = response.headers.get("Content-Type")
                 content_type = observation.response_media_type or ""
                 if 300 <= status_code < 400:
@@ -1382,8 +1455,11 @@ class SafeUpstreamJsonClient:
                         limits.success_response_bytes if 200 <= status_code < 300 else limits.error_response_bytes
                     )
                     try:
+                        # 不交给解码器。已由内存传输加载的未压缩响应只读其原始缓存。
+                        chunks = (response.aiter_raw() if permit is not None and not response.is_stream_consumed
+                                  else response.aiter_bytes())
                         response_body = await _body._read_limited_body(
-                            observation.observe_chunks(response.aiter_bytes()), response_limit)
+                            observation.observe_chunks(chunks), response_limit)
                     except _body._ResponseBodyTooLargeError as exc:
                         raise SafeUpstreamError(
                             SafeUpstreamErrorReason.RESPONSE_TOO_LARGE,

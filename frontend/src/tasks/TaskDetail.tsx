@@ -96,7 +96,8 @@ export function TaskDetail({ client, taskRef, selectedRound, visible, refresh, c
   const endedWithoutOutput = !result && !draft && !resultPending &&
     (status?.state === 'failed' || status?.state === 'cancelled' || status?.state === 'revoked');
   const showAgain = overview && isCurrent && endedWithoutOutput && !actions.retry;
-  const retryAdvice = isCurrent && task?.state === 'waiting_input' && !task.question && task.reason_code !== 'task_foreground_unresolved';
+  const retryAdvice = isCurrent && task?.state === 'waiting_input' && !task.question
+    && task.reason_code !== 'task_foreground_unresolved' && task.reason_code !== 'web_review_required';
 
   const failedBranch = task?.branch && task.state === 'failed';
   const sourceChat = task && onOpenConversation && <button type="button" className="control control--quiet"
@@ -161,6 +162,7 @@ export function TaskDetail({ client, taskRef, selectedRound, visible, refresh, c
         </div>
       </div>}
       {task && <TaskBranch branch={task.branch} failed={task.state === 'failed'} onOpen={overview && sourceChat} />}
+      {overview && isCurrent && actions.web}
       {task && error && <p role="alert">{error}</p>}
       {!result && <TaskAnswerDraft text={draft} observation={draftObservation} />}
       <TaskResult key={number ?? lastRound} result={result} roundNumber={number} client={client} conversationId={task?.conversation_id} inspectSources={inspectSources}

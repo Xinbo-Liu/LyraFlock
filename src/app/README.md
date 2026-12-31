@@ -213,12 +213,16 @@ uv run lint-imports --config .importlinter
     - [runtime\_journal.py](application/tasks/runtime_journal.py) — 把中立 runtime 快照和私有事件原子投影到应用任务存储，保留原租约及版本校验。
     - [runtime\_snapshot.py](application/tasks/runtime_snapshot.py) — 按同一合同保存、恢复并关闭任务执行快照，保留已经结算的回执。
     - [runtime\_tools.py](application/tasks/runtime_tools.py) — 执行本轮工具调用，按原轮合同核验派发与结果采用权限。
+    - [runtime\_web.py](application/tasks/runtime_web.py) — 把模型原计划接入同轮审批与逐词登记，只向公网插件传递一次领取的最终词单。
     - [service.py](application/tasks/service.py) — 任务受理、查询与明确控制；HTTP 等待结束不会撤销已受理的后台目标。
     - [tool\_results.py](application/tasks/tool_results.py) — 对话工具结果的 JSON 路径定位与有界分页。
     - [tool\_unavailability.py](application/tasks/tool_unavailability.py) — 按当前轮实际调用区分可选查证与必需依赖，恢复失败预算和可用操作。
     - [tools.py](application/tasks/tools.py) — 绑定领域工具处理器，编译任务目录，并按资料模式、授权范围和资源配置投影模型可用操作。
     - [upload\_questions.py](application/tasks/upload_questions.py) — 会话任务所选上传的不可变来源身份，以及工作台字节回执的窄读取接口。
     - [user.py](application/tasks/user.py) — 工作台的任务用例；身份、资料范围和恢复动作由服务端决定。
+    - [web.py](application/tasks/web.py) — 工作台联网的能力投影、受理及审批。网络调用只由任务执行端发起。
+    - [web\_authorization.py](application/tasks/web_authorization.py) — 网页检索授权端口。任务持有选择和唯一派发权，插件只收到一次领取的词单。
+    - [web\_delivery.py](application/tasks/web_delivery.py) — 网页查证只采用本任务已读正文。成稿、终态恢复和下载核对同一份收据。
   - **[tools/](application/tools)**
     - [\_\_init\_\_.py](application/tools/__init__.py) — 编译工具目录并定义管理输出合同，不创建或选择具体资源。
     - [\_schema\_validation.py](application/tools/_schema_validation.py) — Schema 错误位置投影及外部合同编译；外部合同计算仅在隔离 worker 中执行。
@@ -310,6 +314,7 @@ uv run lint-imports --config .importlinter
     - [rows.py](infrastructure/task_store/rows.py) — 任务行与应用 DTO 的规范 JSON 转换；索引列必须与原快照一致。
     - [store.py](infrastructure/task_store/store.py) — 同一会话库内的任务事务；外呼登记、结果与状态在一个短事务内采用。
     - [validation.py](infrastructure/task_store/validation.py) — 任务、执行轮、步骤和用户操作回执的持久一致性校验；损坏事实失败关闭，不改写、补齐或重新派发。
+    - [web.py](infrastructure/task_store/web.py) — 网页授权与逐词派发账本。所有写操作均在原任务锁内，不在数据库事务中访问网络。
   - **[tools/](infrastructure/tools)**
     - [\_\_init\_\_.py](infrastructure/tools/__init__.py) — 发布工具实例诊断快照并核验本机进程身份。
     - [instance\_snapshot.py](infrastructure/tools/instance_snapshot.py) — 尽力发布工具实例样本并核验进程创建身份；不进入工具调用、授权或恢复热路径。
@@ -384,6 +389,7 @@ uv run lint-imports --config .importlinter
   - [task\_stream.py](schemas/task_stream.py) — 任务轮次正文流的唯一公开事件合同；正文草稿与安全进度保持独立。
   - [tasks.py](schemas/tasks.py) — 统一任务的受理、轮次状态、补件问题和已核验结果。
   - [time\_calibration.py](schemas/time_calibration.py) — 时间校准的实例配置与执行轮快照。
+  - [web.py](schemas/web.py) — 工作台任务的网页检索选择、审批和状态投影。
   - [window.py](schemas/window.py) — 定义会话创建时可选择的授权子集和知识受众。
   - [workbench.py](schemas/workbench.py) — 工作台安装时共用的访问来源与图像资源限制。
 - **[settings/](settings/README.md)** — Settings 运行配置

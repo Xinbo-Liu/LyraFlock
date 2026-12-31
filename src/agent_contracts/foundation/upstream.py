@@ -5,6 +5,14 @@ Recognition adapter 与观测投影共同消费这一真源，避免各层复制
 """
 
 from enum import StrEnum
+from hashlib import sha256
+
+FROZEN_JSON_CONTENT_TYPE = "application/json; charset=utf-8"
+
+
+def frozen_json_digest(url: str, body: bytes) -> str:
+    """把固定方法、完整地址、媒体类型和原始字节共同绑定到一次发送登记。"""
+    return sha256(f"POST\n{url}\n{FROZEN_JSON_CONTENT_TYPE}\n".encode() + body).hexdigest()
 
 
 class SafeUpstreamErrorReason(StrEnum):

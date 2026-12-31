@@ -51,6 +51,7 @@ from app.application.collaboration.delivery import calendar_issue, delivery_limi
 from app.application.tasks.ports import TaskAnswerValidatorPort
 from app.application.tasks.result_cards import observation_result_cards
 from app.application.tasks.result_evidence import result_citation_read_arguments
+from app.application.tasks.web_delivery import TABLE_WEB_NOTICE, WebDelivery, quoted_blocks, web_report
 from app.policies.assistant_output import (
     PublicAssistantOutputError,
     validate_public_assistant_content_fields,
@@ -168,6 +169,7 @@ async def validate_task_answer(
     review: AnswerReview | None = None,
     user_statements: tuple[str, ...] = (),
     branch: BranchSummary | None = None,
+    web: WebDelivery | None = None,
 ) -> tuple[TaskAnswer | None, tuple[TaskValidationIssue, ...]]:
     """按本轮实际观察核验依据和正文，公开答复使用同一套引用与安全检查。"""
     issues: list[TaskValidationIssue] = []
@@ -372,7 +374,8 @@ async def validate_task_answer(
             message="正文文件名与所引表格不符。请逐条核对文件名和脚注，移除没有对应原文的陈述。"),)
     rows = read_rows(observations)
     calculated_refs = {ref for calculation in adopted_calculations for ref in calculation.citation_ids}
-    if issue := visual_issue(decision, visual_readings(observations)):
+    readings = visual_readings(observations)
+    if issue := visual_issue(decision, readings):
         return None, (issue,)
     issue, table_gap = review_table(decision, rows, statements, calculated_refs)
     if issue:
@@ -384,6 +387,9 @@ async def validate_task_answer(
         return None, (issue,)
     if issue := verify_checks(decision, statements, citations):
         return None, (issue,)
+    if web is not None and decision.document is not None:
+        return None, (TaskValidationIssue(code="web_document_unsupported", field="document",
+            message="网页查证只交付逐段带脚注的消息。请用 task.prepare_answer 选原句，不附文档或历史报告。"),)
     if not complete:
         return None, ()
     if (not (decision.follow_up or selected or decision.calculations)
@@ -434,7 +440,55 @@ async def validate_task_answer(
                                          "若实际不采用这些来源，请重新声明所用依据，并如实说明材料未用于结论。"),)
     partial_reason = _delivery_gap(decision, observations, selected, missing_check=bool(gap),
                                    knowledge_missing=missing_knowledge)
-    if not (selected or adopted_calculations or gap) and partial_reason:
+    if web is not None and not decision.follow_up:
+        # 先保留全部原始错误，再从已核引文构造发布稿。其他来源、历史和工具成功不能替代网页查证。
+        # 唯一要求是当前无法排版的混合表格时，只交付固定说明，不触发一次补查。
+        table_notice = not (selected or adopted_calculations) and raw_answer.strip() == TABLE_WEB_NOTICE
+        table = any(q.citation_id in rows for q in decision.direct_quotes)
+        local = bool(selected or adopted_calculations) and not any(
+            '"plugin_result"' in source.locator for source in adopted_sources)
+        quoted = {q.citation_id for q in decision.direct_quotes}
+        attachments = {c.citation_id for item in observations if item.tool_ref == "attachment.read"
+                       for c in item.citations}
+        local_only = web.local and local
+        visual_gap = local_only and partial_reason == "visual_incomplete"
+        report = web_report(web, observations, citations, decision.direct_quotes,
+            missing_knowledge=knowledge_required and not knowledge_citation_ids.intersection(
+                selected if local_only else quoted),
+            missing_attachments=bool(attachment_refs) and not attachments.intersection(
+                selected if local_only else quoted),
+            has_limitations=bool(declared_limits) and not gap, table=table or table_notice, local_evidence=local,
+            visual_gap=visual_gap)
+        if isinstance(report, TaskValidationIssue):
+            return None, (report,)
+        note, incomplete = report
+        if incomplete:
+            partial_reason = partial_reason or "evidence_incomplete"
+        # 本地视觉正文已由 visual_issue 逐行核过，图片未完全读清时仍保留可复核的原图条目。
+        local_visual = visual_gap and not adopted_calculations and any(ref in readings for ref in selected)
+        if not (table or (local_only and not partial_reason) or local_visual):
+            selected = tuple(ref for ref in selected if ref in quoted)
+            adopted_sources = tuple(citations[ref] for ref in selected)
+            decision = replace(decision, calculations=(), citation_ids=selected)
+            adopted_calculations = ()
+            value_notes = []
+            answer_text = ""
+            if quoted:
+                source_text = quoted_blocks(decision.direct_quotes)
+                body_text, cited = parse_cited_body(source_text, citations, frozenset(citations))
+                answer_text = number_answer_citations(body_text, cited, selected)
+                issue = quantity_issue(body_text, cited, observations, (), citations=citations, disclosures=value_notes,
+                    cells={}, direct_quotes=decision.direct_quotes, user_statements=statements,
+                    display_units=requirements.display_units if requirements else None,
+                    requested_fields=tuple(check.name for check in decision.checks))
+                if issue:
+                    return None, (issue,)
+        # 自由填报的限制不直接展示。事项名来自用户原话且已由 verify_checks 核过。
+        declared_limits = ()
+        message_gap = "\n\n".join(part for part in (message_gap, note) if part)
+        if not answer_text:
+            answer_text = message_gap
+    if web is None and not (selected or adopted_calculations or gap) and partial_reason:
         # 只有状态、没有事实时，不让自由正文夹带一个未核结论或伪造的文档。
         if plan and (missing_knowledge or partial_reason == "visual_incomplete"):
             return None, (TaskValidationIssue(code="document_evidence_missing", field="document",

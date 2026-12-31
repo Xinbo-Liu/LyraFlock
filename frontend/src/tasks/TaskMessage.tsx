@@ -51,7 +51,7 @@ export function TaskMessage({ client, taskRef, roundNumber, messageId, visible, 
   const status = selectedRoundStatus(progress, processRound, task, history.history);
   if (progress?.conversation_id) conversation.current = progress.conversation_id;
   const current = summary && task?.is_current && task.round_number === summary.round_number ? summary : null;
-  const { retry, cancel, notice, again } = useTaskActions({ client, taskRef, task: current, visible,
+  const { retry, cancel, notice, again, web } = useTaskActions({ client, taskRef, task: current, visible,
     conversationId: current?.conversation_id ?? '', canRetry: current?.parallel || canRetry,
     onAgain, onAccepted: onControlAccepted });
   const answered = current?.state === 'completed' && processRound === 1 && !current.branch && !current.reason_code
@@ -73,6 +73,7 @@ export function TaskMessage({ client, taskRef, roundNumber, messageId, visible, 
     {(task?.mcp ?? progress?.mcp)?.plugin_ids?.length ? <small>
       本任务选用：{(task?.mcp ?? progress?.mcp)?.plugin_ids?.join('、')}</small> : null}
     {answered ? [output, activities] : [activities, output]}
+    {web}
     {!result && <TaskAnswerDraft text={draft} observation={draftObservation} />}
     <TaskQuestionCard client={client} taskRef={taskRef} conversationId={conversation.current}
       round={task} visible={visible} replyEnabled={replyEnabled} />

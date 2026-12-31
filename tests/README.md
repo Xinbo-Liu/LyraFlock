@@ -324,6 +324,8 @@ CI 检查点只保留跳过状态。一端的 skip 不证明另一端已经执�
     - [test\_task\_record\_validation.py](integration/tasks/test_task_record_validation.py) — 从受理到撤权复核任务、执行轮和步骤，核对损坏原因以及复核后的原始记录。
     - [test\_task\_repair.py](integration/tasks/test_task_repair.py) — 原生运行时将工具拒绝作为有限反馈，并严格共享受理时冻结的资源预算。
     - [test\_task\_store.py](integration/tasks/test_task_store.py) — 以小型真实 PostgreSQL 验证任务事务、竞争、恢复和正文归属，不运行模型或外部服务。
+    - [test\_web\_authorization.py](integration/tasks/test_web_authorization.py) — 真实 PostgreSQL 覆盖待审、逐词外发、采用和停止。所有请求及结果均为本地合成。
+    - [test\_web\_search\_flow.py](integration/tasks/test_web_search_flow.py) — 真实任务执行、PostgreSQL 和插件桥的同轮网页检索验收。模型和搜索服务只用本地替身。
   - [\_\_init\_\_.py](integration/__init__.py) — 跨组件和真实基础设施边界集成测试包。
 - **[security/](security)**
   - [\_\_init\_\_.py](security/__init__.py) — 使安全测试辅助模块可通过 `tests.security.*` 导入，不定义安全策略或测试用例。
@@ -640,6 +642,8 @@ CI 检查点只保留跳过状态。一端的 skip 不证明另一端已经执�
     - [test\_resource\_ownership.py](unit/plugins/test_resource_ownership.py) — 插件忽略取消时仍必须保持硬截止和唯一资源所有权，不把迟到结果用于原调用。
     - [test\_runtime\_catalog.py](unit/plugins/test_runtime_catalog.py) — 实际插件目录证明绑定控制实例和动态权限，转换中的资源不能导出稳定证明。
     - [test\_task\_bridge.py](unit/plugins/test_task_bridge.py) — 原轮工具合同恢复与插件结果采用；控制定义和当前授权不能被隐式扩张。
+    - [test\_web\_activation.py](unit/plugins/test_web_activation.py) — 通过首装、实际管理服务和成员目录验证网页插件的启停及静态读权。
+    - [test\_web\_search.py](unit/plugins/test_web_search.py) — 使用真实受控客户端和离线传输验证公开检索的授权、预算、采用与停发边界。
   - **[runtime/](unit/runtime)**
     - [caddy-workbench.json](unit/runtime/caddy-workbench.json) — 记录工作台网关配置经 Caddy 转换的结构，用于检验同源路由、代理范围和访问限制。
     - [test\_agent\_contract\_validation\_branches.py](unit/runtime/test_agent_contract_validation_branches.py) — 中立契约通用配置、凭证、不可变对象与公开文本的失败关闭测试。
@@ -704,6 +708,7 @@ CI 检查点只保留跳过状态。一端的 skip 不证明另一端已经执�
     - [stream\_support.py](unit/safe_upstream/stream_support.py) — 用事件控制 HTTP 正文和关闭次序的异步响应流与传输替身。
     - [test\_binary.py](unit/safe_upstream/test_binary.py) — 二进制与图片 JSON 沿用同一地址、截止和响应清理边界，普通 JSON 保持原请求上限。
     - [test\_business\_sse.py](unit/safe_upstream/test_business_sse.py) — 业务 SSE 的分片、预算、认证及取消关闭测试，不依赖真实网络。
+    - [test\_frozen\_json.py](unit/safe_upstream/test_frozen_json.py) — 冻结 JSON 在传输边界消费一次，目标、媒体类型和原始字节共同决定请求身份。
     - [test\_network\_runtime\_boundaries.py](unit/safe_upstream/test_network_runtime_boundaries.py) — URL 出站安全关键边界的负向回归测试。
     - [test\_safe\_upstream\_json\_client.py](unit/safe_upstream/test_safe_upstream_json_client.py) — 统一安全上游 JSON 客户端负向与传输契约测试。
     - [test\_sdk\_http.py](unit/safe_upstream/test_sdk_http.py) — 协议 SDK 出站传输复用固定 IP 安全边界，测试不建立真实网络连接。
@@ -794,6 +799,8 @@ CI 检查点只保留跳过状态。一端的 skip 不证明另一端已经执�
     - [test\_tool\_result\_payload.py](unit/tasks/test_tool_result_payload.py) — 完整结果只在显式分页中进入模型；缺失结果的拒绝与容量边界不依赖数据库。
     - [test\_tool\_unavailability.py](unit/tasks/test_tool_unavailability.py) — 以真实任务装配验证不可用收敛、持久恢复和来源边界，不依赖模型或数据库服务。
     - [test\_upload\_questions.py](unit/tasks/test_upload_questions.py) — 上传资料的可读性、发布方式和撤权状态共同决定任务是否继续等待。
+    - [test\_web\_control.py](unit/tasks/test_web_control.py) — 工作台检索选择、重放身份、审批卡读权与故障收窄。
+    - [test\_web\_delivery.py](unit/tasks/test_web_delivery.py) — 从真实来源页收据验证网页引文、历史隔离、受控缺口和终态复核。
 - [\_\_init\_\_.py](__init__.py) — 使共享 test support 可通过 `tests.*` 导入，不重导出 fixture 或承载测试收集逻辑。
 - [business\_audit\_test\_support.py](business_audit_test_support.py) — 测试直接写会话 Store 时使用的完整业务审计构造器。
 - [ci\_postgres.py](ci_postgres.py) — 为 GitHub 托管运行器创建仅属于本轮的真实 PostgreSQL 测试集群。

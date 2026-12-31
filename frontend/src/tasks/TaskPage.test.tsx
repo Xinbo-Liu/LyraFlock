@@ -101,6 +101,49 @@ function setup() {
 }
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); sessionStorage.clear(); document.body.replaceChildren(); });
 
+it('联网任务只订阅进度，不打开未核验的草稿流，未获资料读权时仍可停止联网', async () => {
+  const { client, readProgress, host, root } = setup();
+  readProgress.mockResolvedValue(progress(summary({ state: 'running' }), { web_enabled: true }));
+  const stream = vi.spyOn(client, 'taskAnswerStream').mockResolvedValue();
+  vi.spyOn(client, 'taskWeb').mockResolvedValue({ task_ref: 'task_one', round_number: 1, grant_ref: 'grant_a',
+    revision: 4, web_revision: 1, mode: 'auto', phase: 'ready', provider: '', policy_ref: '',
+    queries: [], sent_queries: [], pages: 0, requests: 0, can_stop: true, can_approve: false,
+    can_skip: false, can_continue_local: false });
+  try {
+    await act(async () => root.render(<TaskMessage client={client} taskRef="task_one" roundNumber={1}
+      visible onOpen={vi.fn()} />));
+    expect(host.textContent).toContain('停止联网');
+    expect(stream).not.toHaveBeenCalled();
+    expect(host.querySelector('.task-answer-draft')).toBeNull();
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('任务详情与进度都失权时按当前任务单独读取停止权限，不渲染词单和站点', async () => {
+  const { client, readProgress, host, root, click } = setup();
+  readProgress.mockRejectedValue(new BusinessWorkbenchApiError('不能读取详情', 'DENIED', '', 403));
+  vi.mocked(client.tasks).mockResolvedValue({ items: [] });
+  const value = { task_ref: 'task_one', round_number: 2, grant_ref: 'grant_a',
+    revision: 7, web_revision: 3, mode: 'review' as const, phase: 'review' as const, provider: 'Tavily',
+    policy_ref: 'policy', approval_ref: 'review', host: 'docs.example.com',
+    queries: ['内部测试词'], sent_queries: [], pages: 0, requests: 0, can_stop: true, can_approve: true,
+    can_skip: true, can_continue_local: false };
+  const read = vi.spyOn(client, 'taskWeb').mockResolvedValueOnce(value)
+    .mockResolvedValue({ ...value, phase: 'closed', can_stop: false });
+  const stop = vi.spyOn(client, 'stopTaskWeb').mockResolvedValue({ ...value, phase: 'closed', can_stop: false });
+  try {
+    await act(async () => root.render(<TaskPage client={client} visible taskRef="task_one" onSelect={vi.fn()} />));
+    expect(read).toHaveBeenCalledWith('task_one', expect.any(AbortSignal));
+    expect(host.querySelector('textarea')).toBeNull();
+    expect(host.textContent).not.toContain('docs.example.com');
+    expect(host.textContent).not.toContain('确认并发送');
+    await click('停止联网');
+    expect(stop).toHaveBeenCalledExactlyOnceWith('task_one', {
+      grant_ref: 'grant_a', idempotency_key_ref: expect.any(String)
+    }, expect.any(AbortSignal));
+    expect(host.textContent).not.toContain('内部测试词');
+  } finally { await act(async () => root.unmount()); }
+});
+
 it.each([
   ['续租', {}, 2], ['换轮', { round_number: 2 }, 1], ['换会话', { conversation_id: 'another' }, 1],
   ['进入待补答', { state: 'waiting_input' }, 1], ['已完成', { state: 'completed' }, 1],

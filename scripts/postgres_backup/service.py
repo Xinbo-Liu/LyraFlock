@@ -34,6 +34,7 @@ from app.infrastructure.storage.postgres_backup.contracts import PostgresBackupE
 from app.infrastructure.storage.recovery.postgres_governance import (
     recovery_governance_checkpoint,
 )
+from app.infrastructure.task_store.web import seal_restored
 from business_workbench.ocr.governance import replay_ocr_records
 from business_workbench.storage_validation import prepare_restored_uploads, sanitize_workbench_restore_in_transaction
 from business_workbench.uploads import UploadStore
@@ -174,6 +175,7 @@ async def _publish_restore(
     now = datetime.now(UTC)
     async with database.transaction() as connection:
         workbench = await sanitize_workbench_restore_in_transaction(connection, now=now)
+        await seal_restored(connection)
     async with PostgresDatabase(replace(database.profile, domain="wb_upload")) as upload_database:
         root = spec.target_root / "bound_files/uploads"
         store = UploadStore(root, upload_database)

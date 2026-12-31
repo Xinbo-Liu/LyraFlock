@@ -117,6 +117,7 @@ uv run mypy src/app/composition src/app/main.py
 - [tool\_catalog.py](tool_catalog.py) — 汇集领域工具定义，生成实例装配视图与宿主业务权限支持目录。
 - [upstream.py](upstream.py) — 从运行计划加载上游凭据和提供方，并按材料状态组装独立 readiness 探针。
 - [visual\_recognition.py](visual_recognition.py) — 实例级单图识别，共用现有部署、策略修订和模型容量。
+- [web.py](web.py) — 把真实激活状态与部署/持久修订相交，拒绝尚未完成切换的进程。
 
 </details>
 <!-- END GENERATED: scripts.docs.sync_repository_responsibilities -->

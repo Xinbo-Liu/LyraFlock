@@ -199,6 +199,7 @@ HTTP JSON 响应的公开错误码由 [errors.py](errors.py) 维护。日志终�
   - [paths.py](plugins/paths.py) — 应用运行根、已挂载状态卷和插件本地控制目录的唯一纯路径投影。
   - [runtime\_catalog.py](plugins/runtime_catalog.py) — 实例实际插件目录的非秘密证明；部署宿主和一次性诊断读取同一冻结合同。
   - [source\_result.py](plugins/source_result.py) — 带来源的插件结果合同；正文只保存在 data，来源描述只保存路径和字符范围。
+  - [web.py](plugins/web.py) — 网页检索的冻结输入、单词结算和来源边界。所有校验均为纯操作，不能授予联网权。
 - **[runtime/](runtime)**
   - [\_\_init\_\_.py](runtime/__init__.py) — 集中保存模型、知识库、工具与 Recognition 运行边界共享的中立契约。
   - [credentials.py](runtime/credentials.py) — 定义 AI access token 形态、中立敏感凭证值及认证请求头名称边界。

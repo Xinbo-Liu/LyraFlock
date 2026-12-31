@@ -72,7 +72,12 @@ from app.application.tasks.ports import (
 )
 from app.application.tasks.recovery import recover_task_dependency, storage_authorization_failure
 from app.application.tasks.result_authorization import ResultReadAuthorizationPort, original_result_contribution
-from app.application.tasks.result_evidence import result_evidence_page, result_page_receipt, result_source_binding
+from app.application.tasks.result_evidence import (
+    result_evidence_page,
+    result_page_receipt,
+    result_source_binding,
+    web_body_path,
+)
 from app.application.tasks.runtime_answers import RuntimeAnswers
 from app.application.tasks.runtime_catalog import RuntimeCatalog
 from app.application.tasks.runtime_context import RuntimeContext
@@ -83,9 +88,11 @@ from app.application.tasks.runtime_evidence import (
     visual_selection,
 )
 from app.application.tasks.runtime_journal import ApplicationRuntimeJournal
+from app.application.tasks.runtime_web import WebExecution, WebGrantClosed
 from app.application.tasks.tool_results import RESULT_PAGE_TOO_LARGE_GUIDANCE, InvalidResultPage, ResultPageTooLarge
 from app.application.tasks.tool_unavailability import ToolFailures, completed_tool_result
 from app.application.tasks.tools import TaskToolBindings
+from app.application.tasks.web import WebPolicyReader
 from app.observability.diagnostics import emit_internal_failure
 from app.observability.events import try_monotonic_start_ns
 from app.observability.tracing import create_trace_id
@@ -116,9 +123,11 @@ class ApplicationRuntimeTools:
 
     def __init__(self, journal: ApplicationRuntimeJournal, tools: TaskToolBindings,
                  authorization: TaskAuthorizationPort, validator: TaskAnswerValidatorPort | None, *,
-                 result_authorization: ResultReadAuthorizationPort | None = None) -> None:
+                 result_authorization: ResultReadAuthorizationPort | None = None,
+                 web_policy: WebPolicyReader | None = None) -> None:
         self.journal, self.tools, self.authorization = journal, tools, authorization
         self._result_authorization = result_authorization
+        self._web = WebExecution(journal.store, web_policy)
         self._inherited_results = {
             item.step_ref: item for item in journal.run.inherited_bindings
             if isinstance(item, PluginResultSourceBinding)
@@ -277,6 +286,8 @@ class ApplicationRuntimeTools:
                     and any(o.status == "unavailable" for o in observations) else frozenset())
         business = self.tools.definitions_for(self.journal.run.metadata, current=_CURRENT_ACCESS.get(),
                                               delegated=job.parent_ref is not None, excluded_operations=excluded)
+        if not self._web.available and not any(r.call.tool_ref == "web.search" and r.result is None for r in job.calls):
+            business = tuple(spec for spec in business if spec.tool_ref != "web.search")
         readable = any(item.observation_ref is not None and item.tool_ref != EXPAND_TOOLS.tool_ref
                        for item in observations) or (
             job.parent_ref is None and bool(self._inherited_results))
@@ -292,7 +303,13 @@ class ApplicationRuntimeTools:
 
     async def check(self, job: RuntimeJob) -> None:
         """每次读取、派发和交付重新核根任务身份及所有已采用来源。"""
-        _CURRENT_ACCESS.set(await self._authorize(job))
+        access = await self._authorize(job)
+        _CURRENT_ACCESS.set(access)
+        run = self.journal.run
+        if "web_selection_v1" in run.metadata:
+            permitted = self.tools.definitions_for(run.metadata, current=access, delegated=job.parent_ref is not None,
+                                                   tool_ref="web.search")
+            await self._web.check(run, job, bool(permitted))
 
     async def record_dispatch(self, step_ref: str, dispatch: ExternalCallDispatch, *,
                               retry_authorization: bool = True) -> None:
@@ -301,12 +318,14 @@ class ApplicationRuntimeTools:
         previous = _CURRENT_ACCESS.get()
         current = (await self._recover(step.parent_step_ref, self._authorize_once) if retry_authorization
                    else await self._authorize_once())
+        if step.kind == "tool" and TASK_CALL.validate_json(step.input_json).tool_ref == "web.search":
+            self._require_operation(TASK_CALL.validate_json(step.input_json), current, delegated=False)
         if not current.covers(previous):
             delegated = step.parent_step_ref is not None
             if step.kind == "model":
                 offered = _REQUEST.validate_json(step.input_json).tools
                 retained = TaskToolAccess(previous.tool_refs & current.tool_refs,
-                                          previous.scope_refs & current.scope_refs)
+                                          previous.scope_refs & current.scope_refs, current.permission_epoch)
                 visible = {spec.model_definition() for spec in self.tools.definitions_for(
                     self.journal.run.metadata, current=retained, delegated=delegated)}
                 business = {spec.tool_ref for spec in self.tools.definitions}
@@ -440,6 +459,10 @@ class ApplicationRuntimeTools:
                     original = await self._inherited_result(job, requested)
                 if original is None:
                     return self._argument_rejection(job, call, "观察引用不属于当前子任务。")
+                if original.tool_ref == "web.search" and (
+                    requested.component != "result" or web_body_path(requested.data_path) is None
+                ):
+                    return self._argument_rejection(job, call, "网页正文请使用 result_reads 中对应路径逐页读取。")
                 if requested.component == "result":
                     run = self.journal.run
                     conversation_id = run.conversation_id
@@ -488,6 +511,16 @@ class ApplicationRuntimeTools:
             retry_safe = self.tools.catalog.get(call.tool_ref).retry_safe(call.arguments_json)
             action = TaskCallTool(tool_ref=call.tool_ref, arguments=json.loads(call.arguments_json))
             access = _CURRENT_ACCESS.get()
+            if call.tool_ref == "web.search":
+                prepared = await self._web.prepare(run, job, context, self.record_dispatch)
+                if prepared is None:
+                    observation = TaskObservation(
+                        tool_ref=call.tool_ref, status="rejected", observation_ref=reference,
+                        text="本次未发送。检索须单独调用，且词单、授权和剩余额度均须有效。请按已有材料答复并说明缺项。",
+                        data={"reason_code": "web_not_sent"},
+                    )
+                    return self._tool_result(job, call, observation)
+                action, context = prepared
             with (
                 bind_execution_correlation(self.journal.correlation(reference)),
                 bind_dispatch_recorder(partial(self.record_dispatch, reference,
@@ -520,9 +553,18 @@ class ApplicationRuntimeTools:
                                     phase="execution_tool", started_at_ns=started, metrics=metrics, completed=completed,
                                     reason_code=reason_code,
                                 )
-                observation = (await self._recover(delegation_anchor_ref(job), operation) if retry_safe
-                               else await operation())
+                try:
+                    observation = (await self._recover(delegation_anchor_ref(job), operation) if retry_safe
+                                   else await operation())
+                    if call.tool_ref == "web.search" and observation.status == "success":
+                        await self._web.require_adoption(run)
+                except WebGrantClosed:
+                    # 词间停止时前词可能已经发出，整批只交未采用回执，仍按原流程核权。
+                    observation = TaskObservation(tool_ref=call.tool_ref, status="rejected",
+                        text="本次检索已停止或授权已失效，未采用返回材料。", data={"reason_code": "web_not_adopted"})
             current = await self._authorize(job, observation)
+            if call.tool_ref == "web.search" and observation.status == "success":
+                self._require_operation(action, current, delegated=False)
             if not current.covers(access):
                 self._require_operation(action, current, delegated=job.parent_ref is not None)
             observation = replace(observation, observation_ref=reference)
@@ -530,7 +572,7 @@ class ApplicationRuntimeTools:
             if (call.tool_ref == "attachment.read" and job.parent_ref is None and len(job.calls) == 1
                     and not job.messages[-1].content_text.strip() and not job.response_context_json
                     and run.attachments.approved == (observation.data.get("attachment_ref"),)
-                    and not run.source_scope and not run.knowledge.explicit
+                    and not run.source_scope and not run.knowledge.explicit and "web_selection_v1" not in run.metadata
                     and run.knowledge.mode != "required"
                     and self.evidence.branch is None and not run.knowledge.upload
                     and not run.inherited_bindings

@@ -57,6 +57,7 @@ from app.schemas.tasks import (
     ToolResultRead,
     WorkbenchTaskSummaryData,
 )
+from app.schemas.web import TaskWeb, WebDecision, WebStop
 
 _ATTACHMENT_REFS = TypeAdapter(AttachmentRefs)
 
@@ -107,6 +108,7 @@ def task_summary(run: TaskRun, *, include_question: bool = True) -> WorkbenchTas
     policy = agent_policy(run.metadata)
     receipt = run.receipt
     return WorkbenchTaskSummaryData(
+        web_enabled="web_selection_v1" in run.metadata,
         branch=receipt.summary() if receipt is not None else None,
         agent=None if policy is None else policy.identity, parallel=is_parallel_root(run),
         task_ref=run.task_ref,
@@ -297,9 +299,17 @@ class TaskUserUseCases:
                                                                  result_ref, authorize_operation)
         payload = original.result_payload
         assert payload is not None
-        value, end, total = page_result_value(payload.value, tuple(request.data_path), request.start, request.limit)
         evidence = result_evidence_page(original, data_path=tuple(request.data_path), start=request.start,
                                         limit=request.limit)
+        if evidence is None:
+            value, end, total = page_result_value(payload.value, tuple(request.data_path), request.start, request.limit)
+        else:
+            value = evidence.data["value"]
+            page = evidence.data["result_page"]
+            assert isinstance(page, dict)
+            last, count = page["end_exclusive"], page["total"]
+            assert type(last) is int and type(count) is int
+            end, total = last, count
         facts = [] if evidence is None else evidence.data["numeric_facts"]
         assert isinstance(facts, list)
         return ToolResultPage.model_validate({
@@ -339,6 +349,7 @@ class TaskUserUseCases:
                                                                trusted_context=context)
         return TaskLinkedProgressData(**progress.model_dump(), latest_message_id=latest, agent=snapshot.agent,
                                       parallel=snapshot.parallel, branch=snapshot.branch,
+                                      web_enabled=snapshot.web_enabled,
                                       model_profile=_model_profile(snapshot.model_binding))
 
     async def feedback(self, context: TrustedContext, task_ref: str, *, viewed_round: int | None = None,
@@ -446,13 +457,21 @@ class TaskUserUseCases:
         run = await self.service.cancel(owner, task_ref, expected_revision=request.expected_revision)
         return task_summary(run, include_question=False)
 
+    async def web(self, context: TrustedContext, task_ref: str,
+                  request: WebDecision | WebStop | None = None) -> TaskWeb:
+        """只允许当前工作台主体读取或缩小原任务授权。"""
+        self.authorization.bind(context)
+        return await self.service.web.command(task_owner(context), task_ref, context, request)
+
     async def continue_task(self, context: TrustedContext, task_ref: str,
                             request: TaskContinue) -> TaskContinuationData:
         """按原轮和确认状态接收重试，保留同一决定的幂等回执。"""
         self.authorization.bind(context)
         receipt = await self.service.continue_task(task_owner(context), task_ref,
             expected_revision=request.expected_revision, round_number=request.round_number,
-            request_key=request.idempotency_key_ref, confirm_checked=request.confirm_checked)
+            request_key=request.idempotency_key_ref, confirm_checked=request.confirm_checked,
+            web_local_only=None if request.web_local_only is None else (
+                request.web_local_only.grant_ref, request.web_local_only.expected_web_revision))
         return TaskContinuationData(task_ref=receipt.task_ref, previous_round_number=receipt.previous_round_number,
                                     accepted_round_number=receipt.accepted_round_number,
                                     accepted_revision=receipt.accepted_revision)

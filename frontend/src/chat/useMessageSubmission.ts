@@ -1,6 +1,6 @@
 /** 按会话管理输入草稿和资料选择，跟踪附件回执并按原请求键核对未确认的提交。 */
 import type { AgentWorkspace } from '../agents/useAgentWorkspace';
-import type { AgentSubmission } from '../api/client';
+import type { AgentSubmission, MessageWeb } from '../api/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BusinessWorkbenchApiClient, BusinessWorkbenchApiError, newMessageKey, type ConversationDetail,
@@ -16,12 +16,13 @@ import {
 import { publicError, type ConversationError } from './conversationErrors';
 
 type SendState = { key: string } | null;
-export type PendingMessage = { agent?: AgentSubmission; conversationId: string; text: string; key: string; knowledge: MessageKnowledge; fromCard?: boolean;
+export type PendingMessage = { agent?: AgentSubmission; web?: MessageWeb; conversationId: string; text: string; key: string; knowledge: MessageKnowledge; fromCard?: boolean;
   interaction: MessageSubmissionRecovery['interaction']; modelProfile?: ModelProfileSelection; mcp?: MessageMcp; files?: StagedFile[]; attachmentRefs?: string[]; userMessageId?: string; completed?: boolean };
 type InFlightSubmission = { message: PendingMessage; completed: boolean };
-export type MessageSelection = Pick<PendingMessage, 'agent' | 'knowledge' | 'modelProfile' | 'mcp' | 'interaction'>;
+export type MessageSelection = Pick<PendingMessage, 'agent' | 'knowledge' | 'modelProfile' | 'mcp' | 'web' | 'interaction'>;
 export type InputDraft = { amendGoal?: string; text: string; key: string; intent?: PendingMessage['interaction']; files?: StagedFile[]; originTaskRef?: string; selectedTaskRef?: string;
-  knowledge?: MessageKnowledge; submittedSelection?: MessageSelection; mcp?: MessageMcp; mcpOverrides?: Record<string, boolean> };
+  knowledge?: MessageKnowledge; submittedSelection?: MessageSelection; mcp?: MessageMcp; mcpOverrides?: Record<string, boolean>;
+  needsWebChoice?: boolean };
 type RecoveryStatus = 'checking' | 'unknown' | 'failed' | 'completed_pending_history';
 const RECOVERY_POLL_INTERVAL_MS = 5_000;
 const RECOVERY_POLL_ATTEMPTS = 9;
@@ -29,10 +30,13 @@ const RECOVERY_POLL_DEADLINE_MS = 45_000;
 
 function recoverInputDraft(message: PendingMessage): InputDraft {
   const target = message.interaction.kind === 'new_task' ? message.interaction : undefined;
-  return { text: message.text, key: message.key, files: message.files, intent: message.interaction,
-    originTaskRef: target?.origin_task_ref ?? undefined, selectedTaskRef: target?.selected_task_ref ?? undefined,
+  // 未受理的联网消息仅恢复草稿，不自动恢复外发方式或替代前台任务的确认。
+  return { text: message.text, key: message.key, files: message.files, needsWebChoice: Boolean(message.web),
+    intent: message.web ? undefined : message.interaction,
+    originTaskRef: target?.origin_task_ref ?? undefined,
+    selectedTaskRef: message.web ? undefined : target?.selected_task_ref ?? undefined,
     knowledge: message.knowledge,
-    submittedSelection: { agent: message.agent, knowledge: message.knowledge, modelProfile: message.modelProfile, mcp: message.mcp,
+    submittedSelection: { agent: message.agent, knowledge: message.knowledge, modelProfile: message.modelProfile, mcp: message.mcp, web: message.web,
       interaction: message.interaction },
     mcp: message.mcp };
 }
@@ -45,7 +49,7 @@ function restoreSubmittedDraft(drafts: Record<string, InputDraft>, message: Pend
 
 export function selectionIdentity(value: MessageSelection, includeInteraction = true): string {
   return JSON.stringify([value.knowledge, value.agent ?? null, value.modelProfile ?? null,
-    [...(value.mcp?.plugin_ids ?? [])].sort(), includeInteraction ? value.interaction : null]);
+    [...(value.mcp?.plugin_ids ?? [])].sort(), value.web ?? null, includeInteraction ? value.interaction : null]);
 }
 
 export function messageDraftKey(draft: InputDraft, selection: MessageSelection): string {
@@ -301,6 +305,13 @@ export function useMessageSubmission(
         const disposition = messageSubmissionDisposition(current, original.conversationId);
         if (disposition === 'completed') { clearMessageSubmissionRecovery(client.sessionAccount); return; }
         if (disposition !== 'not_admitted') { setError('原提交结果仍未确认，请稍后继续核对原提交。'); return; }
+        if (original.web) {
+          clearMessageSubmissionRecovery(submissionAccount);
+          setPendingMessage(current => current?.key === original.key ? null : current);
+          setDrafts(current => restoreSubmittedDraft(current, original));
+          setRecoveryNotice('原提交已确认未受理。请核对原问题并重新选择是否联网。');
+          return;
+        }
       } catch (reason) {
         if (isAccountCurrent() && isSelected(original.conversationId)) {
           retainUnknownSubmission(original); setError(publicError(reason));
@@ -384,7 +395,9 @@ export function useMessageSubmission(
       setPendingMessage(submitted); pendingRef.current = submitted;
       if (!submitted.fromCard) clearDraft(conversationId);
       dispatched = true;
-      const additional: [string[]?, AgentSubmission?] = submitted.agent ? [submitted.attachmentRefs, submitted.agent]
+      const additional: [string[]?, AgentSubmission?, MessageWeb?] = submitted.web
+        ? [submitted.attachmentRefs, submitted.agent, submitted.web]
+        : submitted.agent ? [submitted.attachmentRefs, submitted.agent]
         : submitted.attachmentRefs ? [submitted.attachmentRefs] : [];
       await client.sendMessage(conversationId, message, submitted.key, submitted.knowledge, submitted.interaction,
         undefined, submitted.modelProfile, submitted.mcp, ...additional);

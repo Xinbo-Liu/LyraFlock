@@ -1,8 +1,8 @@
 /** 查询目录与所选来源共用一个阅读入口；每次读取核权，关闭或失权清除正文。 */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BusinessWorkbenchApiError, type BusinessWorkbenchApiClient, type ToolResultPage } from '../api/client';
-import { SourceCitations, CitationReading, ResultCitationDetails } from '../knowledge/SourceCitations';
-import { resultCitationTarget, resultCitationCoversPage, type NumberedCitation, type ResultCitationRequest } from '../knowledge/sourceLocation';
+import { SourceCitations, CitationReading, ResultCitationDetails, SourceLink } from '../knowledge/SourceCitations';
+import { isWebSource, sourceLocation, resultCitationTarget, resultCitationCoversPage, type NumberedCitation, type ResultCitationRequest } from '../knowledge/sourceLocation';
 import { parseResultValue, ResultValue } from './ResultValue';
 import { formatProjectTime } from './projectTime';
 
@@ -119,7 +119,9 @@ function BoundToolResultReader({ client, conversationId, resultRef, dataPath, la
   const activeCitation = target?.resultRef === resultRef && resolvedCitation === citationRequest?.key ? citationRequest : null;
   const covered = Boolean(activeCitation && page && resultCitationCoversPage(activeCitation.citation, page));
   const adopted = [...new Map(adoptedCitations.map(item => [item.citation.citation_id, item])).values()];
-  const timedCitation = adopted[0]?.citation ?? page?.citations?.[0];
+  const timedCitation = activeCitation?.citation ?? page?.citations?.[0] ?? adopted[0]?.citation;
+  const webSnapshot = (timedCitation && isWebSource(timedCitation.locator))
+    || (page?.contract_ref === 'plugin.source_result.v1' && page.tool_ref === 'web.search');
   const queriedAt = timedCitation ? resultCitationTarget(timedCitation)?.queriedAt : null;
   useEffect(() => {
     if (!citationRequest || !target || target.resultRef !== resultRef) { setResolvedCitation(null); return; }
@@ -170,7 +172,10 @@ function BoundToolResultReader({ client, conversationId, resultRef, dataPath, la
               <CitationReading citation={activeCitation.citation} />
               {page && <button type="button" className="control" onClick={() => setShowContext(true)}>查看来源预览</button>}
             </section>}
-            {content && (!activeCitation || covered || showContext) && <ResultValue content={content} />}
+            {content && (!activeCitation || covered || showContext) && (webSnapshot && typeof content.value === 'string'
+              ? <pre>{content.value}</pre> : <ResultValue content={content} />)}
+            {activeCitation && isWebSource(activeCitation.citation.locator) && <p>{sourceLocation(activeCitation.citation.locator)} ·
+              <SourceLink citation={activeCitation.citation} /></p>}
             {activeCitation && <button type="button" className="control" onClick={() => {
               setResolvedCitation(null); onCitationClose?.();
             }}>关闭引用核对</button>}

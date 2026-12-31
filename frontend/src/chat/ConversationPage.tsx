@@ -25,6 +25,7 @@ import { prepareAttachmentFile, prepareAttachmentSelection } from '../api/attach
 import { MessageFiles } from './MessageFiles';
 import { HelpPopover } from '../shared/HelpPopover';
 import { ChatComposer, type ComposerIssue } from './ChatComposer';
+import { useWebSelection } from './WebSelection';
 import { ChatUploadButton } from './ChatUploadButton';
 import { McpSelection, resolveMcpSelection, useMcpPreferences } from './McpSelection';
 import { attachToMessageLabel, ChatAttachmentActions, ChatDraftAttachments, transferredFiles, type StagedFile } from './ChatAttachments';
@@ -151,13 +152,14 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
   const draft = submission.draftFor(selectedId);
   const newTarget = newTaskInteraction(parallel && !draft?.selectedTaskRef ? undefined
     : selectedId ? detail?.task_control?.version : 'empty', draft);
-  const canAmend = currentTarget && currentTarget.actions?.includes('amend');
+  const canAmend = currentTarget && currentTarget.reason_code !== 'web_review_required' && currentTarget.actions?.includes('amend');
   const defaultIntent: PendingMessage['interaction'] = canAmend && !draft?.originTaskRef
     ? { kind: 'amend_task', task_ref: currentTarget.task_ref, round_number: currentTarget.round_number } : newTarget;
-  const intent = draft?.intent ?? defaultIntent;
+  const intent = draft?.intent ?? (draft?.needsWebChoice ? newTarget : defaultIntent);
   const amending = intent.kind === 'amend_task';
   function chooseIntent(next: PendingMessage['interaction'], amendGoal?: string) {
     if (!selectedId) return;
+    webSelection.clear();
     editDraft(selectedId, { intent: next, amendGoal });
   }
 
@@ -235,6 +237,16 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
   }, [bootstrap, client, client.sessionGeneration]);
   const appliedExampleKey = useRef<number | null>(null);
   const knowledgeLocked = sendState !== null || pendingMessage !== null || recoveredSubmission !== null;
+  const webVersion = selectedId ? detail?.task_control?.version : 'empty';
+  const webSelection = useWebSelection({
+    owner: JSON.stringify([client.sessionGeneration, selectedId, amending, answering]),
+    scope: JSON.stringify([knowledge, agent?.choice, agent?.submission?.agent_revision, modelProfile,
+      draft?.files?.map(item => item.key), draft?.originTaskRef, draft?.selectedTaskRef]),
+    access: textOnly || agent?.choice?.preview ? 'off' : agent?.choice ? agent.usage?.web_access ?? 'off' : 'auto',
+    capabilities: bootstrap?.web, control: detail?.task_control, version: webVersion,
+    selectedTask: draft?.selectedTaskRef, disabled: knowledgeLocked || rerunLoading || Boolean(agent?.busy),
+    question: input, needsChoice: draft?.needsWebChoice, onToggle: needsWebChoice => editDraft(selectedId, { needsWebChoice })
+  });
   useEffect(() => { if (visible) onKnowledgeLockChange?.(knowledgeLocked); }, [visible, knowledgeLocked, onKnowledgeLockChange]);
   function setInput(value: string) {
     if (submission.isRecovering()) return;
@@ -288,6 +300,7 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
 
   function applyPrefill(target: Prefill) {
     if (!isReading(selectedId) || originalConversationId() !== undefined) return;
+    webSelection.clear();
     if ('task' in target) void selectRelatedGoal(target.task, target.unresolved);
     else { setInput(target.text); composerInput.current?.focus(); }
   }
@@ -425,7 +438,9 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
     publishWorkbenchChange({ kind: 'tasks_changed', account: client.sessionAccount, conversationId });
   }
 
-  function newTaskIssue(hasFiles: boolean, sourcesReady: boolean, servicesReady: boolean): ComposerIssue | undefined {
+  function newTaskIssue(hasFiles: boolean, sourcesReady: boolean, servicesReady: boolean, fromCard = false): ComposerIssue | undefined {
+    const useWeb = !fromCard && Boolean(webSelection.web);
+    if (!fromCard && webSelection.blocked) return { reason: webSelection.blocked, action: '检查网页检索', setting: 'tools' };
     if (chatIssue) return canConfigure && openConfiguration
       ? { reason: chatIssue, action: '模型配置', adjust: () => openConfiguration('models') }
       : { reason: chatIssue };
@@ -441,13 +456,13 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
     if (!bootstrap?.knowledge_configured && usesKnowledge) return { reason: '知识库未启用，无法使用草稿中的资料。',
       action: '关闭资料检索', adjust: () => setKnowledge({ mode: 'disabled' }) };
     if (textOnly && usesKnowledge) return { reason: '当前模型仅支持文本对话，请关闭资料检索。', action: '调整资料', setting: 'knowledge' };
-    if (textOnly && selectedMcp.plugin_ids.length) return { reason: '当前模型仅支持文本对话，请取消本条外部服务。', action: '调整工具', setting: 'tools' };
+    if (!useWeb && textOnly && selectedMcp.plugin_ids.length) return { reason: '当前模型仅支持文本对话，请取消本条外部服务。', action: '调整工具', setting: 'tools' };
     if (bootstrap?.knowledge_configured && !knowledgeDisabled && !sourcesReady) {
       if (checkingKnowledge) return { reason: '正在核对所选资料…' };
       return { reason: bootstrap.knowledge_query_available ? '所选资料已过期或当前状态无法核对。' : '资料查询尚未就绪，可关闭检索后提问。',
         action: '检查资料', setting: 'knowledge' };
     }
-    if (!servicesReady || (!draft?.mcp && (!mcpPreferences.loaded || mcpPreferences.loading))) {
+    if (!useWeb && (!servicesReady || (!draft?.mcp && (!mcpPreferences.loaded || mcpPreferences.loading)))) {
       if (servicesPending || mcpPreferences.loading) return { reason: '正在核对外部服务…' };
       return { reason: mcpPreferences.error && !draft?.mcp ? '无法读取默认外部服务。'
         : '所选外部数据服务当前不可用。', action: '调整工具', setting: 'tools' };
@@ -475,9 +490,12 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
         if (currentTarget) focusTaskMessage(currentTarget);
         return;
       }
-      const interaction = fromCard ? defaultIntent : intent;
+      const web = !fromCard && !amending ? webSelection.web : undefined;
+      const interaction: MessageInteraction = fromCard ? defaultIntent : web
+        ? { ...newTaskInteraction(webVersion, draft), selected_task_ref: webSelection.target?.task_ref ?? undefined }
+        : intent;
       if (!original && interaction.kind === 'new_task') {
-        const blocked = newTaskIssue(files.length > 0, knowledgeReadyRef.current, mcpReadyRef.current);
+        const blocked = newTaskIssue(files.length > 0, knowledgeReadyRef.current, mcpReadyRef.current, fromCard);
         if (blocked) {
           if (fromCard && !issue) setError(blocked.reason);
           return;
@@ -489,14 +507,15 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
           ...(knowledge.source_refs?.length ? { source_refs: [...knowledge.source_refs] } : {})
         };
       const selection: MessageSelection = { knowledge: selectedKnowledge,
-        agent: interaction.kind === 'new_task' ? submissionOptions : undefined,
-        mcp: selectedMcp, modelProfile, interaction };
-      if (inputDraft?.submittedSelection
+        agent: web ? { ...agent?.submission, parallel: false } : interaction.kind === 'new_task' ? submissionOptions : undefined,
+        mcp: web ? undefined : selectedMcp, modelProfile, interaction, web };
+      if (!web && inputDraft?.submittedSelection
         && selectionIdentity(inputDraft.submittedSelection, false) === selectionIdentity(selection, false)) {
         selection.interaction = inputDraft.submittedSelection.interaction;
       }
       const submitted: PendingMessage = original ?? { conversationId, text: message, ...selection, files, fromCard,
         key: inputDraft ? messageDraftKey(inputDraft, selection) : newMessageKey() };
+      if (!fromCard) webSelection.consume();
       return { submitted, inputDraft };
     });
   }
@@ -552,7 +571,7 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
         : '正在核对原提交状态…';
 
   const welcome = agent?.profile && !input && !knowledgeLocked && <AgentWelcome profile={agent.profile}
-    preview={agent.choice?.preview} onFill={text => { setInput(text); composerInput.current?.focus(); }} />;
+    preview={agent.choice?.preview} onFill={text => { webSelection.clear(); setInput(text); composerInput.current?.focus(); }} />;
   const home = !selectedId && !requestedConversationId && !detail && !sendState && !pendingMessage && !recoveredSubmission && !recoveryNotice;
   const emptyConversation = selectedId && detail?.conversation_id === selectedId && !detail.messages?.length
     && !detail.messages_has_more && !currentTarget && !knowledgeLocked && !rerun && !recoveryNotice && !error && !amending;
@@ -730,7 +749,7 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
                 }} />
             </div>
           </div>
-          <ChatComposer home={home} issue={issue} knowledgeLabel={knowledgeLabel} serviceLabel={serviceLabel}
+          <ChatComposer home={home} issue={issue} knowledgeLabel={knowledgeLabel} serviceLabel={webSelection.label || serviceLabel}
             mode={modelProfile?.mode} hidden={answering} hideSettings={amending} onDrop={dropFiles} attachments={<>
           {textOnly && !amending && !answering && !issue && <p className="composer-notice">
             当前模型仅支持文本对话。可粘贴文字提问，智能体也无法读取附件、检索资料或调用工具。
@@ -757,7 +776,7 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
             <button type="button" className="control control--quiet" onClick={cancelRerun}>取消</button>
           </div>}
           {!answering && <>
-            {(currentTarget || amending) && <div className="composer-notice chat-reading-column composer-intent">
+            {!draft?.needsWebChoice && (currentTarget || amending) && <div className="composer-notice chat-reading-column composer-intent">
               {amending && <span><strong>补充到当前任务</strong>{draft?.amendGoal ? ' · ' + draft.amendGoal
                 : currentTarget?.task_ref === intent.task_ref && ` · ${currentTarget.goal}`}</span>}
               {intent.kind === 'new_task' && intent.selected_task_ref && <span>发送后将结束所选任务并开始新问题。</span>}
@@ -796,10 +815,11 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
               </div>
               {modelReadError && <p role="alert">{modelReadError}</p>}
             </>}
-            toolSettings={open => <McpSelection key={selectedId} visible={open} client={client} allowedIds={allowedMcp} ids={selectedMcp.plugin_ids}
-              disabled={knowledgeLocked || rerunLoading} preferences={mcpPreferences} usesDefaults={!draft?.mcp}
+            toolSettings={open => <>{webSelection.settings}
+              <McpSelection key={selectedId} visible={open && !draft?.needsWebChoice} client={client} allowedIds={allowedMcp} ids={selectedMcp.plugin_ids}
+              disabled={knowledgeLocked || rerunLoading || Boolean(draft?.needsWebChoice)} preferences={mcpPreferences} usesDefaults={!draft?.mcp}
               onConfigure={canConfigure && openConfiguration ? () => openConfiguration('mcp-tools') : undefined}
-              onChange={chooseMcp} onUseNone={chooseNoMcp} onReady={reportMcpReadiness} />}
+              onChange={chooseMcp} onUseNone={chooseNoMcp} onReady={reportMcpReadiness} /></>}
             knowledgeSettings={open => <>
               {knowledgeDisabled ? <p className="message-files">当前智能体已关闭知识检索。</p>
                 : bootstrap?.knowledge_configured
@@ -828,7 +848,7 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
                   interaction: intent.kind === 'new_task' ? intent : undefined },
                   onSaved: uploadQuestionSaved }} question={input} spaceRef={knowledge.space_ref ?? undefined}
                 disabled={filesDisabled || knowledgeLocked || rerunLoading} questionReady={mcpReady && agent?.ready !== false}
-                libraryAvailable={Boolean(!amending && bootstrap?.knowledge_configured)} onAdd={addFiles} />
+                libraryAvailable={Boolean(!draft?.needsWebChoice && !amending && bootstrap?.knowledge_configured)} onAdd={addFiles} />
               <button className="control control--primary send-button" aria-describedby={issue && !answering ? 'chat-send-issue' : undefined}
                 title={amending ? "发送补充" : "发送（Enter）"} disabled={bootstrap === null || (!input.trim() && !draft?.files?.length)
                 || (Boolean(issue) && !retryCommand)

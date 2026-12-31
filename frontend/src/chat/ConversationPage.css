@@ -355,6 +355,11 @@
 .mcp-service-selection > small { color: var(--subtle); font: var(--type-data); }
 .mcp-service-selection > [role] { grid-column: 1 / -1; }
 .mcp-message-selection > .control { font: var(--type-data); color: var(--subtle); }
+.web-selection { display: grid; gap: var(--item-gap); margin: 0 0 var(--item-gap); padding: 0 0 var(--item-gap);
+  border: 0; border-bottom: 1px solid var(--line); min-width: 0; font: var(--type-data); overflow-wrap: anywhere; }
+.web-selection legend { padding: 0 0 8px; font: var(--type-ui); font-weight: var(--weight-strong); }
+.web-selection label:not(.checkbox-field) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
+.web-selection p { margin: 0; color: var(--subtle); }
 @media (max-height: 540px) {
   .chat-domain .messages { padding-block: 10px; scrollbar-gutter: auto; }
   .chat-domain .message-actions { margin-top: 4px; }

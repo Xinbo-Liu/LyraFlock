@@ -929,8 +929,11 @@ class MemoryStore:
         new_round: ExecutionRound | None = None,
         reason: str | None = None,
         continuation_receipt: TaskContinuationReceipt | None = None,
+        web_local_only: tuple[str, int] | None = None,
     ) -> TaskRun:
         """显式控制先使原 claim 失效；带问题的等待任务必须通过补答入口续轮。"""
+        if web_local_only is not None:
+            raise TaskConflict("web_selection_missing")
         if action not in {"cancel", "revoke", "continue", "wait"}:
             raise TaskConflict("task_control_invalid")
         run = await self.get(owner, task_ref)

@@ -46,6 +46,7 @@ from app.application.tasks.runner import model_capacity
 from app.application.tasks.runtime import build_application_task_runtime
 from app.application.tasks.service import TaskService
 from app.application.tasks.upload_questions import UploadQuestionReceiptPort
+from app.application.tasks.web import WebPolicyReader
 from app.composition.attachment_reader import ConversationMediaReader
 from app.composition.knowledge_tools import build_knowledge_task_tools
 from app.composition.model_admission import build_model_resource_admission
@@ -98,6 +99,7 @@ class TaskToolBundle:
 
     plugin_manager: PluginManager
     plugin_tool_factory: Callable[[PluginToolContribution], TaskToolPort]
+    web_policy: WebPolicyReader | None = None
 
 
 type TaskToolFactory = Callable[[TaskKnowledgeAuthorization], TaskToolBundle]
@@ -247,8 +249,10 @@ def build_conversation_services(
     )
     plugin_manager = None
     plugin_tool_factory = None
+    web_policy = None
     if task_tool_factory is not None:
         bundle = task_tool_factory(task_authorization)
+        web_policy = bundle.web_policy
         plugin_manager, plugin_tool_factory = bundle.plugin_manager, bundle.plugin_tool_factory
     task_service = None
     model_slots = model_capacity(plan.upstreams.model_gateway_max_concurrency)
@@ -280,6 +284,7 @@ def build_conversation_services(
             ),
             plugin_manager=plugin_manager,
             plugin_tool_factory=plugin_tool_factory,
+            web_policy=web_policy,
         )
         _register_runtime_resource(runtime_resources, task_service)
     conversation = ConversationService(
