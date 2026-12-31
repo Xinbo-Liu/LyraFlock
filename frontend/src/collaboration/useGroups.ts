@@ -41,6 +41,8 @@ export function useGroups(client: BusinessWorkbenchApiClient, conversationId: st
   }, [conversationId, refresh]);
   useEffect(() => {
     setDetail(undefined);
+    // 重查目录时只保留表单里的版本引用，不沿用上次已获权的任务标题。
+    setSources({ items: [] });
     if (!conversationId) return;
     const requests = new AbortController();
     scope.current = requests;
@@ -100,12 +102,12 @@ export function useGroups(client: BusinessWorkbenchApiClient, conversationId: st
           && (!update.conversationId || update.conversationId === conversationId)) void read();
     };
     const visibility = () => {
-      if (document.hidden) { clearTimeout(task); setDetail(undefined); } else refresh();
+      if (document.hidden) { clearTimeout(task); setDetail(undefined); setSources({ items: [] }); } else refresh();
     };
     document.addEventListener('visibilitychange', visibility);
     void read();
     if (open) void client.tasks(signal, conversationId).then(page => {
-      if (active()) setSources(page);
+      if (active() && !document.hidden) setSources(page);
     }).catch(reason => { if (active()) handle(reason); });
     setBusy(false);
     return () => {
@@ -127,7 +129,7 @@ export function useGroups(client: BusinessWorkbenchApiClient, conversationId: st
         setEarlier(page.next_before ?? null);
       } else if (kind === 'sources' && sources.next_before_task_ref) {
         const page = await client.tasks(request.signal, conversationId, sources.next_before_task_ref);
-        if (!active()) return;
+        if (!active() || document.hidden) return;
         setSources({ ...page, items: [...sources.items, ...page.items.filter(item =>
           !sources.items.some(old => old.task_ref === item.task_ref))] });
       }

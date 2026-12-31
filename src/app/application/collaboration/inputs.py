@@ -10,6 +10,7 @@ from agent_contracts.tasks.outputs import DocumentReference
 from agent_contracts.tasks.sources import TaskSourceBinding, unique_task_source_bindings
 from app.application.agents.directory import AgentError
 from app.application.agents.policy import AgentPolicy
+from app.application.collaboration.models import bind_version
 from app.application.conversation.flow_state import MessageFlowContext
 from app.application.conversation.message_options import MessageKnowledgeOptions
 from app.application.tasks.authorization import task_owner
@@ -75,14 +76,12 @@ async def collect_inputs(
         raise AgentError("collaboration_agent_denied", 403)
     for version in request.branch.sources:
         run = await check_source(tasks, owner, context.conversation_id, version)
-        lineage[version.task_ref] = version
+        bind_version(lineage, version)
         if (receipt := run.receipt) is not None:
             for label in receipt.summary().omissions:
                 missing[label] = None
             for earlier in receipt.lineage:
-                if earlier.task_ref in lineage and lineage[earlier.task_ref] != earlier:
-                    raise AgentError("collaboration_input_changed")
-                lineage[earlier.task_ref] = earlier
+                bind_version(lineage, earlier)
         entry = await source_entry(tasks, owner, version, options, policy,
                                    scope=context.knowledge_scope, allow_attachments=context.allow_attachments)
         bindings.extend(entry.source_bindings)

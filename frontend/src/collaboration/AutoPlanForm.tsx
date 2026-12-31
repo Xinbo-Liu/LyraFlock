@@ -6,7 +6,8 @@ import type { AgentCard, AgentChoice, PlanningRequest, PlanningResult, ResultVer
 import { AgentMark } from '../shared/AgentMark';
 import { Icon } from '../shared/Icon';
 import { choiceFor, scopeNames } from '../agents/useAgentWorkspace';
-import { fileName, version, type Resources } from './plan';
+import { ResultSelection } from './ResultSelection';
+import { fileName, type Resources } from './plan';
 
 export type AutoOptions = {
   participants: AgentChoice[]; fileKeys: string[]; sources: ResultVersion[]; fixed: boolean;
@@ -57,7 +58,6 @@ export function AutoPlanForm({ title, onTitle, options, setOptions, agents, reso
   const change = (patch: Partial<AutoOptions>) => setOptions({ ...options, ...patch });
   const sharedVersion = agents.length > 1 && agents.every(agent =>
     agent.scope === agents[0].scope && agent.published_version === agents[0].published_version);
-  const completed = sources.items.filter(task => task.state === 'completed');
   return <fieldset className="coop-form coop-auto" disabled={busy}>
     <label>希望交付什么？
       <textarea className="field-control" aria-label="自动协作目标" rows={2} maxLength={2400} value={title}
@@ -102,21 +102,8 @@ export function AutoPlanForm({ title, onTitle, options, setOptions, agents, reso
         {resources.knowledge && <label><input type="checkbox" checked={options.knowledge}
           onChange={event => change({ knowledge: event.target.checked })}/>使用当前知识设置</label>}
       </div>
-      {Boolean(completed.length || sources.next_before_task_ref) && <details className="coop-options">
-        <summary><Icon name="reference"/>本会话已完成结果 · 已选 {options.sources.length}</summary>
-        {completed.map(task => {
-          const selected = options.sources.some(item => item.task_ref === task.task_ref && item.revision === task.revision);
-          return <label key={task.task_ref}>
-            <input type="checkbox" disabled={!selected && options.sources.length >= 8}
-              checked={selected} onChange={() => {
-                const rest = options.sources.filter(item => item.task_ref !== task.task_ref);
-                change({ sources: selected ? rest : [...rest, version(task)] });
-              }}/>
-            {task.goal} · 第 {task.round_number} 轮 · 修订 {task.revision}
-          </label>;
-        })}
-        {sources.next_before_task_ref && <button type="button" className="control" onClick={more}>载入更早结果</button>}
-      </details>}
+      <ResultSelection sources={sources} selected={options.sources} more={more} collapsible
+        onChange={next => change({ sources: next })}/>
     </section>
     {(fixedCount > 0 || resources.model) && <section className="coop-step">
       <h3>执行偏好 <small>最多 6 步</small></h3>

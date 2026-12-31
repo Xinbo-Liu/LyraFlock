@@ -4,6 +4,7 @@ from typing import Protocol
 
 from pydantic import Field
 
+from app.application.agents.directory import AgentError
 from app.application.auth.task_identity_models import TaskWorkbenchExecutionGrant
 from app.application.tasks.models import TaskOwner
 from app.schemas.collaboration import (
@@ -11,9 +12,16 @@ from app.schemas.collaboration import (
     CollaborationPage,
     CollaborationStep,
     CollaborationView,
+    ResultVersion,
 )
 from app.schemas.collaboration_message import BranchAddress, BranchStage
 from app.schemas.common import StrictSchema
+
+
+def bind_version(versions: dict[str, ResultVersion], version: ResultVersion) -> None:
+    """显式选择、直接前驱和继承来源指向同一任务时，必须采用同一轮次和修订。"""
+    if versions.setdefault(version.task_ref, version) != version:
+        raise AgentError("collaboration_input_changed")
 
 
 class GroupRecord(StrictSchema):
@@ -76,7 +84,7 @@ class GroupRecord(StrictSchema):
             version = node.result_version()
             if version is None:
                 raise ValueError("前置步骤尚未完成")
-            versions[version.task_ref] = version
+            bind_version(versions, version)
         labels = [f"步骤 {i} · {item.agent.name[:38]}" for i, item in enumerate(self.view.nodes, 1)
                   if item.key in missing]
         # 手动分工由每步的指令定义。避免让没有依赖的工作看到同组其他任务的隐含要求。

@@ -100,6 +100,7 @@ npm test -- src/knowledge/sourceLocation.test.ts src/materials/AttachmentPreview
     - [CollaborationHub.tsx](src/collaboration/CollaborationHub.tsx) — 按当前账号和会话管理协作草稿、预览、受理和分支操作。
     - [GroupBoard.tsx](src/collaboration/GroupBoard.tsx) — 展示依赖状态、采用的结果和缺项，只向用户提供服务端允许的操作。
     - [plan.ts](src/collaboration/plan.ts) — 将前端协作草稿转换成有界的请求，保存用户明确勾选的材料和依赖。
+    - [ResultSelection.tsx](src/collaboration/ResultSelection.tsx) — 手动和自动编排共用结果选择。目录翻页或权限变化时仍可移除原引用，不能自动换版。
     - [StepEditor.tsx](src/collaboration/StepEditor.tsx) — 编辑单个协作步骤的分工、原件、能力范围和前置输入。
     - [useGroups.ts](src/collaboration/useGroups.ts) — 按会话订阅协作记录，合并多窗口通知与定时读取，忽略过期回包。
   - **[diagnostics/](src/diagnostics)**

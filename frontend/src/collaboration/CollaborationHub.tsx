@@ -101,7 +101,8 @@ export function CollaborationHub(props: Props) {
     change({ ...step, fileKeys: [...(step.fileKeys ?? []), ...extra.map(file => file.key)] });
   }
   function editor(step: DraftStep, list: DraftStep[], removable: boolean) {
-    return <StepEditor step={step} key={step.key} steps={list} agents={available} resources={all}
+    const agents = editing?.group.plan.mode === 'auto' ? automatic : available;
+    return <StepEditor step={step} key={step.key} steps={list} agents={agents} resources={all}
       sources={history.sources} more={() => void history.more('sources')} onChange={change}
       onFiles={files => addFiles(step, files)}
       onRemove={!removable ? undefined : () => setDraft(steps.filter(other => other.key !== step.key)

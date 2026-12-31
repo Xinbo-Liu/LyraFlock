@@ -45,6 +45,42 @@ async function click(text: string) {
   await act(async () => button!.click());
 }
 
+it('自动编排刷新后仍能取消已不可见的历史结果，移除前不再展示原任务内容', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  mockDialogMethods(); mockBroadcastChannels();
+  const client = new BusinessWorkbenchApiClient();
+  vi.spyOn(client, 'collaborations').mockResolvedValue({ items: [] });
+  const tasks = vi.spyOn(client, 'tasks').mockResolvedValue({ items: [{
+    task_ref: 'task_previous', conversation_id: 'conv', state: 'completed', goal: '原件归档名单',
+    round_number: 2, revision: 5, model_calls: 1, tool_calls: 0, created_at: '2026-12-01', updated_at: '2026-12-01'
+  }] });
+  const plan = vi.spyOn(client, 'planCollaboration').mockResolvedValue({ status: 'manual', reason: 'model_unavailable' });
+  const root = createRoot(document.createElement('div'));
+  const render = (open: boolean) => act(async () => root.render(
+    <CollaborationHub client={client} open={open} conversationId="conv" cards={[autoCard]}
+      resources={{ files: [] }} input={step.goal} onClose={vi.fn()} onChanged={vi.fn()}
+      onWaiting={vi.fn()} onCreated={vi.fn()} onOpen={vi.fn()}/>));
+  const checkbox = () => document.querySelector<HTMLInputElement>('.coop-auto .coop-options input')!;
+  try {
+    await render(true);
+    await click('自动协作');
+    await act(async () => checkbox().click());
+    expect(checkbox().checked).toBe(true);
+    await render(false);
+    let finish!: () => void;
+    tasks.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve({ items: [] }); }));
+    await render(true);
+    const panel = () => document.querySelector('.coop-auto .coop-options')?.textContent;
+    expect(panel()).not.toContain('原件归档名单');
+    await act(async () => finish());
+    expect(panel()).toContain('第 2 轮 · 修订 5');
+    expect(panel()).not.toContain('原件归档名单');
+    await act(async () => checkbox().click());
+    await click('生成并执行');
+    expect(plan.mock.calls[0][1].sources).toEqual([]);
+  } finally { await act(async () => root.unmount()); }
+});
+
 it('选材不相容时按步骤和本次指定的可见参与者提示调整，保留原选择', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   mockDialogMethods(); mockBroadcastChannels();
@@ -293,6 +329,37 @@ it('按服务器协作策略收起自动入口，暂停时只保留记录和原�
     const paused = await render('paused');
     expect(paused).toContain('新协作已暂停');
     expect(paused).not.toMatch(/手动编排|自动协作|开始协作|新建协作/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('调整自动组只提供自动角色，输入区已无资料时仍可取消原步骤选材', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  mockDialogMethods(); mockBroadcastChannels();
+  const client = new BusinessWorkbenchApiClient();
+  const manual = { ...card, agent_id: 'manual' };
+  const view: CollaborationView = {
+    conversation_id: 'conv', group_ref: 'group_test', state: 'waiting', revision: 4,
+    created_at: '2026-12-01', updated_at: '2026-12-01',
+    plan: { goal: step.goal, mode: 'auto', steps: [{ ...step, knowledge: { space_ref: 'old_space' } }] },
+    nodes: [{ key: step.key, agent: { ...step.agent, name: profile.name, icon: 1 },
+      state: 'failed', reason: 'agent_knowledge_denied', actions: ['revise'] }]
+  };
+  vi.spyOn(client, 'collaborations').mockResolvedValue({ items: [view] });
+  vi.spyOn(client, 'tasks').mockResolvedValue({ items: [] });
+  const control = vi.spyOn(client, 'controlCollaboration').mockResolvedValue(view);
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => root.render(<CollaborationHub client={client} open conversationId="conv" cards={[manual, autoCard]}
+      resources={{ files: [] }} input="" onClose={vi.fn()} onChanged={vi.fn()} onWaiting={vi.fn()}
+      onCreated={vi.fn()} onOpen={vi.fn()}/>));
+    await click('调整此步');
+    const select = document.querySelector<HTMLSelectElement>('[aria-label="步骤 1 智能体"]')!;
+    expect([...select.options].map(option => option.value)).toEqual([autoCard.agent_id]);
+    const option = [...document.querySelectorAll<HTMLLabelElement>('.coop-options label')]
+      .find(label => label.textContent?.includes('保留本步资料设置'));
+    await act(async () => option!.click());
+    await click('保存并执行');
+    expect(control.mock.calls[0][2]).toMatchObject({ action: 'revise', replacement: { knowledge: null } });
   } finally { await act(async () => root.unmount()); }
 });
 

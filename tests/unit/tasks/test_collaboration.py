@@ -12,6 +12,7 @@ from app.application.agents.defaults import INITIAL_AGENTS
 from app.application.agents.directory import AgentError
 from app.application.collaboration.access import CollaborationAccess
 from app.application.collaboration.execution import BranchExecution, permits_document
+from app.application.collaboration.inputs import collect_inputs
 from app.application.collaboration.models import GroupRecord
 from app.application.collaboration.scheduler import CollaborationScheduler, message
 from app.application.collaboration.service import CollaborationService
@@ -29,6 +30,7 @@ from app.schemas.collaboration import (
     CollaborationPlan,
     CollaborationView,
     Interruption,
+    ResultVersion,
 )
 from app.schemas.collaboration_message import BranchAddress, BranchReceipt, BranchStage, CollaborationMessage
 from app.schemas.conversation import WorkbenchMessageCreate
@@ -177,6 +179,46 @@ def test_legacy_branch_without_gaps_and_dispatch_replay() -> None:
     restricted = BranchExecution.from_receipt(inherited)
     assert restricted and restricted.required_missing and restricted.missing == tuple(inherited.omissions)
     assert message_idempotency_request_hash(legacy) == message_idempotency_request_hash(request)
+
+
+def test_branch_rejects_conflicting_explicit_predecessor() -> None:
+    """用户已选的任务版本不能被同一任务的直接前驱版本静默覆盖。"""
+    record = _group(steps=[step("draft"), step("end", "draft")])
+    draft = record.node("draft")
+    draft.state, draft.task_ref, draft.round_number, draft.task_revision = "completed", "task_draft", 1, 5
+    version = ResultVersion(task_ref="task_draft", round_number=1, revision=5)
+    record.step("end").sources = [version]
+    assert record.branch("end").sources == [version]
+    record.step("end").sources = [version.model_copy(update={"revision": 4})]
+    with pytest.raises(AgentError, match="collaboration_input_changed"):
+        record.branch("end")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("inherited_first", [True, False])
+async def test_inherited_version_conflict_is_order_independent(inherited_first: bool) -> None:
+    """汇总结果引用的旧修订与另选原件冲突时，交换两项的顺序也不能继续受理。"""
+    record = _group()
+    request = message(record, record.step("draft"), "lease_test")
+    original = ResultVersion(task_ref="task_original", round_number=1, revision=5)
+    report = ResultVersion(task_ref="task_report", round_number=1, revision=6)
+    inherited = BranchReceipt(
+        branch=BranchAddress(group_ref="group_" + "a" * 32, key="report", attempt=1),
+        adopted=[], lineage=[original.model_copy(update={"revision": 4})],
+    )
+    request.branch.sources = [report, original] if inherited_first else [original, report]
+    context = Mock(trusted_context=build_test_workbench_context("A" * 22),
+                   conversation_id=record.view.conversation_id, knowledge_options=None, knowledge_scope=None)
+    tasks = AsyncMock()
+    tasks.get.side_effect = [
+        SimpleNamespace(conversation_id=context.conversation_id, state=TaskState.COMPLETED,
+                        round=SimpleNamespace(number=1), revision=item.revision,
+                        receipt=inherited if item == report else None)
+        for item in request.branch.sources
+    ]
+    tasks.history_entry.return_value = TaskHistoryEntry("已核对。", (), datetime.now(UTC))
+    with pytest.raises(AgentError, match="collaboration_input_changed"):
+        await collect_inputs(tasks, context, request, Mock(collaboration="manual"))
 
 
 def test_optional_failure_skips_but_revocation_does_not() -> None:
