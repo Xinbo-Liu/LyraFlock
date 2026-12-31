@@ -385,6 +385,31 @@ async def test_partial_selection_cannot_finish_when_review_budget_is_exhausted()
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("quotes_only", [True, False])
+async def test_new_table_answer_cannot_bypass_row_selection_with_literal_quotes(quotes_only: bool) -> None:
+    """普通引文即使逐字等于部分原格，也须重新按原行选列并完成复核。"""
+    item = _record(frame=_station_frame())
+
+    async def read(_: TaskToolContext) -> TaskObservation:
+        return item
+
+    quotes = selected_cells((TableSelection("C1", ("A7", "C7")),), (item,))
+    shortcut = native_tool_turn(("task.prepare_answer", {
+        "quotes_only": quotes_only,
+        "direct_quotes": [{"citation_id": q.citation_id, "text": q.text} for q in quotes],
+    }))
+    model = ScriptModel(native_tool_turn(("knowledge.search", {})), shortcut,
+                        _selection_turn("C"), _selection_turn("BC"))
+    runner, store, _, _, run = await setup_run(model, tool=Tool(read))
+    result = await runner.run(store._save_run(run.model_copy(update={"goal": "YS-51 的预计时长和采样时长"})))
+    assert len(model.requests) == 4
+    assert "table_record_required" in model.requests[2].messages[-1].content_text
+    assert "尚未交付" in model.requests[3].messages[-1].content_text
+    assert result.state is TaskState.COMPLETED and result.result
+    assert "B7 · 25" in result.result.text and "C7 · 18" in result.result.text
+
+
+@pytest.mark.anyio
 async def test_partial_selection_is_not_a_final_answer_or_reusable_prose() -> None:
     """复核前即使复述完全相同的选格摘录，也不能代替核对原问。"""
     item = _record(frame=_station_frame())
@@ -603,3 +628,30 @@ async def test_public_row_feedback_only_addresses_writable_parameters(
     feedback = next(m.content_text for m in request.messages if "rejected" in m.content_text)
     assert code in feedback and f"rows.0.{path}" in feedback
     assert "direct_quotes" not in feedback and "unknown" not in feedback
+
+
+@pytest.mark.anyio
+async def test_separately_addressed_rows_do_not_share_units() -> None:
+    """两句各指一格时按原格核对单位。共同询问或未定位的单位仍约束各行。"""
+    reader, context, _ = _setup(_workbook([table_row_bytes_v1(_station_frame(row=row)) for row in (7, 8)]))
+    observed = (await reader.execute({}, context),)
+    first, second = (c.citation_id for c in observed[0].citations)
+    selection = (TableSelection(first, ("A7", "C7"), ("C2",)), TableSelection(second, ("A8", "D8"), ("D2",)))
+    quotes = selected_cells(selection, observed)
+    finish = TaskFinish(answer=quote_body(quotes), citation_ids=(first, second), direct_quotes=quotes)
+    for rows in (selection, ()):
+        for question in ("YS-51 的 C7 多少秒？YS-52 的 D8 存在哪里？",
+                         "YS-52 的 d8 存在哪里？YS-51 的 c7 多少秒？"):
+            result, issues = await validate_task_answer(
+                finish, observations=observed, user_statements=(question,), is_root=True, table_selections=rows)
+            assert result and not issues and result.partial_reason is None
+            assert "C7 · 18" in result.text and "D8 · 西站" in result.text
+        for question, index in (
+            ("YS-51 的 C7 多少米？YS-52 的 D8 存在哪里？", 0),
+            ("YS-51 的 C7 是多少？YS-52 的 D8 多少秒？", 1),
+            ("YS-51 的 C7 和 YS-52 的 D8 各多少秒？", 1),
+            ("YS-51 的 C7 是多少？YS-52 的 D8 是多少？单位是秒。", 1),
+        ):
+            result, issues = await validate_task_answer(
+                finish, observations=observed, user_statements=(question,), is_root=True, table_selections=rows)
+            assert not result and issues[0].code == "table_unit_mismatch" and issues[0].index == index

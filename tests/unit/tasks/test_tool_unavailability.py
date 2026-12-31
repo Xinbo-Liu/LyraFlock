@@ -494,7 +494,7 @@ def test_knowledge_recovery_and_precise_failure_reason(case: str) -> None:
             ("knowledge.search", {"query": str(index)}) for index in range(3 if case == "general_answer" else count)]
         def expand(request: ModelRequest) -> ModelTurn:
             available = {t.tool_ref for t in request.tools}
-            assert "task.list_tools" in available and "knowledge.search" not in available
+            assert {"task.list_tools", "knowledge.search"} <= available
             return native_tool_turn(("task.list_tools", {}))
 
         def search_batch(request: ModelRequest) -> ModelTurn:

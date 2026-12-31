@@ -1966,14 +1966,8 @@ async def test_unscoped_lookup_rebinds_an_unmarked_draft_only_to_current_sources
         ]}, ensure_ascii=False))
 
     tool = Search(read)
-    turns = [native_tool_turn(("knowledge.search", {"query": "北馆服务台"}))]
-    if case == "switch":
-        turns.append(native_tool_turn(("task.prepare_answer", {
-            "checks": [{"name": "西馆", "quotes": [0]}], "direct_quotes": [{"citation_id": "C1", "text": quote}],
-        })))
-    else:
-        turns.append(native_assistant_turn("一个未经核实的草稿。"))
-    model = ScriptModel(*turns, revise)
+    model = ScriptModel(native_tool_turn(("knowledge.search", {"query": "北馆服务台"})),
+                        native_assistant_turn("一个未经核实的草稿。"), revise)
     if case == "switch":
         model.turns.append(native_tool_turn(("task.prepare_answer", {"citation_ids": ["C1"], "quotes_only": True})))
     runner, store, authorization, _, run = await setup_run(model, tool=tool)
@@ -1988,7 +1982,7 @@ async def test_unscoped_lookup_rebinds_an_unmarked_draft_only_to_current_sources
     assert isinstance(repair, StructuredModelRequest) and not repair.tools
     feedback = repair.messages[-1].content_text
     receipt = json.loads(feedback)
-    assert receipt["issues"] == [{"code": "check_outside_request" if case == "switch" else "prepare_required"}]
+    assert receipt["issues"] == [{"code": "prepare_required"}]
     assert "next_action" not in receipt
     assert not any(tool.tool_ref in feedback for tool in model.requests[1].tools)
     assert all(option in repair.response_schema_json for option in ("read_more", "insufficient"))
@@ -1997,13 +1991,13 @@ async def test_unscoped_lookup_rebinds_an_unmarked_draft_only_to_current_sources
         assert "task.prepare_answer" in {tool.tool_ref for tool in retry.tools}
         reasons = [json.loads(m.content_text) for m in retry.messages if m.role is MessageRole.TOOL
                    and m.tool_ref in {"answer_feedback", "task.prepare_answer"}]
-        assert [r["issues"] for r in reasons] == [[{"code": "check_outside_request"}],
-                                                 [{"code": "source_statement_invalid"}]]
+        # 连续正文反馈只投影最近一次，审计仍保留两次拒绝。
+        assert [r["issues"] for r in reasons] == [[{"code": "source_statement_invalid"}]]
         assert all("next_action" not in r and "draft_ref" not in r for r in reasons)
         audit = [json.loads(step.result_json)["data"]["output_rejection"] for step in store.journal[run.task_ref]
                  if step.kind in {"tool", "validation"} and step.result_json
                  and json.loads(step.result_json).get("status") == "rejected"]
-        assert [r["issues"][0]["field"] for r in audit] == ["checks", "result"]
+        assert [r["issues"][0]["field"] for r in audit] == ["answer", "result"]
         assert result.state is TaskState.COMPLETED and result.result and quote in result.result.text
         assert [c.source_ref for c in result.result.citations] == [source]
     elif case == "withdraw":

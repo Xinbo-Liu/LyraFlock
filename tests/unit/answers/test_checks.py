@@ -21,7 +21,9 @@ from app.application.answers.checks import checked_answer, verify_checks
 from app.application.answers.evidence import AnswerEvidence
 from app.application.answers.policy import AnswerPolicy
 from app.application.tasks.answer_validation import validate_task_answer
-from tests.unit.tasks.support import CITATION
+from app.application.tasks.models import TaskState
+from app.application.tasks.ports import TaskToolContext
+from tests.unit.tasks.support import CITATION, ScriptModel, Tool, native_tool_turn, setup_run, tool_object
 
 
 def declaration(checks: Mapping[str, tuple[int, ...]], *texts: str) -> TaskAnswerDeclaration:
@@ -127,6 +129,47 @@ def test_unsupported_check_cannot_borrow_a_value_or_lose_a_condition(
     issue = verify_checks(declaration({name: (index,)}, witness), ("A-5 是否开放？",),
                           {"C1": replace(CITATION, quote=statement)})
     assert issue and issue.code == code
+
+
+@pytest.mark.parametrize(("texts", "refs", "invalid", "hint"), [
+    ((), (0,), "0", "direct_quotes 为空"),
+    (("距离为25米。",), (1,), "1", "可用序号为 0。"),
+    (("距离为25米。", "湿度为60%。"), (1, 2, 4), "2、4", "可用序号为 0 至 1。"),
+])
+def test_unknown_quote_reports_the_current_list_and_offending_values(
+    texts: tuple[str, ...], refs: tuple[int, ...], invalid: str, hint: str,
+) -> None:
+    """先报告同项中全部越界值。没有原句时明确给出缺证写法，不生成负数上界。"""
+    issue = verify_checks(declaration({"湿度": (), "距离": refs}, *texts), ("湿度和距离",), {})
+    assert issue and (issue.code, issue.field, issue.index) == ("check_quote_unknown", "checks", 1)
+    assert f"checks[1].quotes 中的序号 {invalid} 无效" in issue.message and hint in issue.message
+    if not texts:
+        assert "[]" in issue.message and "-1" not in issue.message
+
+
+@pytest.mark.anyio
+async def test_quote_index_feedback_reaches_the_model_before_explicit_correction() -> None:
+    """来源编号不能替代原句下标，下一轮须由智能体明确改选。"""
+    sources = (replace(CITATION, quote="距离为25米。"), replace(CITATION, citation_id="C2", quote="湿度为60%。"))
+
+    async def read(_: TaskToolContext) -> TaskObservation:
+        return TaskObservation(tool_ref="knowledge.search", status="success", text="已读取", citations=sources)
+
+    model = ScriptModel(native_tool_turn(("knowledge.search", {})), *(
+        native_tool_turn(("task.prepare_answer", {
+            "direct_quotes": [{"citation_id": item.citation_id, "text": item.quote} for item in sources],
+            "checks": [{"name": "距离", "quotes": [0]}, {"name": "湿度", "quotes": [index]}],
+        })) for index in (2, 1)
+    ))
+    runner, store, _, _, run = await setup_run(model, tool=Tool(read))
+    task = await runner.run(store._save_run(run.model_copy(update={"goal": "请核查距离和湿度。"})))
+    assert task.state is TaskState.COMPLETED and task.result and task.result.citations == sources
+    assert len(model.requests) == 3
+    request = model.requests[-1]
+    feedback = tool_object(request, "task.prepare_answer")
+    assert isinstance(issues := feedback["issues"], list)
+    assert issues[0]["code"] == "check_quote_unknown" and "序号 2 无效" in issues[0]["message"]
+    assert "可用序号为 0 至 1" in issues[0]["message"]
 
 
 @pytest.mark.anyio

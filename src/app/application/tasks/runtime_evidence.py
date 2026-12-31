@@ -107,7 +107,7 @@ def after_document_read(
             and only_unmatched_names(observations[:-1]))
 
 
-def _declaration_feedback(item: TaskObservation, *, allow_calculation: bool = True) -> bool:
+def _declaration_feedback(item: TaskObservation) -> bool:
     """只识别准备环节的核查或计算字段反馈，保留工具失败、授权限制及未知来源。"""
     if (item.tool_ref != "task.prepare_answer" or not empty_rejection(item)
             or item.data.keys() != {"output_rejection"}):
@@ -118,7 +118,7 @@ def _declaration_feedback(item: TaskObservation, *, allow_calculation: bool = Tr
     issues = rejection.get("issues")
     if not isinstance(issues, list) or not issues:
         return False
-    if allow_calculation and rejection.get("category") == "parameters":
+    if rejection.get("category") == "parameters":
         # 形状错误的声明从未采用。修订时只允许选择真实的计算记录或时钟引用。
         return all(
             isinstance(issue, dict) and issue.get("code") == "parameter_invalid"
@@ -142,27 +142,21 @@ def _answer_feedback(messages: tuple[ModelMessage, ...]) -> dict[str, object]:
         return {}
 
 
-def _missing_declaration(messages: tuple[ModelMessage, ...]) -> bool:
+def missing_declaration(messages: tuple[ModelMessage, ...]) -> bool:
+    """只在未声明依据的正文被退回时切换到原文陈述。逐项核查的修订仍可声明缺证。"""
     feedback = _answer_feedback(messages)
     return (feedback.get("category") == "completion_protocol" and feedback.get("status") == "rejected"
             and feedback.get("issues") == [{"code": "prepare_required", "field": "answer"}])
-
-
-def revise_evidence(
-    messages: tuple[ModelMessage, ...], observations: tuple[TaskObservation, ...], *, calculation: bool = False,
-) -> bool:
-    """仅限未声明依据或收到本轮准备工具的空拒绝回执。不得绕过来源、权限或执行故障。"""
-    return _missing_declaration(messages) or bool(
-        messages and messages[-1].role is MessageRole.TOOL and messages[-1].tool_ref == "task.prepare_answer"
-        and observations and _declaration_feedback(observations[-1], allow_calculation=calculation)
-    )
 
 
 def receipt_revision(
     messages: tuple[ModelMessage, ...], observations: tuple[TaskObservation, ...], journal: RuntimeRecord,
 ) -> ReceiptAnswer | None:
     """声明退回后只从当前允许采用的回执构造修订请求，不能把被拒绝的字段直接作为答案。"""
-    if not revise_evidence(messages, observations, calculation=True):
+    if not missing_declaration(messages) and not (
+        messages and messages[-1].role is MessageRole.TOOL and messages[-1].tool_ref == "task.prepare_answer"
+        and observations and _declaration_feedback(observations[-1])
+    ):
         return None
     facts = tuple(item for item in observations if not _declaration_feedback(item))
     receipts = AnswerEvidence.read(facts).receipt_answer()
@@ -491,8 +485,7 @@ class RuntimeEvidence:
                 or isinstance(run.round.execution_identity, TaskWorkbenchUploadGrant)
                 or any(c.sheet for item in observations for c in item.citations)):
             return {}
-        observations = tuple(item for item in dropwhile(lookup_preamble, observations)
-                             if not _declaration_feedback(item, allow_calculation=False))
+        observations = tuple(dropwhile(lookup_preamble, observations))
         refs = tuple(dict.fromkeys(c.source_ref for o in observations for c in o.citations))
         sources = SelectedKnowledgeSources(space, refs).original_citations(observations)
         return sources if len(sources) <= 32 else {}

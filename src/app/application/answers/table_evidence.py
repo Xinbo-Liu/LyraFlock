@@ -29,6 +29,7 @@ from agent_contracts.tasks.sources import DocumentSourceBinding, EvidenceSourceB
 from app.application.answers.citations import identifier_tokens, quote_body
 from app.application.answers.quantities import cell_dimensions, explicit_dimensions
 from app.application.answers.quantity_units import COUNT_UNIT, UNIT
+from app.application.answers.source_statements import evidence_statements
 
 
 class TableSelectionError(ValueError):
@@ -293,6 +294,34 @@ def _field_selection(
     return targets or answers, "原行有多列无法区分。请确认所问字段对应的位置（" + "、".join(references[:8]) + "）。"
 
 
+def _separate_dimensions(
+    text: str, coordinates: set[str], records: list[ReadRow],
+) -> dict[str, set[str]]:
+    """仅在分句、数据格和引用行一一对应时，分别核对各句明确写出的单位。"""
+    if len(records) < 2:
+        return {}
+    by_cell: dict[str, set[str]] = {}
+    for part in evidence_statements(text):
+        addresses = identifier_tokens(part.casefold()) & coordinates
+        if len(addresses) != 1:
+            return {}
+        cell = addresses.pop().upper()
+        if cell in by_cell:
+            return {}
+        by_cell[cell] = explicit_dimensions(part)
+    if len(by_cell) != len(records):
+        return {}
+    seen: set[str] = set()
+    for row in records:
+        selected = row.values.keys() & by_cell.keys()
+        if len(selected) != 1 or seen & selected or any(
+            literal.partition(" · ")[2].strip().upper() in by_cell for literal in row.values.values()
+        ):
+            return {}
+        seen.update(selected)
+    return by_cell
+
+
 def review_table(
     decision: TaskAnswerDeclaration, rows: Mapping[str, ReadRow | None], statements: tuple[str, ...],
     calculated_refs: set[str], selections: tuple[TableSelection, ...] = (),
@@ -307,8 +336,10 @@ def review_table(
     if selections and tuple(s.citation_id for s in selections) != decision.citation_ids:
         raise ValueError("task_answer_selection_mismatch")
     # 同一问题可按坐标分别询问多行。仅识别本次引用原行中的真实地址，选列仍逐行核对。
-    coordinates = codes & {literal.partition(" · ")[0].casefold() for ref in decision.citation_ids
-                           if (record := rows.get(ref)) for _, literal in record.excerpts}
+    records = [record for ref in decision.citation_ids if (record := rows.get(ref))]
+    coordinates = codes & {literal.partition(" · ")[0].casefold()
+                           for record in records for _, literal in record.excerpts}
+    separate = _separate_dimensions(original, coordinates, records) if requested and len(statements) == 1 else {}
     adopted: list[TaskDirectQuote] = []
     for index, ref in enumerate(decision.citation_ids):
         if ref not in rows:
@@ -367,7 +398,8 @@ def review_table(
                     message="原格与表头标明的单位不一致。请核对原始记录，不能借用其他列的单位。"), ""
             if cell in targets:
                 dimensions.update(measured)
-        if not requested <= dimensions:
+        units = separate.get(next(iter(answers)), requested) if len(answers) == 1 else requested
+        if not units <= dimensions:
             return TaskValidationIssue(code="table_unit_mismatch", field="direct_quotes", index=index,
                 message="所选读数或其同列参照缺少对应的计量单位。请核对所问字段。"), ""
         gap = gap or uncertainty

@@ -70,8 +70,8 @@ from app.application.tasks.runtime_evidence import (
     answer_preparation,
     catalog_opening,
     has_answer_text,
+    missing_declaration,
     receipt_revision,
-    revise_evidence,
     selectable_rows,
 )
 from app.application.tasks.runtime_journal import RuntimeRecord
@@ -432,7 +432,7 @@ class RuntimeContext:
                 originals = AnswerEvidence.read(observations).attachment_originals(())
         correct_quantities = bool(run.attachments.approved) and tried_answer
         retrieved = (self.evidence.unselected_knowledge_sources(job, observations)
-                     if structured and revise_evidence(active, observations) else {})
+                     if structured and missing_declaration(active) else {})
         if (structured and evidence_preparation and not parameters.structured_records
                 and not isinstance(target, UploadQuestionSources)
                 and not pending and (not tried_answer or correct_quantities or retrieved)
@@ -500,6 +500,9 @@ class RuntimeContext:
             # 本地运算和已核权的读取可直接调用，其余能力仍可从本轮目录展开。
             direct = {spec.tool_ref for spec in business if spec.category == "local"}
             direct.update((EXPAND_TOOLS.tool_ref, "agent.read_context", "task.ask_user"))
+            # 追问保留当前授权的首次检索入口，不继承上一轮的来源选择或读取权限。
+            if followup and not originals and not any(o.tool_ref in _SOURCE_FILTERS for o in observations):
+                direct.add("knowledge.search")
             if originals or self._inherited_results:
                 direct.add(OBSERVE_TOOL.tool_ref)
             if "task.prepare_document" in available:

@@ -42,10 +42,16 @@ def verify_checks(
                 or not any(_contains_name(text, check.name) for text in statements)):
             return TaskValidationIssue(code="check_outside_request", field="checks", index=index,
                 message="事项名须选自本轮用户消息中的单行文字。无法对应时可改用有出处的普通正文。")
+        invalid = [str(pos) for pos in check.quotes if pos >= len(quotes)]
+        if invalid:
+            if quotes:
+                valid = "0" if len(quotes) == 1 else f"0 至 {len(quotes) - 1}"
+                hint = f"本次 direct_quotes 有 {len(quotes)} 条原句，可用序号为 {valid}。请按原句顺序重新核对。"
+            else:
+                hint = "本次 direct_quotes 为空，没有可用序号。请先提交对应原句，缺证项的 quotes 填 []。"
+            return TaskValidationIssue(code="check_quote_unknown", field="checks", index=index,
+                message=f"checks[{index}].quotes 中的序号 {'、'.join(invalid)} 无效。" + hint)
         for pos in check.quotes:
-            if pos >= len(quotes):
-                return TaskValidationIssue(code="check_quote_unknown", field="checks", index=index,
-                    message="quotes 仅可选取本次 direct_quotes 中存在的原句序号，从 0 开始。")
             item = quotes[pos]
             source = citations.get(item.citation_id)
             if (not source or not source.quote or source.requires_context or source.interpretation

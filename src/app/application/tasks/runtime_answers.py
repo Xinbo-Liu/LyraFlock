@@ -99,9 +99,9 @@ from app.application.tasks.runtime_evidence import (
     after_document_read,
     answer_preparation,
     has_answer_text,
+    missing_declaration,
     prior_preparation,
     receipt_revision,
-    revise_evidence,
     selectable_rows,
     uses_check_layout,
     withdrawal_option,
@@ -303,6 +303,13 @@ class RuntimeAnswers:
             return ToolResult("原报告可供下载。", outcome=JobStatus.COMPLETED,
                               outcome_json=_ANSWER.dump_json(TaskAnswer(outputs=(document,))).decode())
         observations = self.journal.observations(job)
+        # 历史声明可回放逐格引文。新取值必须经选格入口，不能用同文引句跳过部分选格复核。
+        if preparation.direct_quotes and read_rows(observations).keys() & {
+            quote.citation_id for quote in preparation.direct_quotes
+        }:
+            return self.reject(job, call.tool_ref, {}, category="answer_declaration",
+                issues=[{"code": "table_record_required", "field": "rows"}],
+                message="表格原值请通过 rows 选取同一行的对象格和数据格。")
         try:
             if (preparation.rows or preparation.quotes_only) and job.messages[-1].content_text.strip():
                 raise ValueError("selection_mixed")
@@ -517,7 +524,7 @@ class RuntimeAnswers:
             answer_text = body_text
         active = job.messages[job.initial_message_count:-1]
         retrieved = (self.evidence.unselected_knowledge_sources(job, observations)
-                     if declaration is None and revise_evidence(active, observations) else {})
+                     if declaration is None and missing_declaration(active) else {})
         if (declaration is None and not message.tool_calls
                 and answer_text.lstrip().startswith("{")
                 and (matches := retrieved or self.evidence.statement_originals(job, observations))):

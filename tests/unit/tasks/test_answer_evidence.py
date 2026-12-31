@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
-from agent_contracts.runtime.native_model import MessageRole, ModelRequest
+from agent_contracts.runtime.native_model import MessageRole, ModelRequest, ModelTurn
 from agent_contracts.runtime.tool_catalog import ToolSpec
 from agent_contracts.tasks.models import (
     AnswerCheck,
@@ -1992,11 +1992,40 @@ def test_paraphrase_can_redeclare_after_a_rejected_literal_quote() -> None:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("wrong", [False, True])
-async def test_revise_rejected_check_uses_only_the_real_search_and_revalidates_the_selection(wrong: bool) -> None:
-    """用户问句不能当原文字段。修订时必须由模型重新选取陈述，错配的值仍被拦截。"""
-    from agent_runtime.native_model import StructuredModelRequest
+async def test_check_correction_can_keep_an_unsupported_item_without_inventing_a_quote() -> None:
+    """错绑被拒后继续开放逐项修订，用现有空引文保留缺项。"""
+    line = "东库容量为7升。"
+    citation = replace(CITATION, quote=line, space_ref="vault")
 
+    async def search(_: TaskToolContext) -> TaskObservation:
+        return TaskObservation(tool_ref="knowledge.search", status="success", text=line, citations=(citation,))
+
+    def submit(indices: list[JsonValue]) -> ModelTurn:
+        return native_tool_turn(("task.prepare_answer", {
+            "direct_quotes": [{"citation_id": "C1", "text": line}],
+            "checks": [{"name": "容量", "quotes": [0]}, {"name": "库存", "quotes": indices}],
+        }))
+
+    model = ScriptModel(native_tool_turn(("knowledge.search", {})), submit([0]), submit([]))
+    runner, store, _, _, run = await setup_run(model, tool=Tool(search), limits=RuntimeLimits(model_calls=3))
+    result = await runner.run(store._save_run(run.model_copy(update={
+        "goal": "请核实东库的容量和库存。", "metadata": {**run.metadata, "space_ref": "vault"},
+    })))
+    repair = model.requests[2]
+    assert "check_source_missing" in repair.messages[-1].content_text
+    assert any(t.tool_ref == "task.prepare_answer" for t in repair.tools)
+    assert result.state is TaskState.WAITING_INPUT and result.reason == "evidence_incomplete" and result.result
+    assert line in result.result.text and "尚未核实库存" in result.result.text
+    assert result.result.citations == (citation,)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("wrong", [False, True])
+@pytest.mark.parametrize("outside", [False, True])
+async def test_revise_rejected_check_uses_only_the_real_search_and_revalidates_the_selection(
+    wrong: bool, outside: bool,
+) -> None:
+    """用户问句不能当原文字段。修订时必须由模型重新选取陈述，错配的值仍被拦截。"""
     query, line = "东库的容量是多少升？", "东库的容量为7升。"
     citation = replace(CITATION, quote=line, space_ref="vault")
 
@@ -2004,17 +2033,17 @@ async def test_revise_rejected_check_uses_only_the_real_search_and_revalidates_t
         return TaskObservation(tool_ref="knowledge.search", status="success", text=line, citations=(citation,))
 
     def revise(request: ModelRequest) -> ScriptResult:
-        assert isinstance(request, StructuredModelRequest) and not request.tools
-        assert "check_source_missing" in str(request.messages)
-        choices = json.loads(request.response_schema_json)["properties"]["result"]["anyOf"][0]
-        marker, = choices["items"]["properties"]["source"]["enum"]
-        return native_assistant_turn(json.dumps({"result": [
-            {"subject": "东库", "text": line.replace("7", "9") if wrong else line,
-             "field": "容量", "source": marker}
-        ]}, ensure_ascii=False))
+        assert any(t.tool_ref == "task.prepare_answer" for t in request.tools)
+        expected = "check_outside_request" if outside else "check_source_missing"
+        assert expected in request.messages[-1].content_text
+        return native_tool_turn(("task.prepare_answer", {
+            "direct_quotes": [{"citation_id": "C1", "text": line.replace("7", "9") if wrong else line}],
+            "checks": [{"name": "容量", "quotes": [0]}],
+        }))
 
     proposal = native_tool_turn(("task.prepare_answer", {
-        "direct_quotes": [{"citation_id": "C1", "text": line}], "checks": [{"name": query, "quotes": [0]}],
+        "direct_quotes": [{"citation_id": "C1", "text": line}],
+        "checks": [{"name": "西库" if outside else query, "quotes": [0]}],
     }))
     model = ScriptModel(native_tool_turn(("knowledge.search", {})), proposal, revise)
     runner, store, _, _, run = await setup_run(model, tool=Tool(search), limits=RuntimeLimits(model_calls=3))
