@@ -47,7 +47,7 @@ docker compose run --rm --no-deps setup status
 
 按提示输入服务地址、单个授权 IP 和模型名。vLLM 还需提供实际上下文窗口，凭据可隐藏输入。可用 `docker compose run --rm --no-deps setup model --help` 查看自动化参数。工具和结构化输出默认关闭，只有服务确实支持时才启用。
 
-启动时 Web 发送一条固定的短测试请求，不发送用户会话。显示 `active` 后，用普通成员账号发起任务。`failed` 时仍可登录，检查网络、证书和服务配置，停 Web 后用 `setup model --replace-pending` 显式重试，再启动验证。已生效的模型不能直接覆盖。
+启动时 Web 发送一条固定的短测试请求，不发送用户会话。若验证过程中断，重启后会显示失败，避免重复调用模型。显示 `active` 后，用普通成员账号发起任务。`failed` 时仍可登录，检查网络、证书和服务配置，停 Web 后用 `setup model --replace-pending` 显式重试，再启动验证。已生效的模型不能直接覆盖。
 
 ## 停机维护
 

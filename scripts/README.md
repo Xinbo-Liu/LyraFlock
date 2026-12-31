@@ -646,6 +646,7 @@ ClamAV 固定库身份及扫描证明时效、实时授权、构建身份与评�
     - [cli.py](operations/workbench/cli.py) — 单机工作台的 lyfk instance 操作。
     - [database.py](operations/workbench/database.py) — 在当前实例的空数据库中安装工作台结构、分权凭据和首位管理员。
     - [entry.py](operations/workbench/entry.py) — Linux 标准包入口。隔离解释器不加载用户站点、当前目录或 .pth 文件。
+    - [files.py](operations/workbench/files.py) — 原生和容器单机安装共用的包位置、规范路径与独占文件写入。
     - [initial\_access.py](operations/workbench/initial_access.py) — 原生单机与容器单机共用的管理员口令输入和独立服务端证书。
     - [instance.py](operations/workbench/instance.py) — 单机标准包的实例身份。所有内部路径和职责由一个受管目录派生。
     - [models.py](operations/workbench/models.py) — 原生工作台的模型参数解析、凭据校验、登记预检和配置落盘。
@@ -663,7 +664,8 @@ ClamAV 固定库身份及扫描证明时效、实时授权、构建身份与评�
     - [model.py](operations/workbench_compose/model.py) — 单机容器的首次模型授权。只连接同实例数据库，外部验证由低权限 Web 在启动时执行。
     - [recovery.py](operations/workbench_compose/recovery.py) — 断网停机备份与同构建空卷恢复。原卷必须仍能证明当前数据和两本治理账本没有推进。
     - [setup.py](operations/workbench_compose/setup.py) — 在命名卷中初始化单机工作台。已完成安装只做一致性复核，不重置原凭据。
-    - [volume\_snapshot.py](operations/workbench_compose/volume_snapshot.py) — 单机维护作业的卷边界、停机互斥和空卷写入。归档不能指定恢复时的属主或权限。
+    - [volume\_snapshot.py](operations/workbench_compose/volume_snapshot.py) — 单机维护作业的权限校验和空卷写入。归档不能指定恢复时的属主或权限。
+    - [volumes.py](operations/workbench_compose/volumes.py) — 单机安装与维护共用的卷布局、实例绑定、文件发布和互斥锁。
   - [\_\_init\_\_.py](operations/__init__.py) — 部署、存储代次与插件维护的预检、备份、恢复和受控切换命令。
   - [application\_maintenance.py](operations/application_maintenance.py) — 生产容器应用的 root PostgreSQL 维护代理；固定配置不交给受限业务工作器。
   - [application\_schema.py](operations/application_schema.py) — 按职责读取应用 PostgreSQL 的安装结构、版本及 DDL 指纹。

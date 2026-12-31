@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Literal
 
 from agent_contracts.deployment.configuration import DEPLOYMENT_SECRET_BINDINGS, DeploymentSecretBinding
-from agent_contracts.deployment.postgres_roles import ApplicationDeploymentKind, application_role_contracts
+from agent_contracts.deployment.postgres_roles import ApplicationDeploymentKind
 from app.infrastructure.postgres import PostgresDatabase, load_postgres_profile
 from scripts.common.cli_arguments import OperationsArgumentParser
 from scripts.operations.runtime.application_postgres_roles import (
@@ -298,15 +298,12 @@ def provision_registered_roles(
     )
     if result.returncode:
         raise RuntimeError("postgres_role_provision_failed_secrets_preserved")
-    maintenance = [plan.roles[key]
-                   for key, (_domain, purpose) in application_role_contracts(plan.deployment_kind).items()
-                   if purpose == "maintenance"]
     privileges = _run_postgres_install_command(
         docker_executable=docker_executable,
         operation="maintenance-sql",
         container_name=container_name,
         database_name=plan.database_name,
-        sql="GRANT EXECUTE ON FUNCTION pg_catalog.pg_switch_wal() TO " + ",".join(maintenance) + ";\n",
+        sql=plan.wal_switch_grant + ";\n",
     )
     if privileges.returncode:
         raise RuntimeError("postgres_role_maintenance_grant_failed_secrets_preserved")

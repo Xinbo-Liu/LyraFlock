@@ -21,16 +21,17 @@ from app.infrastructure.storage.postgres_backup.contracts import PostgresBackupE
 from app.infrastructure.storage.recovery.contracts import TombstoneLedgerData
 from app.infrastructure.storage.recovery.revocation_ledger import RevocationFacts, write_revocation_facts
 from app.infrastructure.storage.recovery.tombstone_ledger import instance_tombstone_ledger_path, write_tombstone_ledger
-from lyraflock_server.standalone_config import InstallationReceipt
+from lyraflock_server.standalone_config import InstallationReceipt, require_mounts
 from scripts.operations.workbench import pg_offline
 from scripts.operations.workbench.initial_access import service_certificate
 from scripts.operations.workbench_compose import cluster, recovery, volume_snapshot
+from scripts.operations.workbench_compose.volumes import VOLUMES
 
 
 @pytest.fixture
 def volumes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     """模拟六卷和已提交的安装。仅替换 POSIX 身份、磁盘状态存储及外部 PG 二进制接口。"""
-    roots = {name: tmp_path / name for name in volume_snapshot.VOLUMES}
+    roots = {name: tmp_path / name for name in VOLUMES}
     for root in (*roots.values(), tmp_path / "backup", tmp_path / "keys", tmp_path / "release"):
         root.mkdir()
     monkeypatch.setattr(recovery, "_BACKUP", tmp_path / "backup")
@@ -255,10 +256,10 @@ def test_mounts_require_separate_source_and_target(tmp_path: Path, monkeypatch: 
     target_row = b"36 27 8:1 /volumes/new " + os.fsencode(target) + b" rw"
     mounts = MagicMock(return_value=source_row + b"\n" + target_row)
     monkeypatch.setattr(Path, "read_bytes", mounts)
-    volume_snapshot.require_mounts([target], readonly=[source])
+    require_mounts([target], readonly=[source])
     mounts.return_value = source_row.replace(b" ro", b" rw") + b"\n" + target_row
     with pytest.raises(ValueError, match="mount_invalid"):
-        volume_snapshot.require_mounts([target], readonly=[source])
+        require_mounts([target], readonly=[source])
     mounts.return_value = source_row + b"\n" + target_row.replace(b"/volumes/new", b"/volumes/old/nested")
     with pytest.raises(ValueError, match="mount_overlap"):
-        volume_snapshot.require_mounts([target], readonly=[source])
+        require_mounts([target], readonly=[source])

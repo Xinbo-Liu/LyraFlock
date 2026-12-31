@@ -475,6 +475,7 @@ CI 检查点只保留跳过状态。一端的 skip 不证明另一端已经执�
     - [package\_test\_support.py](unit/deployment/package_test_support.py) — 标准包与镜像归档测试共用的微型字节构造，不运行工具或容器。
     - [plugin\_catalog\_test\_support.py](unit/deployment/plugin_catalog_test_support.py) — 工具目录测试使用合成工单工具合同和异构专项工具，目录不由部署自检或固定枚举推导。
     - [self\_check\_support.py](unit/deployment/self_check_support.py) — 控制面纯合同测试的不可变自检收据样本，不宣称数据库实际自检通过。
+    - [standalone\_support.py](unit/deployment/standalone_support.py) — 单机安装与维护测试共享的隔离卷和首装事务替身。
     - [support.py](unit/deployment/support.py) — 集中提供部署控制测试共享的稳定构造器与无 shell 命令替身。
     - [test\_application\_postgres.py](unit/deployment/test_application_postgres.py) — 应用 PG 部署合同：角色隔离、供给链闭包和生产/候选资源不得互相代替。
     - [test\_bounded\_subprocess.py](unit/deployment/test_bounded_subprocess.py) — 验证部署外部进程边界在异常输出和超时下仍保持有界。

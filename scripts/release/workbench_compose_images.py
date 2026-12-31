@@ -18,13 +18,14 @@ if __name__ == "__main__":
 from scripts.assets.dependency_inputs import base_image_contexts, prepare_backend_dependency_context
 from scripts.assets.distribution import source_identity
 from scripts.assets.files import checked_root, prepare_files
-from scripts.assets.locked_inputs import read_bytes, read_catalog, read_json
+from scripts.assets.locked_inputs import read_catalog, read_json
 from scripts.assets.planning import enable_planner_dependencies, plan_groups
 from scripts.assets.system_packages import plan_system_package_group, system_package_context
 from scripts.common.cli_arguments import OperationsArgumentParser
 from scripts.common.frontend_artifact import materialize_frontend_artifact, read_frontend_artifact
 from scripts.common.repository_layout import REPOSITORY_ROOT
 from scripts.operations.runtime.backend_runtime_source import stage_backend_runtime_sources
+from scripts.release.workbench_release import REPOSITORY, render_compose
 
 _PLATFORM = "linux/amd64"
 _BASES = {
@@ -101,29 +102,6 @@ def _stage_wheels(root: Path, assets: Path, wheels: Path, destination: Path) -> 
     system_package_context(root, assets / system.relative_root, destination / "system", profile="alpine")
 
 
-def render_compose(root: Path, images: dict[str, str], postgres: str | None = None, *, public: bool = False) -> bytes:
-    """只替换模板里的三个镜像引用，保留 Compose 的环境变量及原始字节布局。"""
-    locked = read_json(root / "release/supply-chain.lock.json")["container_images"]["application_postgres"]
-    if postgres in images.values():
-        raise ValueError("数据库镜像标签不能与待构建目标重复")
-    template = read_bytes(root / "deploy/standalone/compose.template.yaml", max_bytes=128 * 1024)
-    if public:
-        if postgres is not None or not re.fullmatch(r"postgres@sha256:[0-9a-f]{64}", locked):
-            raise ValueError("公开单机发行只能引用锁定数据库镜像")
-        for role in ("workbench", "setup"):
-            if not re.fullmatch(rf"ghcr\.io/xinbo-liu/lyraflock-{role}@sha256:[0-9a-f]{{64}}", images[role]):
-                raise ValueError("公开单机镜像必须使用对应项目的完整仓库摘要")
-        template = template.replace(b"pull_policy: never", b"pull_policy: missing")
-    for key, reference in (("WEB", images["workbench"]), ("SETUP", images["setup"]), ("POSTGRES", postgres or locked)):
-        token = f"@@{key}@@".encode("ascii")
-        if template.count(token) != 1:
-            raise ValueError(f"单机 Compose 模板必须恰好包含一个 {key} 镜像占位符")
-        template = template.replace(token, reference.encode("ascii"))
-    if b"@@" in template:
-        raise ValueError("单机 Compose 模板仍有未识别的占位符")
-    return template
-
-
 def _build(root: Path, args: argparse.Namespace, stage: Path) -> None:
     """固定输入后分别构建两个目标，加载到本地 Docker 或导出正式发行的 OCI 目录。"""
     assets = checked_root(args.asset_root.absolute())
@@ -161,7 +139,7 @@ def _build(root: Path, args: argparse.Namespace, stage: Path) -> None:
         oci.mkdir(mode=0o700)
         version = read_json(root / "release/current.json")["release_version"]
         command.extend(("--provenance=false", "--sbom=false", "--label", f"org.opencontainers.image.version={version}",
-                        "--label", "org.opencontainers.image.source=https://github.com/Xinbo-Liu/LyraFlock"))
+                        "--label", f"org.opencontainers.image.source=https://github.com/{REPOSITORY}"))
     command.extend((
         "--file", str(root / "deploy/workbench-compose.Dockerfile"),
         "--build-context", f"backend-dependencies={dependencies}",

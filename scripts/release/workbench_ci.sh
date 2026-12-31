@@ -27,6 +27,11 @@ materials() {
     "${bootstrap[@]}" scripts.release.workbench_release "$1" "$batch" --tag "$tag" --commit "$commit"
 }
 
+check_compose() {
+    docker compose -f "$files/compose.yaml" --profile '*' config --format json > "$batch/config.json"
+    materials config
+}
+
 check_files() {
     [[ "$CHECKSUMS" =~ ^[a-f0-9]{64}$ ]]
     (cd "$files"; echo "$CHECKSUMS  SHA256SUMS" | sha256sum -c -; sha256sum --strict -c SHA256SUMS)
@@ -94,6 +99,7 @@ build() {
         }
         Initialize-BackendDependencies @arguments
         Invoke-ValidationCommandCore "核对供应链锁" @(".venv/bin/python", "-B", "-m", "scripts.release.supply_chain", "--check")
+        Invoke-ValidationCommandCore "核对产品版本" @(".venv/bin/python", "-B", "-m", "scripts.release.sync_identity", "--check")
         Set-Location frontend
         Invoke-ValidationCommandCore "安装前端依赖" @("npm", "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund")
         Invoke-ValidationCommandCore "检查 OpenAPI 并构建前端" @("npm", "run", "build")
@@ -120,6 +126,7 @@ build() {
     git archive --format=tar.gz --prefix="lyraflock-$tag/" -o "$files/source.tar.gz" "$commit"
     local sum
     sum=$(materials freeze)
+    check_compose
     tar -C "$run" -cf "$run/workbench.tar" batch
     {
         echo "batch=workbench-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -140,8 +147,13 @@ registry() {
     local oras=("${asset_cli[@]}" exec --asset-root "$assets" --module toolchain/oras -- oras)
     printf '%s' "$GH_TOKEN" | "${oras[@]}" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
     local role ref path digest token code
+    local -A refs=() missing=()
+    # 同名标签也可能指向多架构索引或 Docker 清单。不能因内容协商失败将其误判为可写。
+    local accept='application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json'
+    accept+=', application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json'
     for role in workbench setup; do
         ref=$(jq -er --arg role "$role" '.images[$role].reference' "$files/release-manifest.json")
+        refs[$role]=$ref
         digest=${ref##*@}
         path=${ref%@*}
         path=${path#ghcr.io/}
@@ -150,17 +162,27 @@ registry() {
             "https://ghcr.io/token?service=ghcr.io&scope=repository:$path:pull,push" | jq -er .token)
         echo "::add-mask::$token"
         code=$(curl --proto '=https' -sS -o "$run/manifest" -w '%{http_code}' \
-            -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+            -H "Authorization: Bearer $token" -H "Accept: $accept" \
             "https://ghcr.io/v2/$path/manifests/$tag")
         case "$code" in
             200) [[ "sha256:$(sha256sum "$run/manifest" | cut -d' ' -f1)" == "$digest" ]] ;;
             404)
                 jq -e '.errors[0].code | . == "MANIFEST_UNKNOWN" or . == "NAME_UNKNOWN"' "$run/manifest"
-                "${oras[@]}" cp --from-oci-layout "$batch/images/$role@$digest" "ghcr.io/$path:$tag"
+                missing[$role]=true
                 ;;
             *) echo "GHCR manifest query failed ($code)" >&2; exit 1 ;;
         esac
-        "${oras[@]}" manifest fetch --descriptor "ghcr.io/$path:$tag" | jq -e --arg d "$digest" '.digest == $d'
+    done
+    # 两个包都通过预检后再开始写入，避免第二个包冲突时留下新建的半套版本。
+    check_tag
+    for role in workbench setup; do
+        ref=${refs[$role]}
+        digest=${ref##*@}
+        path=${ref%@*}
+        if [[ ${missing[$role]:-} == true ]]; then
+            "${oras[@]}" cp --from-oci-layout "$batch/images/$role@$digest" "$path:$tag"
+        fi
+        "${oras[@]}" manifest fetch --descriptor "$path:$tag" | jq -e --arg d "$digest" '.digest == $d'
     done
     echo "files=attachments-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 }
@@ -170,8 +192,7 @@ smoke() {
     unset GH_TOKEN GITHUB_TOKEN DOCKER_AUTH_CONFIG
     local project="workbench-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
     local compose=(docker compose -f "$files/compose.yaml" -p "$project")
-    "${compose[@]}" --profile '*' config --format json > "$batch/config.json"
-    materials config
+    check_compose
     local role ref expected
     for role in setup workbench postgres; do
         ref=$(jq -er --arg role "$role" '.images[$role].reference' "$files/release-manifest.json")

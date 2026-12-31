@@ -103,8 +103,9 @@ class StorageGenerationService:
     async def prepare_empty_generation(
         self, *, expected_revision: int, plugin_deployments: tuple[PluginDeploymentBinding, ...] = (),
         registered_models: tuple[ModelRegistration, ...] = (),
+        registered_hostaddr: str | None = None,
     ) -> StorageGenerationState:
-        """先登记准备意图，再原子安装数据库；中断后只续作持有同一事务回执的原准备。"""
+        """先登记准备意图，再原子安装数据库。动态端点可用已登记的原地址稳定意图，连接仍核实当前地址。"""
         current = await self._require(expected_revision)
         if current.phase not in {StoragePhase.EMPTY, StoragePhase.PREPARING}:
             raise StorageGenerationOperationError("postgres_generation_not_empty")
@@ -120,8 +121,13 @@ class StorageGenerationService:
         key = await self.runner.run(partial(load_backup_key, self.governance.key_file))
         policies = initial_plugin_policies(plugin_deployments)
         profile = self.database.profile
+        registered = profile
+        if registered_hostaddr is not None:
+            if profile.sslmode != "verify-full":
+                raise StorageGenerationOperationError("postgres_generation_verified_host_required")
+            registered = replace(profile, hostaddr=registered_hostaddr)
         inputs = {
-            "profile": asdict(profile), "deployment_kind": self.deployment_kind,
+            "profile": asdict(registered), "deployment_kind": self.deployment_kind,
             "schemas": [(item.domain, item.version, item.fingerprint, item.ddl, item.initialize is not None)
                         for item in self.bundles],
             "roles": self.roles,

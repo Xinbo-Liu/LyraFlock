@@ -34,7 +34,33 @@ class ApplicationPostgresRolePlan:
     database_name: str
     roles: Mapping[str, str]
     profiles: Mapping[str, PostgresProfile] = field(repr=False)
-    cluster_statements: tuple[str, ...] = field(repr=False)
+    role_statements: tuple[str, ...] = field(repr=False)
+
+    @property
+    def maintenance_roles(self) -> tuple[str, ...]:
+        """检查点成员资格与切换 WAL 的权限使用同一组维护角色。"""
+        return tuple(p.user for p in self.profiles.values() if p.purpose == "maintenance")
+
+    @property
+    def wal_switch_grant(self) -> str:
+        """只在已建成的应用库中执行。"""
+        return "GRANT EXECUTE ON FUNCTION pg_catalog.pg_switch_wal() TO " + ",".join(self.maintenance_roles)
+
+    @property
+    def database_grants(self) -> tuple[str, ...]:
+        """建库成功后，授予专用库访问权限和维护职责。"""
+        return (
+            *database_access_statements(self.database_name, self.roles.values()),
+            *(f"GRANT pg_checkpoint TO {role}" for role in self.maintenance_roles),
+        )
+
+    @property
+    def cluster_statements(self) -> tuple[str, ...]:
+        """宿主安装器沿用原执行顺序，分阶段安装器可单独提交建库前后的事务。"""
+        return (
+            *self.role_statements, f"CREATE DATABASE {self.database_name} OWNER {self.roles['migration']}",
+            *self.database_grants,
+        )
 
 
 def database_access_statements(database_name: str, role_names: Iterable[str]) -> tuple[str, str]:
@@ -104,15 +130,6 @@ def plan_application_roles(
         )
         if purpose == "read_only":
             statements.append(f"ALTER ROLE {role} SET default_transaction_read_only = on")
-    statements.extend(
-        (
-            f"CREATE DATABASE {database_name} OWNER {roles['migration']}",
-            *database_access_statements(database_name, roles.values()),
-        )
-    )
-    for key, (_domain, purpose) in contracts.items():
-        if purpose == "maintenance":
-            statements.append(f"GRANT pg_checkpoint TO {roles[key]}")
     return ApplicationPostgresRolePlan(deployment_kind, database_name, roles, profiles, tuple(statements))
 
 

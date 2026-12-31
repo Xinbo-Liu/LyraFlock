@@ -81,8 +81,17 @@ class ModelReceipt(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     revision: str = Field(pattern=r"^[0-9a-f]{64}$")
-    probe: TextCheckResult
+    probe: TextCheckResult | None
     active: bool
+
+    @property
+    def status(self) -> str:
+        """缺少探测终态表示请求可能已发出，只有显式修正才允许再试。"""
+        if self.probe is None:
+            return "failed (interrupted)"
+        if self.probe is not TextCheckResult.VERIFIED:
+            return f"failed ({self.probe.value})"
+        return "active" if self.active else "pending"
 
 
 def _read(path: Path) -> bytes:
@@ -157,12 +166,14 @@ async def _activate(
     if receipt is None:
         profile = profile_for_probe(env, ref)
         async with SafeUpstreamJsonClient() as client:
+            # 崩溃窗口内无法确定远端是否已接受请求，先持久化本次尝试再出站。
+            _record(config, ModelReceipt(revision=candidate.revision, probe=None, active=False))
             checked = await check_text(profile, client, timeout=min(profile.timeout_seconds, TEXT_CHECK_MAX_SECONDS))
         receipt = ModelReceipt(revision=candidate.revision, probe=checked, active=False)
         _record(config, receipt)
     if receipt.probe is not TextCheckResult.VERIFIED:
-        print(f"模型验证未通过（{receipt.probe.value}）。仍可登录。请停 Web 后执行 "
-              "docker compose run --rm setup model --replace-pending。", file=sys.stderr)
+        print(f"模型验证未完成（{receipt.status}）。仍可登录。请保持数据库运行，停止 Web 后执行 "
+              "docker compose run --rm --no-deps setup model --replace-pending。", file=sys.stderr)
         return {}
     if current is None:
         os.environ.update(env)
@@ -188,7 +199,7 @@ def project_model(config: OciWorkbenchConfiguration, path: Path) -> Iterator[Non
         yield
         return
     with ExitStack() as cleanup:
-        if candidate.credential is not None:
+        if candidate.credential is not None and (receipt is None or receipt.probe is TextCheckResult.VERIFIED):
             target = config.backup_key_file.with_name("model_credential")
             fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             cleanup.callback(target.unlink, missing_ok=True)

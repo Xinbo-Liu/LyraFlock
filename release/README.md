@@ -26,6 +26,33 @@ Linux amd64 单机包使用[工作台制包步骤](../docs/development/workbench
 
 [单机容器手册](../deploy/standalone/README.md)介绍安装和维护。[工作台发行工作流](../.github/workflows/release-workbench.yml)只接受手动触发。默认只构建候选，公开上传限定在公开主仓库 `Xinbo-Liu/LyraFlock` 的受保护产品标签。原有私有仓库和 `-assets` 包保留原权限，受管运维镜像、私有工具输入和运行凭据没有公开上传入口。
 
+<a id="download-workbench"></a>
+
+### 下载和核验已发布的版本
+
+在 Linux amd64 的独立空目录中执行。用 GitHub CLI 核验来源时，输入从主仓库受保护标签确认的完整提交。也可先在另一台验证机完成下载和核验，再将以下六个文件原样转交给安装机。公开附件下载和按摘要拉取镜像均无需仓库凭据。
+
+```bash
+(
+  set -e
+  repo=Xinbo-Liu/LyraFlock
+  read -rp '产品标签（含 v） ' tag
+  read -rp '对应的完整提交 ' commit
+  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(b[1-9][0-9]*)?$ && "$commit" =~ ^[a-f0-9]{40}$ ]]
+  url="https://github.com/$repo/releases/download/$tag"
+  curl --proto '=https' -fsSLO "$url/{SHA256SUMS,SHA256SUMS.jsonl}"
+  gh attestation verify SHA256SUMS --bundle SHA256SUMS.jsonl --repo "$repo" \
+    --signer-workflow "$repo/.github/workflows/release-workbench.yml" \
+    --source-digest "$commit" --source-ref "refs/tags/$tag" --deny-self-hosted-runners
+  for name in compose.yaml release-manifest.json maintain.sh workbench-guide.md; do
+    curl --proto '=https' -fsSLO "$url/$name"
+    awk -v name="$name" '$2 == name' SHA256SUMS | sha256sum --strict -c -
+  done
+)
+```
+
+确认来源验证成功，并看到四项文件的校验均通过。此处只下载安装和维护所需的附件，省略了源码归档、许可及 SBOM。完整归档的核验方式见[验收和公开](#验收和公开)。首次安装请阅读同版的 `workbench-guide.md`，在安装目录执行 `docker compose run --rm setup && docker compose up -d --wait`。
+
 ### 第一次发布前
 
 1. 将工作流合入默认分支，在 GitHub 配置产品标签保护。为 `workbench-packages` 和 `workbench-release` 两个环境配置必需审核人，限制为受保护的产品标签并禁止自行审批。核对 Actions 有权写入两个专用 GHCR 包、创建来源证明和发布正式附件。
@@ -46,7 +73,7 @@ test "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$commit" &&
 
 工作流只在 `build` 中构建两个 Linux amd64 OCI 目录。构建器校验前端文件和安装入口依赖，生成的最终镜像按平台清单和配置摘要登记。[发行清单生成器](../scripts/release/workbench_release.py)复核镜像层、角色、入口、源码和版本，冻结 Compose、同版手册、维护脚本、项目源码、许可、三个镜像的 CycloneDX 清单及 `SHA256SUMS`。原始漏洞报告随 Actions 候选归档保存在 `batch/review/`，不作为正式附件。
 
-在 `workbench-packages` 审核本次运行的 `workbench-运行编号-尝试编号` 归档和摘要。确认通过后，上传任务重新核对归档和 OCI 内容，按原字节复制到 `ghcr.io/xinbo-liu/lyraflock-workbench` 和 `ghcr.io/xinbo-liu/lyraflock-setup`，同一标签仅接受相同的清单摘要。首次创建时，维护者应分别核对这两个包的所有者、内容与可见性，再明确开放公开读取。不要公开其它包。
+在 `workbench-packages` 审核本次运行的 `workbench-运行编号-尝试编号` 归档和摘要。确认通过后，上传任务重新核对归档和 OCI 内容，先预检两个包的目标标签，再按原字节复制到 `ghcr.io/xinbo-liu/lyraflock-workbench` 和 `ghcr.io/xinbo-liu/lyraflock-setup`。同一标签仅接受相同的清单摘要。首次创建时，维护者应分别核对这两个包的所有者、内容与可见性，再明确开放公开读取。不要公开其它包。
 
 ### 验收和公开
 

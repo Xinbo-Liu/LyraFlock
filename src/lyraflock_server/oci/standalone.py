@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import signal
 import stat
 import sys
@@ -27,7 +26,13 @@ from app.schemas.health import HealthData, ReadinessData, ReadinessStatus
 from host_filesystem.file_identity import read_exact_regular_file_v1
 from host_filesystem.trusted_posix_path import read_trusted_root_regular_v1
 from lyraflock_server.local_runtime import LocalDiagnostics, storage_environment
-from lyraflock_server.standalone_config import InstallationReceipt, validate_installation
+from lyraflock_server.standalone_config import (
+    InstallationReceipt,
+    build_commit,
+    installation_port,
+    require_mounts,
+    validate_installation,
+)
 from safe_upstream.compose_database import resolve_database_address
 from safe_upstream.loopback_probe import read_workbench_probe
 
@@ -55,23 +60,15 @@ def _check_volume_identity(installed: InstallationReceipt, state: Path) -> None:
 
 
 def _check_mounts(config: OciWorkbenchConfiguration) -> None:
-    """只接受独立的可写私密内存盘、应用盘以及只读配置卷和数据库容量标记。"""
-    mounts = Path("/proc/self/mountinfo").read_bytes().splitlines()
+    """只接受独立的应用盘与私密内存盘。锁卷、运行配置和数据库容量标记必须完整只读。"""
     private = config.backup_key_file.parent
-    for path in (private, config.data_root, _ROOT, _CAPACITY):
-        mount, = [line for line in mounts if line.split()[4] == os.fsencode(path)]
+    mounts = require_mounts([private, config.data_root], readonly=[_ROOT, _LOCK.parent, _CAPACITY])
+    if mounts[private].partition(b" - ")[2].split()[0] != b"tmpfs":
+        raise ValueError("standalone_private_tmpfs_required")
+    for path in (private, config.data_root):
         info = path.lstat()
-        if not stat.S_ISDIR(info.st_mode):
-            raise ValueError("standalone_mount_invalid")
-        options = mount.split()[5].split(b",")
-        if path in (private, config.data_root):
-            if (b"rw" not in options or info.st_uid != RUNTIME_UID or info.st_gid != RUNTIME_GID
-                    or stat.S_IMODE(info.st_mode) != 0o700):
-                raise ValueError("standalone_private_directory_invalid")
-        elif b"ro" not in options:
-            raise ValueError("standalone_read_only_mount_required")
-        if path == private and mount.partition(b" - ")[2].split()[0] != b"tmpfs":
-            raise ValueError("standalone_private_tmpfs_required")
+        if info.st_uid != RUNTIME_UID or info.st_gid != RUNTIME_GID or stat.S_IMODE(info.st_mode) != 0o700:
+            raise ValueError("standalone_private_directory_invalid")
 
 
 def _runtime_secrets(config: OciWorkbenchConfiguration, address: str) -> dict[Path, bytes]:
@@ -145,7 +142,7 @@ def _serve() -> None:
         installed = validate_installation(
             config, receipt=read_trusted_root_regular_v1(receipt, mode=0o444, maximum_bytes=4096),
             certificate=read_trusted_root_regular_v1(certificate, mode=0o444, maximum_bytes=16384),
-            commit=os.environ["LYRAFLOCK_AI_BUILD_COMMIT"], port=int(os.environ["LYFK_PORT"]),
+            commit=build_commit(), port=installation_port(),
         )
         _check_volume_identity(installed, config.data_root)
         read_private_bytes(key, purpose="站点私钥")
@@ -182,9 +179,7 @@ def _probe(path: str) -> bytes:
 def _health() -> None:
     """核对镜像身份及四类存储，未配置模型等非必需能力降级不影响登录。"""
     health = HealthData.model_validate_json(_probe(PROCESS_HEALTH_PATH))
-    commit = os.environ["LYRAFLOCK_AI_BUILD_COMMIT"]
-    if (not re.fullmatch("[0-9a-f]{40}", commit) or health.build_commit != commit[:12]
-            or health.version != APPLICATION_VERSION):
+    if health.build_commit != build_commit()[:12] or health.version != APPLICATION_VERSION:
         raise ValueError("standalone_build_mismatch")
     readiness = ReadinessData.model_validate_json(_probe(STORAGE_READINESS_PATH))
     required = {check.check_ref for check in readiness.checks if check.required}

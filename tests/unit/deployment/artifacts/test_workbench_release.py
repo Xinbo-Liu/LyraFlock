@@ -14,7 +14,7 @@ import yaml
 from scripts.assets.planning import selected_modules
 from scripts.common.repository_layout import REPOSITORY_ROOT
 from scripts.release import workbench_release as release
-from scripts.release.workbench_compose_images import render_compose
+from scripts.release.workbench_release import render_compose
 
 _COMMIT = "a" * 40
 _CURRENT = json.loads((REPOSITORY_ROOT / "release/current.json").read_bytes())
@@ -46,7 +46,8 @@ def _layout(root: Path, role: str, *, arch: str = "amd64", revision: str = _COMM
     manifest = blob(json.dumps({
         "schemaVersion": 2, "config": config, "layers": [blob(b"offline", "layer.v1.tar")],
     }).encode(), "manifest.v1+json")
-    (root / "index.json").write_text(json.dumps({"manifests": [manifest]}), encoding="utf-8")
+    (root / "oci-layout").write_text('{"imageLayoutVersion":"1.0.0"}', encoding="utf-8")
+    (root / "index.json").write_text(json.dumps({"schemaVersion": 2, "manifests": [manifest]}), encoding="utf-8")
     return str(manifest["digest"])
 
 
@@ -100,6 +101,33 @@ def test_conflicting_release_input_is_rejected(tmp_path: Path, change: str) -> N
         release.freeze(tmp_path, _COMMIT, _TAG + "-wrong" if change == "tag" else _TAG, verify=False)
 
 
+@pytest.mark.parametrize("change", ["layout", "descriptor", "config", "layer", "external"])
+def test_invalid_oci_envelope_is_rejected_even_with_matching_digests(tmp_path: Path, change: str) -> None:
+    """字节与摘要匹配时仍拒绝错误布局、架构和不符合 OCI 合同的媒体类型。"""
+    digest = _layout(tmp_path, "setup")
+    index = json.loads((tmp_path / "index.json").read_bytes())
+    descriptor = index["manifests"][0]
+    if change == "layout":
+        (tmp_path / "oci-layout").write_text("{}", encoding="utf-8")
+    elif change == "descriptor":
+        descriptor["platform"] = {"os": "linux", "architecture": "arm64"}
+    else:
+        blobs = tmp_path / "blobs/sha256"
+        manifest = json.loads((blobs / digest[7:]).read_bytes())
+        if change == "external":
+            manifest["config"]["urls"] = ["https://example.invalid/untrusted"]
+        else:
+            target = manifest["config"] if change == "config" else manifest["layers"][0]
+            target["mediaType"] = "text/plain"
+        raw = json.dumps(manifest).encode()
+        updated = hashlib.sha256(raw).hexdigest()
+        (blobs / updated).write_bytes(raw)
+        descriptor.update(size=len(raw), digest="sha256:" + updated)
+    (tmp_path / "index.json").write_text(json.dumps(index), encoding="utf-8")
+    with pytest.raises(ValueError):
+        release.inspect_image(tmp_path, "setup", _COMMIT, _VERSION)
+
+
 @pytest.mark.parametrize("reference", [
     "lyraflock-workbench:latest", "ghcr.io/xinbo-liu/lyraflock-assets@sha256:" + "d" * 64,
     "ghcr.io/xinbo-liu/lyraflock-setup@sha256:" + "d" * 64,
@@ -121,6 +149,7 @@ def test_frontend_release_prepares_the_backend_before_openapi_validation() -> No
     assert '--source-group "backend/system-packages=$run/alpine" --allow-download' in script
     assert "PythonPath = $env:UV_PYTHON" in script and 'Groups = @("dev")' in script
     assert "scripts/common/backend_dependencies.ps1" in script
+    assert "scripts.release.sync_identity" in script
     assert ".venv/bin/python -B -m scripts.release.workbench_compose_images" in script
     assert (script.index("Initialize-BackendDependencies") < script.index("scripts.release.supply_chain")
             < script.index('"npm", "ci", "--offline"') < script.index('"npm", "run", "build"')
@@ -144,9 +173,17 @@ def test_publication_has_distinct_permissions_and_no_rebuild() -> None:
     script = (REPOSITORY_ROOT / "scripts/release/workbench_ci.sh").read_text(encoding="utf-8")
     assert script.count("-m scripts.release.workbench_compose_images") == 1
     assert "materials verify" in script and "cp --from-oci-layout" in script
+    assert script.index("sum=$(materials freeze)") < script.index("    check_compose") < script.index("registry()")
+    assert "application/vnd.oci.image.index.v1+json" in script
+    assert "application/vnd.docker.distribution.manifest.list.v2+json" in script
+    preflight, upload = script.split("missing[$role]=true", 1)
+    assert "cp --from-oci-layout" not in preflight
+    assert upload.index("for role in workbench setup") < upload.index("cp --from-oci-layout")
     assert "--source-digest" in script and "--signer-workflow" in script
     assert '"$ACCEPTED" == "$CHECKSUMS"' in script
     draft = (REPOSITORY_ROOT / "scripts/release/workbench_draft.sh").read_text(encoding="utf-8")
+    assert "/blob/$commit/release/README.md#download-workbench" in draft
+    assert '<a id="download-workbench">' in (REPOSITORY_ROOT / "release/README.md").read_text(encoding="utf-8")
     assert draft.index('cmp - "$file"') < draft.index('verify_signature') < draft.index('draft=false')
     assert "make_latest=false" in draft
     assert '[[ "$tag" =~ b[1-9][0-9]*$ ]]' in draft

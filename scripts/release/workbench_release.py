@@ -10,10 +10,10 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from scripts.assets.locked_inputs import read_bytes, read_json, regular_digest
+from agent_contracts.deployment.oci import LinuxAmd64ManifestLockV1, verify_oci_manifest_v1
+from scripts.assets.locked_inputs import decode_json, read_bytes, read_json, regular_digest
 from scripts.common.release_identity import load_release_identity
 from scripts.common.repository_layout import REPOSITORY_ROOT
-from scripts.release.workbench_compose_images import render_compose
 
 REPOSITORY = "Xinbo-Liu/LyraFlock"
 _ROLES = {"setup": "workbench-setup", "workbench": "workbench"}
@@ -25,6 +25,30 @@ _DOCUMENTS = {
 _REPORTS = ("workbench.cdx.json", "setup.cdx.json", "postgres.cdx.json")
 
 
+def render_compose(root: Path, images: dict[str, str], postgres: str | None = None, *, public: bool = False) -> bytes:
+    """只替换模板里的三个镜像引用，保留 Compose 的环境变量及原始字节布局。"""
+    locked = read_json(root / "release/supply-chain.lock.json")["container_images"]["application_postgres"]
+    if postgres in images.values():
+        raise ValueError("数据库镜像标签不能与待构建目标重复")
+    template = read_bytes(root / "deploy/standalone/compose.template.yaml", max_bytes=128 * 1024)
+    if public:
+        if postgres is not None or not re.fullmatch(r"postgres@sha256:[0-9a-f]{64}", locked):
+            raise ValueError("公开单机发行只能引用锁定数据库镜像")
+        for role in ("workbench", "setup"):
+            prefix = f"ghcr.io/{REPOSITORY.lower()}-{role}@"
+            if not re.fullmatch(rf"{re.escape(prefix)}sha256:[0-9a-f]{{64}}", images[role]):
+                raise ValueError("公开单机镜像必须使用对应项目的完整仓库摘要")
+        template = template.replace(b"pull_policy: never", b"pull_policy: missing")
+    for key, reference in (("WEB", images["workbench"]), ("SETUP", images["setup"]), ("POSTGRES", postgres or locked)):
+        token = f"@@{key}@@".encode("ascii")
+        if template.count(token) != 1:
+            raise ValueError(f"单机 Compose 模板必须恰好包含一个 {key} 镜像占位符")
+        template = template.replace(token, reference.encode("ascii"))
+    if b"@@" in template:
+        raise ValueError("单机 Compose 模板仍有未识别的占位符")
+    return template
+
+
 def _hash(path: Path) -> str:
     """对常规文件进行有界读取，签名和归档不接受链接。"""
     return regular_digest(path, maximum_bytes=2**31 - 1)
@@ -33,8 +57,9 @@ def _hash(path: Path) -> str:
 def _blob(layout: Path, descriptor: dict[str, Any]) -> Path:
     """只从 OCI 目录读取已声明大小且摘要相等的内容。"""
     digest = descriptor["digest"]
-    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-        raise ValueError("OCI 摘要格式不正确")
+    if ("urls" in descriptor or "data" in descriptor or not isinstance(digest, str)
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)):
+        raise ValueError("OCI 内容须使用本地摘要引用")
     path = layout / "blobs/sha256" / digest[7:]
     if path.resolve() != path or path.stat().st_size != descriptor["size"] or _hash(path) != digest[7:]:
         raise ValueError("OCI 内容和描述符不一致")
@@ -43,17 +68,23 @@ def _blob(layout: Path, descriptor: dict[str, Any]) -> Path:
 
 def inspect_image(layout: Path, role: str, commit: str, version: str) -> dict[str, str]:
     """单一平台输出的仓库摘要取自实际 manifest，不能用本机配置 ID 代替。"""
-    descriptor, = read_json(layout / "index.json")["manifests"]
-    manifest = read_json(_blob(layout, descriptor))
+    index = read_json(layout / "index.json")
+    if read_json(layout / "oci-layout") != {"imageLayoutVersion": "1.0.0"} or index["schemaVersion"] != 2:
+        raise ValueError("单机镜像 OCI 布局无效")
+    descriptor, = index["manifests"]
     if descriptor["mediaType"] == "application/vnd.oci.image.index.v1+json":
-        descriptor, = manifest["manifests"]
-        manifest = read_json(_blob(layout, descriptor))
+        nested = read_json(_blob(layout, descriptor))
+        if nested.get("schemaVersion") != 2:
+            raise ValueError("单机镜像 OCI 索引无效")
+        descriptor, = nested["manifests"]
+    platform = descriptor.get("platform", {})
     if (descriptor["mediaType"] != "application/vnd.oci.image.manifest.v1+json"
-            or manifest["schemaVersion"] != 2 or not manifest["layers"]):
+            or platform.get("os", "linux") != "linux" or platform.get("architecture", "amd64") != "amd64"):
         raise ValueError("单机镜像清单无效")
+    raw = read_bytes(_blob(layout, descriptor))
+    verify_oci_manifest_v1(LinuxAmd64ManifestLockV1(descriptor["digest"]), raw)
+    manifest = decode_json(raw)
     for layer in manifest["layers"]:
-        if "urls" in layer:
-            raise ValueError("不允许引用外部镜像层")
         _blob(layout, layer)
     config = read_json(_blob(layout, manifest["config"]))
     runtime = config["config"]

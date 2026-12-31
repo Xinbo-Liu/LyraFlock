@@ -1,7 +1,11 @@
 """单机容器安装方与工作台共同核验的安装回执和 HTTPS 站点身份。"""
 
+import os
+import re
+import stat
 from datetime import UTC, datetime
 from ipaddress import IPv4Address
+from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
@@ -25,10 +29,28 @@ class InstallationReceipt(StrictSchema):
     port: int = Field(ge=1024, le=65535)
 
 
-def inspect_installation(
+def installation_port(value: str | None = None) -> int:
+    """首装、运行与换端口均只接受规范的非特权十进制端口。"""
+    if value is None:
+        value = os.environ["LYFK_PORT"]
+    if not re.fullmatch(r"[1-9][0-9]{3,4}", value) or not 1024 <= int(value) <= 65535:
+        raise ValueError("standalone_port_invalid")
+    return int(value)
+
+
+def build_commit() -> str:
+    """发行身份必须是完整的 Git 提交，不能使用可变标签或短摘要。"""
+    value = os.environ["LYRAFLOCK_AI_BUILD_COMMIT"]
+    if not re.fullmatch(r"[0-9a-f]{40}", value):
+        raise ValueError("standalone_commit_invalid")
+    return value
+
+
+def validate_installation(
     config: OciWorkbenchConfiguration, *, receipt: bytes, certificate: bytes, commit: str, port: int,
+    allow_expired: bool = False,
 ) -> InstallationReceipt:
-    """检查安装身份和证书绑定，允许离线诊断与续签读取已经过期的证书。"""
+    """核对站点及安装绑定，只有离线诊断、续签和快照允许证书已过期。"""
     installed = InstallationReceipt.model_validate(loads_strict_json(receipt.decode("utf-8")))
     if (installed.instance_id != config.storage_instance_id or installed.database_id != config.database_id
             or installed.storage_generation != config.storage_generation or installed.commit != commit
@@ -40,15 +62,33 @@ def inspect_installation(
     if (leaf.fingerprint(hashes.SHA256()).hex() != installed.certificate_sha256
             or x509.IPAddress(IPv4Address("127.0.0.1")) not in addresses):
         raise ValueError("standalone_installation_certificate_invalid")
-    return installed
-
-
-def validate_installation(
-    config: OciWorkbenchConfiguration, *, receipt: bytes, certificate: bytes, commit: str, port: int,
-) -> InstallationReceipt:
-    """所有联机入口还必须确认站点证书当前有效。"""
-    installed = inspect_installation(config, receipt=receipt, certificate=certificate, commit=commit, port=port)
-    leaf = x509.load_pem_x509_certificate(certificate)
-    if not leaf.not_valid_before_utc <= datetime.now(UTC) < leaf.not_valid_after_utc:
+    now = datetime.now(UTC)
+    if now < leaf.not_valid_before_utc or (not allow_expired and now >= leaf.not_valid_after_utc):
         raise ValueError("standalone_installation_certificate_invalid")
     return installed
+
+
+def require_mounts(paths: list[Path], *, readonly: list[Path]) -> dict[Path, bytes]:
+    """拒绝漏挂、嵌套和重复使用的卷；恢复的原实例只接受只读挂载。"""
+    mounts = Path("/proc/self/mountinfo").read_bytes().splitlines()
+    selected: dict[Path, bytes] = {}
+    identities: set[tuple[int, int]] = set()
+    roots: list[tuple[bytes, bytes]] = []
+    for path in [*paths, *readonly]:
+        raw = os.fsencode(path)
+        matches = [line for line in mounts if (target := line.split()[4]) == raw or target.startswith(raw + b"/")]
+        if len(matches) != 1:
+            raise ValueError("standalone_mount_invalid")
+        row = matches[0].split()
+        info = path.lstat()
+        if (row[4] != raw or not stat.S_ISDIR(info.st_mode)
+                or (b"ro" if path in readonly else b"rw") not in row[5].split(b",")
+                or (info.st_dev, info.st_ino) in identities):
+            raise ValueError("standalone_mount_invalid")
+        device, root = row[2], row[3].rstrip(b"/") + b"/"
+        if any(device == dev and (root.startswith(parent) or parent.startswith(root)) for dev, parent in roots):
+            raise ValueError("standalone_mount_overlap")
+        roots.append((device, root))
+        identities.add((info.st_dev, info.st_ino))
+        selected[path] = matches[0]
+    return selected

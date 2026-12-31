@@ -6,6 +6,7 @@ import getpass
 import ipaddress
 import stat
 import sys
+import warnings
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -14,7 +15,17 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from scripts.operations.workbench.instance import absolute, private_file
+from scripts.operations.workbench.files import absolute, private_file
+
+
+def hidden_input(prompt: str) -> str:
+    """终端无法关闭回显时停止读取，防止凭据出现在屏幕或终端日志中。"""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            return getpass.getpass(prompt)
+        except getpass.GetPassWarning:
+            raise ValueError("当前终端无法隐藏输入，请换用支持隐藏输入的终端") from None
 
 
 def read_password(path: Path | None) -> str:
@@ -22,8 +33,8 @@ def read_password(path: Path | None) -> str:
     if path is None:
         if not sys.stdin.isatty():
             raise ValueError("请使用终端，或通过 --password-file 指定私密文件")
-        value = getpass.getpass("首位管理员口令（15～256 字符） ")
-        if value != getpass.getpass("再次输入口令 "):
+        value = hidden_input("首位管理员口令（15～256 字符） ")
+        if value != hidden_input("再次输入口令 "):
             raise ValueError("两次口令不一致")
     else:
         from_stat = absolute(path).lstat()

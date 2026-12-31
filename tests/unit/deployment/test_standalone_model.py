@@ -19,9 +19,8 @@ from app.composition.workbench.oci_configuration import OciWorkbenchConfiguratio
 from app.filesystem.runtime_volume_locks import OperationLockMode
 from app.settings.deployment import config_environment_name
 from lyraflock_server.oci import standalone_model as runtime
-from lyraflock_server.standalone_config import InstallationReceipt
-from scripts.operations.workbench.initial_access import service_certificate
 from scripts.operations.workbench_compose import model
+from scripts.operations.workbench_compose.volumes import APPLICATION_LOCK
 
 _OLLAMA = [
     "--provider", "ollama", "--endpoint", "https://inference.example.test:11434", "--address", "172.25.0.5",
@@ -40,16 +39,17 @@ def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> OciWorkbenchConfi
         public_origin="https://127.0.0.1:9443", knowledge_network=None,
     )
     monkeypatch.setattr(OciWorkbenchConfiguration, "data_root", tmp_path)
-    monkeypatch.setattr(OciWorkbenchConfiguration, "load", lambda: instance)
+    monkeypatch.setattr(model, "load_config", lambda: instance)
     monkeypatch.setattr(model, "_TARGET", tmp_path / "model.json")
     monkeypatch.setattr(model, "hold_bound_operation_lock", Mock(return_value=nullcontext()))
     monkeypatch.setattr(runtime, "read_exact_regular_file_v1", lambda path, **_kwargs: path.read_bytes())
     monkeypatch.setattr(os, "environ", {})
 
-    def publish(path: Path, data: bytes, *, owner: int) -> None:
-        """模拟只允许新增文件的安装发布，替换动作仍由实际业务代码完成。"""
+    def publish(path: Path, data: bytes, *, owner: int, replace: bool = False) -> None:
+        """仅显式重试才可替换已有文件。"""
         assert owner == 10001
-        with path.open("xb") as stream:
+        assert replace == path.exists()
+        with path.open("wb" if replace else "xb") as stream:
             stream.write(data)
 
     monkeypatch.setattr(model, "publish", publish)
@@ -70,7 +70,7 @@ def isolated(config: OciWorkbenchConfiguration, monkeypatch: pytest.MonkeyPatch)
 def test_initially_offline_then_interactive_candidate_is_local_only(
     isolated: OciWorkbenchConfiguration, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert model.status() == "unconfigured"
+    assert model.status(isolated) == "unconfigured"
     with runtime.project_model(isolated, model._TARGET):
         assert _PROVIDER not in os.environ
     lock = Mock(return_value=nullcontext())
@@ -79,14 +79,14 @@ def test_initially_offline_then_interactive_candidate_is_local_only(
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
     assert model.main([]) == 0
-    assert model.status() == "pending"
+    assert model.status(isolated) == "pending"
     candidate, receipt = runtime.read_model(isolated, model._TARGET)
     assert candidate is not None and receipt is None
     assert candidate.service.network == "10.0.0.8/32"
     assert not candidate.service.tools and not candidate.service.structured_output
     assert candidate.service.credential is False
     lock.assert_called_once_with(
-        model._LOCK, mode=OperationLockMode.EXCLUSIVE_MAINTENANCE, expected_effective_uid=0,
+        APPLICATION_LOCK, mode=OperationLockMode.EXCLUSIVE_MAINTENANCE, expected_effective_uid=0,
     )
 
 
@@ -118,17 +118,36 @@ def test_probe_failure_preserves_login_until_explicit_retry(
     for _ in range(2):
         with runtime.project_model(isolated, model._TARGET):
             assert _PROVIDER not in os.environ
-        assert model.status() == "failed (authorization_failed)"
+        assert model.status(isolated) == "failed (authorization_failed)"
     probe.assert_awaited_once()
     assert 0 < probe.call_args.kwargs["timeout"] <= TEXT_CHECK_MAX_SECONDS
     assert model.main(_OLLAMA) == 2
     assert model.main(_VLLM[:-2] + ["--replace-pending"]) == 2
     assert model._TARGET.read_bytes() == initial
     assert model.main(_OLLAMA + ["--replace-pending"]) == 0
-    assert model._TARGET.read_bytes() != initial and model.status() == "pending"
+    assert model._TARGET.read_bytes() != initial and model.status(isolated) == "pending"
     capture = capsys.readouterr()
     assert "inference.example.test" not in capture.err + capture.out
     assert "sample" not in capture.err + capture.out
+
+
+def test_interrupted_probe_never_replays_until_explicit_retry(
+    isolated: OciWorkbenchConfiguration, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """已发出请求但未取得终态时，重启保留无模型登录，不自动重复计费请求。"""
+    assert model.main(_OLLAMA) == 0
+    probe = AsyncMock(side_effect=[asyncio.CancelledError(), TextCheckResult.ACCESS])
+    monkeypatch.setattr(runtime, "check_text", probe)
+    with pytest.raises(asyncio.CancelledError), runtime.project_model(isolated, model._TARGET):
+        pytest.fail("请求应已中断")
+    with runtime.project_model(isolated, model._TARGET):
+        assert _PROVIDER not in os.environ
+    probe.assert_awaited_once()
+    assert model.status(isolated) == "failed (interrupted)"
+    assert model.main(_OLLAMA + ["--replace-pending"]) == 0
+    with runtime.project_model(isolated, model._TARGET):
+        assert model.status(isolated) == "failed (authorization_failed)"
+    assert probe.await_count == 2
 
 
 def test_real_ollama_probe_sends_only_synthetic_text_before_registration(
@@ -165,7 +184,7 @@ def test_real_ollama_probe_sends_only_synthetic_text_before_registration(
 
     monkeypatch.setattr(runtime, "manage_bound_models", prepare)
     with runtime.project_model(config, model._TARGET):
-        assert model.status() == "active"
+        assert model.status(config) == "active"
         assert env.items() <= os.environ.items()
     assert env.keys().isdisjoint(os.environ)
 
@@ -183,17 +202,17 @@ def test_verified_candidate_recovers_lost_commit_receipt_without_resending(
     monkeypatch.setattr(runtime, "manage_bound_models", prepare)
     with pytest.raises(OSError, match="登记回复丢失"), runtime.project_model(isolated, model._TARGET):
         pytest.fail("未确认提交前不得提供服务")
-    assert env.keys().isdisjoint(os.environ) and model.status() == "pending"
+    assert env.keys().isdisjoint(os.environ) and model.status(isolated) == "pending"
     monkeypatch.setattr(runtime, "_active", AsyncMock(return_value=ref))
     for _ in range(2):
         with runtime.project_model(isolated, model._TARGET):
             assert env.items() <= os.environ.items()
-        assert env.keys().isdisjoint(os.environ) and model.status() == "active"
+        assert env.keys().isdisjoint(os.environ) and model.status(isolated) == "active"
     prepare.assert_awaited_once_with(isolated, "prepare")
     probe.assert_awaited_once()
     assert model.main(_OLLAMA + ["--replace-pending"]) == 2
     model._TARGET.write_bytes(model._TARGET.read_bytes().replace(b"10.0.0.2", b"10.0.0.3"))
-    assert model.status() == "invalid"
+    assert model.status(isolated) == "invalid"
     with pytest.raises(ValueError, match="revision_mismatch"), runtime.project_model(isolated, model._TARGET):
         pytest.fail("禁止沿用原地址回执")
 
@@ -213,7 +232,7 @@ def test_preparation_requires_actual_database_selection(
         pytest.fail("数据库缺少选择")
     with runtime.project_model(isolated, model._TARGET):
         assert _PROVIDER in os.environ
-    assert model.status() == "active"
+    assert model.status(isolated) == "active"
     with pytest.raises(ValueError, match="selection_missing"), runtime.project_model(isolated, model._TARGET):
         pytest.fail("曾生效的选择丢失不应重新登记")
     probe.assert_awaited_once()
@@ -254,44 +273,6 @@ def test_secret_stays_in_private_files_and_never_enters_status_or_logs(
     with runtime.project_model(isolated, model._TARGET):
         target = Path(os.environ[_CREDENTIAL_FILE])
         assert target.read_bytes() == token.encode() and token not in str(os.environ)
-    assert not target.exists() and model.status() == "active"
+    assert not target.exists() and model.status(isolated) == "active"
     capture = capsys.readouterr()
     assert token not in capture.out + capture.err + runtime._receipt_path(isolated).read_text(encoding="utf-8")
-
-
-def test_usage_check_rejects_stale_receipts_and_reports_pending_work(
-    config: OciWorkbenchConfiguration, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from cryptography import x509
-    from cryptography.hazmat.primitives import hashes
-
-    _, pem = service_certificate()
-    receipt = InstallationReceipt(
-        instance_id=config.storage_instance_id, database_id=config.database_id,
-        storage_generation=config.storage_generation, system_identifier="42", commit="a" * 40, port=9443,
-        certificate_sha256=x509.load_pem_x509_certificate(pem).fingerprint(hashes.SHA256()).hex(),
-    ).model_dump_json().encode()
-    monkeypatch.setenv("LYFK_PORT", "9443")
-    monkeypatch.setenv("LYRAFLOCK_AI_BUILD_COMMIT", "a" * 40)
-    monkeypatch.setattr(model, "read_trusted_root_regular_v1",
-                        lambda path, **_kwargs: pem if path.name == "site.crt" else receipt)
-    monkeypatch.setattr(model, "read_exact_regular_file_v1", Mock(return_value=config.storage_instance_id.encode()))
-    monkeypatch.setattr(model, "read_secret", Mock(return_value=b"other"))
-    intent = SimpleNamespace(system_id="41")
-    cluster = AsyncMock(return_value=(intent, SimpleNamespace(profiles={"app_core": "profile"})))
-    monkeypatch.setattr(model, "cluster", cluster)
-    with pytest.raises(ValueError, match="installation_mismatch"):
-        asyncio.run(model.inspect_usage(config))
-    cluster.assert_not_awaited()
-    monkeypatch.setattr(model, "read_secret", Mock(return_value=receipt))
-    with pytest.raises(ValueError, match="cluster_mismatch"):
-        asyncio.run(model.inspect_usage(config))
-    intent.system_id = "42"
-    db = MagicMock()
-    tx = db.transaction.return_value.__aenter__.return_value
-    tx.fetch_one = AsyncMock(side_effect=[{"model_ref": "existing"}, {"found": 1}, None, None])
-    monkeypatch.setattr(model, "PostgresDatabase", Mock(return_value=nullcontext(db)))
-    monkeypatch.setattr(model, "require_database_binding", Mock())
-    assert asyncio.run(model.inspect_usage(config)) == (True, True)
-    assert asyncio.run(model.inspect_usage(config)) == (False, False)
-    db.transaction.assert_called_with(read_only=True)

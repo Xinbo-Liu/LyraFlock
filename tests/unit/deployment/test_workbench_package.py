@@ -1,12 +1,14 @@
 """核对单机包的可选模型、网络授权、显式空配置与离线入门材料。"""
 
 import argparse
+import getpass
 import hashlib
 import json
 import os
 import shutil
 import sys
 import tempfile
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,9 +17,11 @@ import pytest
 from agent_contracts.release_identity import APPLICATION_VERSION
 from app.infrastructure.postgres.connection import initialize_loopback_cluster
 from app.infrastructure.postgres.contracts import PostgresError
+from lyraflock_server.standalone_model import ChatService
 from scripts.common.repository_layout import REPOSITORY_ROOT
 from scripts.operations.edge_security.local_bind import LocalEndpointBindError, loopback_port
-from scripts.operations.workbench.models import ChatService, options, selection
+from scripts.operations.workbench.initial_access import read_password
+from scripts.operations.workbench.models import options, selection
 from scripts.release.workbench_package import WORKBENCH_GUIDES, _command, _remove_console_scripts
 
 pytestmark = pytest.mark.unit
@@ -30,6 +34,17 @@ def _choice(*args: str) -> ChatService | None:
     service, credential = selection(parser.parse_args(args))
     assert credential is None
     return service
+
+
+def test_password_entry_stops_before_echo_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fallback(prompt: str) -> str:
+        warnings.warn("echo enabled", getpass.GetPassWarning, stacklevel=1)
+        pytest.fail("不应继续读取明文口令")
+
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(getpass, "getpass", fallback)
+    with pytest.raises(ValueError, match="隐藏输入"):
+        read_password(None)
 
 
 def test_no_inference_and_missing_configuration_are_distinct(tmp_path: Path) -> None:

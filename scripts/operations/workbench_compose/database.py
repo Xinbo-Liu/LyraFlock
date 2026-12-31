@@ -12,17 +12,28 @@ from agent_contracts.deployment.postgres_roles import application_runtime_domain
 from agent_contracts.deployment.storage.generation import StoragePhase
 from app.composition.workbench.oci_configuration import OciWorkbenchConfiguration
 from app.infrastructure.async_io import BoundedBlockingIoRunner
+from app.infrastructure.model_configuration import read_active_model
 from app.infrastructure.postgres import PostgresDatabase
 from app.infrastructure.storage.keys import load_backup_key
 from app.infrastructure.storage.recovery.revocation_ledger import read_revocation_facts
 from app.infrastructure.storage.recovery.tombstone_ledger import instance_tombstone_ledger_path, read_tombstone_ledger
 from business_workbench.accounts import AccountStore
 from host_filesystem.durability import fsync_directory
+from lyraflock_server.runtime_storage import require_database_binding
+from lyraflock_server.standalone_config import installation_port
 from scripts.operations.application_schema import application_schema_bundle
 from scripts.operations.runtime.application_postgres_roles import ApplicationPostgresRolePlan
 from scripts.operations.storage_generation.schema import collect_generation_binding
 from scripts.operations.storage_generation.service import GovernancePaths, StorageGenerationService
-from scripts.operations.workbench_compose.cluster import CONTROL, SECRETS, WEB_UID, cluster, publish, read_secret
+from scripts.operations.workbench_compose.cluster import cluster
+from scripts.operations.workbench_compose.volumes import (
+    CONTROL,
+    SECRETS,
+    WEB_UID,
+    installed_receipt,
+    publish,
+    read_secret,
+)
 
 _RECEIPT = CONTROL / "database.json"
 _GENERATION = CONTROL / "generation"
@@ -61,7 +72,7 @@ def _storage_paths(layout: ApplicationDataLayout, *, initializing: bool) -> Gove
 
 
 async def _storage(
-    layout: ApplicationDataLayout, plan: ApplicationPostgresRolePlan, *, initializing: bool,
+    layout: ApplicationDataLayout, plan: ApplicationPostgresRolePlan, *, initializing: bool, initial_address: str,
 ) -> None:
     """空库按原准备意图续作；已发布时回读当前结构、谱系和双账本，不再次执行发布副作用。"""
     paths = _storage_paths(layout, initializing=initializing)
@@ -77,7 +88,9 @@ async def _storage(
             if initializing and state.phase in (StoragePhase.EMPTY, StoragePhase.PREPARING):
                 if state.phase is StoragePhase.EMPTY and state.revision != 0:
                     raise ValueError("standalone_generation_not_new")
-                state = await service.prepare_empty_generation(expected_revision=state.revision)
+                state = await service.prepare_empty_generation(
+                    expected_revision=state.revision, registered_hostaddr=initial_address,
+                )
             await database.astart()
             if initializing and state.phase in (StoragePhase.PREPARED, StoragePhase.PUBLISHING):
                 state = await service.promote_prepared(expected_revision=state.revision)
@@ -116,17 +129,34 @@ async def _administrator(database: PostgresDatabase, password: str | None) -> No
     await accounts.require_initialized_admin()
 
 
-async def install(password: str | None) -> str:
+async def inspect_usage(config: OciWorkbenchConfiguration) -> tuple[bool, bool]:
+    """调用方持有应用锁并加载卷组配置。核对安装身份和逻辑库，返回已登记模型、存在在途任务两个标志。"""
+    installed = installed_receipt(config, installation_port())
+    intent, plan = await cluster(config, initializing=False)
+    if installed.system_identifier != intent.system_id:
+        raise ValueError("standalone_cluster_mismatch")
+    async with PostgresDatabase(plan.profiles["app_core"]) as db:
+        require_database_binding(db, config, "app_core", read_only=False)
+        async with db.transaction(read_only=True) as tx:
+            registered = await read_active_model(tx) is not None
+            pending = await tx.fetch_one(
+                "SELECT 1 AS found FROM app_core.agent_tasks "
+                "WHERE state IN ('queued','running','waiting_input') LIMIT 1"
+            )
+    return registered, pending is not None
+
+
+async def install(config: OciWorkbenchConfiguration, password: str | None) -> str:
     """返回核验过的 PG 物理标识。无口令只接受已有回执，不连接超级用户，不创建任何资源。"""
     initializing = password is not None and not _RECEIPT.exists()
     if initializing and (not password or not 15 <= len(password) <= 256 or any(c in password for c in "\n\r\0")):
         raise ValueError("standalone_admin_password_invalid")
-    config = OciWorkbenchConfiguration.load()
     intent, plan = await cluster(config, initializing=initializing)
     proof = intent.proof("database")
     if not initializing and read_secret(_RECEIPT) != proof:
         raise ValueError("standalone_database_receipt_mismatch")
-    await _storage(ApplicationDataLayout.from_root(config.data_root), plan, initializing=initializing)
+    await _storage(ApplicationDataLayout.from_root(config.data_root), plan,
+                   initializing=initializing, initial_address=intent.initial_address)
     for domain in application_runtime_domains("workbench"):
         async with PostgresDatabase(plan.profiles[domain]) as db:
             bundle = application_schema_bundle(domain)
@@ -138,8 +168,3 @@ async def install(password: str | None) -> str:
         if read_secret(_RECEIPT) != proof:
             raise ValueError("standalone_database_receipt_mismatch")
     return intent.system_id
-
-
-async def verify() -> None:
-    """供已有安装只读复核数据库、账号、代次和运行凭据；不开放首装连接。"""
-    await install(None)

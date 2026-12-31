@@ -1,6 +1,14 @@
 # 由 workbench_ci.sh 的 publish 分支加载。按产品标签查找唯一草稿，上传中断只补缺件。
 endpoint="repos/$repo/releases"
-notes="LyraFlock $tag ($commit). SHA256SUMS $CHECKSUMS"
+notes="LyraFlock $tag · Linux amd64
+
+[下载与验签步骤](https://github.com/$repo/blob/$commit/release/README.md#download-workbench) · [安装与维护手册](https://github.com/$repo/releases/download/$tag/workbench-guide.md)
+
+本版本支持全新安装和同版恢复。请下载同一版本的附件，勿用于覆盖升级。
+
+源码提交 $commit
+
+SHA256SUMS 的 SHA-256 $CHECKSUMS"
 release=$(gh api --paginate --slurp "$endpoint?per_page=100" | jq -ce --arg tag "$tag" \
     '[.[][] | select(.tag_name == $tag)] | if length > 1 then error("duplicate release") else .[0] // {} end')
 if [[ "$release" == '{}' ]]; then
@@ -8,7 +16,7 @@ if [[ "$release" == '{}' ]]; then
         -f name="LyraFlock $tag" -f body="$notes" -F draft=true)
 fi
 jq -e --arg notes "$notes" --arg tag "$tag" \
-    '.body == $notes and .tag_name == $tag and .author.login == "github-actions[bot]"' <<< "$release"
+    '(.body | gsub("\r\n"; "\n")) == $notes and .tag_name == $tag and .author.login == "github-actions[bot]"' <<< "$release"
 id=$(jq -er .id <<< "$release")
 draft=$(jq -r .draft <<< "$release")
 listing() { gh api --paginate --slurp "$endpoint/$id/assets?per_page=100" | jq -ce 'add // []'; }

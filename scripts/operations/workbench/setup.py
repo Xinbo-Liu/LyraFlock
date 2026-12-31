@@ -19,10 +19,12 @@ from agent_contracts.deployment.runtime_layout import OPERATION_LOCK_FILE_NAME, 
 from agent_contracts.release_identity import APPLICATION_VERSION
 from agent_contracts.runtime.credentials import SensitiveCredential
 from app.infrastructure.storage.postgres_backup.archive import digest_file, open_regular_file
+from lyraflock_server.standalone_model import ChatService
 from scripts.operations.workbench.database import bootstrap
+from scripts.operations.workbench.files import PACKAGE, absolute, private_file
 from scripts.operations.workbench.initial_access import install_site_certificate
-from scripts.operations.workbench.instance import PACKAGE, Instance, absolute, private_file
-from scripts.operations.workbench.models import ChatService, save_model
+from scripts.operations.workbench.instance import Instance
+from scripts.operations.workbench.models import save_model
 from scripts.operations.workbench.services import start_database, start_web, stop
 
 

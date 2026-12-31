@@ -154,7 +154,7 @@ it.each(['状态栏', '输入区'])('服务就绪但聊天未配置时，管理�
     await act(async () => (entry === '状态栏' ? setup : configure).click());
     await act(() => vi.dynamicImportSettled());
     expect(host.textContent).toContain('./lyfk instance model');
-    expect(host.textContent).toContain('docker compose run --rm setup model');
+    expect(host.textContent).toContain('docker compose run --rm --no-deps setup model');
     expect(host.textContent).toContain('--replace-pending');
     expect(host.textContent).toContain('docker compose run --rm --no-deps setup status');
     expect([...host.querySelectorAll('button')].some(button => button.textContent === '注册模型')).toBe(false);

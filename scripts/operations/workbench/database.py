@@ -11,7 +11,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from agent_contracts.deployment.application_data import ApplicationDataLayout
-from agent_contracts.deployment.postgres_roles import application_role_contracts
 from app.infrastructure.postgres import PostgresDatabase, PostgresTransaction, PostgresUnavailableError
 from app.infrastructure.postgres.connection import initialize_loopback_cluster
 from app.infrastructure.postgres.migration import install_database
@@ -19,8 +18,9 @@ from app.infrastructure.storage.recovery.contracts import TombstoneLedgerData
 from app.infrastructure.storage.recovery.tombstone_ledger import instance_tombstone_ledger_path, write_tombstone_ledger
 from business_workbench.accounts import AccountStore
 from scripts.operations.application_schema import application_schema_bundles
-from scripts.operations.runtime.application_postgres import grant_application_roles, plan_application_roles
-from scripts.operations.workbench.instance import WEB_ROLES, Instance, private_file
+from scripts.operations.runtime.application_postgres_roles import grant_application_roles, plan_application_roles
+from scripts.operations.workbench.files import private_file
+from scripts.operations.workbench.instance import WEB_ROLES, Instance
 
 
 def _cluster(
@@ -81,11 +81,7 @@ async def bootstrap(
         database_name="lyraflock", host="localhost", hostaddr="127.0.0.1", port=instance.db_port, sslmode="disable",
     )
     _cluster(instance, root, statements=plan.cluster_statements)
-    maintenance = ",".join(plan.roles[name] for name, (_domain, purpose) in
-                           application_role_contracts("workbench").items() if purpose == "maintenance")
-    _cluster(instance, root, plan.database_name, (
-        f"GRANT EXECUTE ON FUNCTION pg_catalog.pg_switch_wal() TO {maintenance}",
-    ))
+    _cluster(instance, root, plan.database_name, (plan.wal_switch_grant,))
 
     _initialize_files(root, instance)
 

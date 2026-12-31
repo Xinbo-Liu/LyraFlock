@@ -10,7 +10,8 @@ import stat
 from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import Mock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from cryptography import x509
@@ -23,11 +24,15 @@ from app.composition.workbench.oci_configuration import OciWorkbenchConfiguratio
 from app.composition.workbench.runtime_binding import RuntimePostgresSecrets
 from app.filesystem.runtime_volume_locks import OperationLockMode
 from app.infrastructure.postgres import PostgresProfile, parse_postgres_profile
-from lyraflock_server import combined_application
+from app.settings.deployment import config_environment_name
+from lyraflock_server import combined_application, runtime_settings
 from lyraflock_server.oci import standalone
 from lyraflock_server.standalone_config import InstallationReceipt, validate_installation
+from lyraflock_server.standalone_model import ChatService
 from safe_upstream import compose_database
+from scripts.operations.workbench import server
 from scripts.operations.workbench.initial_access import service_certificate
+from scripts.operations.workbench.instance import Instance
 
 _COMMIT = "b" * 40
 _DOMAINS: tuple[ApplicationPostgresDomain, ...] = ("app_core", "wb_identity", "wb_upload", "wb_ocr")
@@ -63,6 +68,32 @@ def test_installation_requires_matching_bindings(installation: tuple[Installatio
             validate_installation(_CONFIG, receipt=invalid, certificate=pem, commit=_COMMIT, port=9443)
     with pytest.raises(ValueError):
         validate_installation(_CONFIG, receipt=b'{"port":9443,' + raw[1:], certificate=pem, commit=_COMMIT, port=9443)
+
+
+def test_web_requires_read_only_lock_and_rejects_nested_secret_mounts(monkeypatch: pytest.MonkeyPatch) -> None:
+    private = _CONFIG.backup_key_file.parent
+    paths = (private, _CONFIG.data_root, standalone._ROOT, standalone._LOCK.parent, standalone._CAPACITY)
+    rows = {
+        path: b"1 0 8:1 /volume-" + str(index).encode() + b" " + os.fsencode(path) +
+        (b" rw" if index < 2 else b" ro") + (b" - tmpfs tmpfs rw" if path == private else b" - ext4 disk rw")
+        for index, path in enumerate(paths)
+    }
+    monkeypatch.setattr(Path, "lstat", lambda path: SimpleNamespace(
+        st_ino=paths.index(path), st_dev=1, st_mode=stat.S_IFDIR | 0o700, st_uid=10001, st_gid=10001,
+    ))
+    original = b"\n".join(rows.values())
+    mounts = Mock(return_value=original)
+    monkeypatch.setattr(Path, "read_bytes", mounts)
+    standalone._check_mounts(_CONFIG)
+    locks = rows[standalone._LOCK.parent]
+    for body in (
+        original.replace(locks, locks.replace(b" ro ", b" rw ")),
+        original + b"\n1 0 8:1 /other " + os.fsencode(standalone._ROOT) + b"/secrets rw - ext4 disk rw",
+        original.replace(b" - tmpfs ", b" - ext4 "),
+    ):
+        mounts.return_value = body
+        with pytest.raises(ValueError, match="standalone_mount_invalid|standalone_private_tmpfs_required"):
+            standalone._check_mounts(_CONFIG)
 
 
 def test_compose_dns_only_accepts_one_private_ipv4(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -209,3 +240,47 @@ def test_health_requires_matching_build_and_all_stores(
     probe.side_effect = [(200, health), (200, ready)]
     assert standalone.main(["health"]) == 1
     assert "private" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_native_server_reads_one_model_snapshot_under_lease(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool,
+) -> None:
+    """原生入口在同一运行租约中从单个快照决定运行环境与登记动作。"""
+    instance = Instance(
+        format="lyraflock-linux-workbench-v1", version=APPLICATION_VERSION, binding="a" * 24, commit=_COMMIT,
+        storage_instance_id="lyfk-" + "a" * 20, storage_generation="generation_" + "b" * 24,
+        web_uid=1_000_000_001, pg_uid=1_000_000_002, port=9443, db_port=5462,
+    )
+    (tmp_path / "instance.json").write_text(instance.model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr(Instance, "runtime", lambda _self, _role: tmp_path)
+    monkeypatch.setattr(server, "PACKAGE", tmp_path / "package")
+    environment: dict[str, str] = {}
+    monkeypatch.setattr(server, "os", SimpleNamespace(environ=environment, geteuid=lambda: instance.web_uid))
+    monkeypatch.setattr(server, "sys", SimpleNamespace(flags=SimpleNamespace(isolated=True), argv=["workbench"]))
+    model = ChatService(
+        provider="ollama", endpoint="http://127.0.0.1:11434", model="sample", address="127.0.0.1",
+        context_length=None, tools=False, structured_output=False, credential=False,
+    ) if configured else None
+    access = tmp_path / "access"
+
+    def lease(_path: Path) -> nullcontext[None]:
+        access.mkdir()
+        (access / "model.json").write_text(model.model_dump_json() if model else "null", encoding="utf-8")
+        return nullcontext()
+
+    read = Mock(wraps=ChatService.read)
+    prepare = AsyncMock(return_value={"exit_code": 0})
+    serve = Mock()
+    monkeypatch.setattr(server, "workbench_writer_lease", lease)
+    monkeypatch.setattr(ChatService, "read", read)
+    monkeypatch.setattr(runtime_settings, "manage_bound_models", prepare)
+    monkeypatch.setattr(server, "serve_application", serve)
+    assert server.main() == 0
+    read.assert_called_once_with(access)
+    assert (config_environment_name("model_gateway_provider_ref") in environment) is configured
+    if configured:
+        prepare.assert_awaited_once_with(instance, "prepare")
+    else:
+        prepare.assert_not_awaited()
+    serve.assert_called_once()

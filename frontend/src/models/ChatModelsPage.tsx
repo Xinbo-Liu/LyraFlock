@@ -191,10 +191,10 @@ export function ChatModelsPage({ client, modelRef, modelPurpose, openModel, open
     {!accessDenied && directory && !directory.models.length && <section className="model-empty">
       <h2>尚未登记对话模型</h2>
       {status === 'not_deployed' && <>
-        <p>此站点尚未开放网页注册。使用 Docker 单机版时，请部署管理员确认没有在途任务，在安装目录依次执行</p>
+        <p>此站点尚未开放网页注册。使用 Docker 单机版时，请部署管理员确认没有在途任务，保持数据库运行，在安装目录依次执行</p>
         <ol>
           <li><code>docker compose stop web</code></li>
-          <li><code>docker compose run --rm setup model</code>，按提示授权一个 HTTPS 文本服务。</li>
+          <li><code>docker compose run --rm --no-deps setup model</code>，按提示授权一个 HTTPS 文本服务。</li>
           <li><code>docker compose up -d --wait</code>，启动时会发送一次测试请求。</li>
           <li><code>docker compose run --rm --no-deps setup status</code>，查看验证结果。</li>
         </ol>

@@ -1,4 +1,4 @@
-"""单机维护作业的卷边界、停机互斥和空卷写入。归档不能指定恢复时的属主或权限。"""
+"""单机维护作业的权限校验和空卷写入。归档不能指定恢复时的属主或权限。"""
 
 from __future__ import annotations
 
@@ -9,70 +9,18 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from app.filesystem.runtime_volume_locks import OperationLockMode, hold_bound_operation_lock
 from app.infrastructure.storage.postgres_backup.archive import exclusive_file, open_regular_file, tree_manifest
 from host_filesystem.durability import fsync_directory
-from scripts.operations.workbench.instance import private_file
-from scripts.operations.workbench_compose.cluster import CONTROL, SECRETS, WEB_UID, publish
-
-VOLUMES = {
-    "pgdata": Path("/var/lib/postgresql"), "control": CONTROL,
-    "state": Path("/app/.local_state"), "locks": Path("/run/lyfk-locks"),
-    "runtime": SECRETS.parent, "db-access": Path("/db-access"),
-}
-SOURCE = {name: Path("/source") / name for name in VOLUMES}
-GUARD = Path("/app/guard.sh")
-
-
-def require_mounts(paths: list[Path], *, readonly: list[Path]) -> None:
-    """拒绝漏挂、嵌套和重复使用的卷；恢复的原实例只接受只读挂载。"""
-    mounts = [line.split() for line in Path("/proc/self/mountinfo").read_bytes().splitlines()]
-    identities: set[tuple[int, int]] = set()
-    roots: list[tuple[bytes, bytes]] = []
-    for path in [*paths, *readonly]:
-        raw = os.fsencode(path)
-        matches = [row for row in mounts if row[4] == raw or row[4].startswith(raw + b"/")]
-        info = path.lstat()
-        if (len(matches) != 1 or matches[0][4] != raw or not stat.S_ISDIR(info.st_mode)
-                or (path in readonly and b"ro" not in matches[0][5].split(b","))
-                or (info.st_dev, info.st_ino) in identities):
-            raise ValueError("standalone_recovery_mount_invalid")
-        device, root = matches[0][2], matches[0][3].rstrip(b"/") + b"/"
-        if any(device == dev and (root.startswith(parent) or parent.startswith(root)) for dev, parent in roots):
-            raise ValueError("standalone_recovery_mount_overlap")
-        roots.append((device, root))
-        identities.add((info.st_dev, info.st_ino))
-
-
-@contextmanager
-def _exclusive(path: Path, *, directory: bool) -> Iterator[None]:
-    """沿用 prepare 的目录锁或数据库 guard 持有的文件锁，拒绝等待运行中的实例。"""
-    import fcntl
-
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_DIRECTORY if directory else 0)
-    descriptor = os.open(path, flags)
-    try:
-        info = os.fstat(descriptor)
-        if not directory and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != 0
-                              or (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) != (0, 0, 0o600)):
-            raise ValueError("standalone_database_lock_invalid")
-        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if not os.path.samestat(info, path.lstat()):
-            raise ValueError("standalone_recovery_lock_changed")
-        yield
-        if not os.path.samestat(info, path.lstat()):
-            raise ValueError("standalone_recovery_lock_changed")
-    finally:
-        os.close(descriptor)
-
-
-@contextmanager
-def stopped(locks: Path) -> Iterator[None]:
-    """应用和数据库的进程锁必须同时独占，支持只读挂载的原卷。"""
-    with hold_bound_operation_lock(
-        locks / "application.lock", mode=OperationLockMode.EXCLUSIVE_MAINTENANCE, expected_effective_uid=0,
-    ), _exclusive(locks / "database.lock", directory=False):
-        yield
+from scripts.operations.workbench.files import private_file
+from scripts.operations.workbench_compose.volumes import (
+    GUARD,
+    PG_UID,
+    VOLUMES,
+    WEB_UID,
+    exclusive,
+    publish,
+    stopped,
+)
 
 
 def require_empty(volumes: dict[str, Path]) -> None:
@@ -84,7 +32,7 @@ def require_empty(volumes: dict[str, Path]) -> None:
 @contextmanager
 def empty_target() -> Iterator[None]:
     """先串行化空卷检查，全部来源和归档检查完成前不创建任何锁文件。"""
-    with _exclusive(VOLUMES["locks"], directory=True):
+    with exclusive(VOLUMES["locks"], directory=True):
         require_empty(VOLUMES)
         yield
 
@@ -99,7 +47,7 @@ def _permissions(volume: str, name: str, *, directory: bool) -> tuple[int, int, 
     if (volume == "pgdata" and (name == "18" or name.startswith("18/"))) or (
         volume == "db-access" and name == "server.key"
     ):
-        return 999, 999, private
+        return PG_UID, PG_UID, private
     if volume == "control" or (volume == "locks" and name in ("database.lock", "initializing")):
         return 0, 0, private
     if volume == "locks" and name == "application.lock":

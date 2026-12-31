@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import ipaddress
 from pathlib import Path
 from typing import Literal
@@ -10,6 +11,18 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from agent_contracts.runtime.model_configuration import OLLAMA_NATIVE_HTTP_PROVIDER_REF, VLLM_CHAT_HTTP_PROVIDER_REF
+
+
+def service_options(parser: argparse.ArgumentParser, *, endpoint_help: str) -> None:
+    """登记两种单机发行共用的选项。凭据来源以及是否允许回环地址由安装入口决定。"""
+    parser.add_argument("--provider", choices=("vllm", "ollama"))
+    parser.add_argument("--endpoint", help=endpoint_help)
+    parser.add_argument("--address", help="授权的单个 IP，域名端点必填")
+    parser.add_argument("--model", help="服务公布的模型标识")
+    parser.add_argument("--context-length", type=int, help="仅 vLLM，填写服务实际窗口")
+    parser.add_argument("--timeout-seconds", type=int, help="仅 Ollama，单次调用时限（1～600 秒）")
+    parser.add_argument("--tools", action="store_true", help="服务支持原生工具调用及续接")
+    parser.add_argument("--structured-output", action="store_true", help="服务支持 JSON Schema 响应")
 
 
 def authorized_address(endpoint: str, address: str | None) -> str:
@@ -34,6 +47,16 @@ class ChatService(BaseModel):
     structured_output: bool
     credential: bool
     timeout_seconds: int | None = Field(default=None, ge=1, le=600)
+
+    @classmethod
+    def from_arguments(cls, args: argparse.Namespace, *, credential: bool) -> ChatService:
+        """只取服务参数与凭据有无，不保留安装入口的文件名、口令或控制选项。"""
+        return cls(
+            provider=args.provider, endpoint=args.endpoint, model=args.model,
+            address=authorized_address(args.endpoint, args.address), context_length=args.context_length,
+            tools=args.tools, structured_output=args.structured_output, credential=credential,
+            timeout_seconds=args.timeout_seconds,
+        )
 
     @property
     def network(self) -> str:

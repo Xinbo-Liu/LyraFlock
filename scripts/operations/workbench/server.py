@@ -9,16 +9,16 @@ from app.settings.deployment import config_environment_name
 from lyraflock_server.combined_application import serve_application
 from lyraflock_server.local_runtime import LocalDiagnostics, storage_environment
 from lyraflock_server.native.runtime_lease import workbench_writer_lease
+from lyraflock_server.standalone_model import ChatService
 from lyraflock_server.workbench_composition import WorkbenchPlatformPorts
-from scripts.operations.workbench.instance import PACKAGE, Instance
-from scripts.operations.workbench.models import ChatService
+from scripts.operations.workbench.files import PACKAGE
+from scripts.operations.workbench.instance import Instance
 
 
-def settings(instance: Instance) -> dict[str, str]:
+def settings(instance: Instance, model: ChatService | None) -> dict[str, str]:
     """只向原运行配置编译器提交非敏感数据和只读凭据文件名。"""
     config = instance.runtime("web") / "access"
     fields = {"build_commit": instance.commit}
-    model = ChatService.read(config)
     if model is not None:
         fields.update(model.settings(config / "credential"))
     if (config / "plugins.json").is_file():
@@ -34,10 +34,11 @@ def main() -> int:
     instance = Instance.model_validate_json((runtime / "instance.json").read_bytes())
     if runtime != instance.runtime("web") or os.geteuid() != instance.web_uid:
         raise PermissionError("workbench_service_identity_mismatch")
-    os.environ.update(settings(instance))
     access = runtime / "access"
     with workbench_writer_lease(runtime / "instance.json"):
-        if ChatService.read(access) is not None:
+        model = ChatService.read(access)
+        os.environ.update(settings(instance, model))
+        if model is not None:
             import asyncio
 
             from lyraflock_server.runtime_settings import manage_bound_models

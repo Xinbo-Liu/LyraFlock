@@ -41,21 +41,29 @@ from app.infrastructure.storage.recovery.tombstone_ledger import (
     instance_tombstone_ledger_path,
     read_tombstone_ledger,
 )
-from lyraflock_server.standalone_config import InstallationReceipt, inspect_installation
+from lyraflock_server.standalone_config import (
+    InstallationReceipt,
+    build_commit,
+    installation_port,
+    require_mounts,
+    validate_installation,
+)
 from scripts.operations.storage_generation.persistence import StorageStateRepository
 from scripts.operations.workbench.pg_offline import require_stopped_postgres
-from scripts.operations.workbench_compose.cluster import ClusterIntent, publish, read_secret, role_plan
-from scripts.operations.workbench_compose.volume_snapshot import (
+from scripts.operations.workbench_compose.cluster import ClusterIntent, role_plan
+from scripts.operations.workbench_compose.volume_snapshot import check_permissions, empty_target, restore_volumes
+from scripts.operations.workbench_compose.volumes import (
     GUARD,
-    SOURCE,
+    PG_HBA,
     VOLUMES,
-    check_permissions,
-    empty_target,
-    require_mounts,
-    restore_volumes,
+    instance_markers,
+    instance_record,
+    publish,
+    read_secret,
     stopped,
 )
 
+SOURCE = {name: Path("/source") / name for name in VOLUMES}
 _BACKUP = Path("/backup")
 _KEYS = Path("/keys")
 _RELEASE = Path("/release")
@@ -79,7 +87,7 @@ def _release() -> dict[str, bytes]:
              if name == "compose.yaml" or (_RELEASE / name).exists()}
     if ("IMAGES" in files) != ("SOURCE" in files):
         raise ValueError("standalone_snapshot_release_incomplete")
-    commit = os.environ["LYRAFLOCK_AI_BUILD_COMMIT"]
+    commit = build_commit()
     if "SOURCE" in files and files["SOURCE"].splitlines()[0] != b"snapshot " + commit.encode("ascii"):
         raise ValueError("standalone_snapshot_release_mismatch")
     if "release-manifest.json" in files:
@@ -131,9 +139,9 @@ def _installation(volumes: dict[str, Path]) -> InstallationReceipt:
     runtime, control, access = volumes["runtime"], volumes["control"], volumes["db-access"]
     config = OciWorkbenchConfiguration.model_validate_json(_read(runtime / "workbench.json"))
     raw = read_secret(control / "installed.json")
-    receipt = inspect_installation(
+    receipt = validate_installation(
         config, receipt=raw, certificate=_read(runtime / "site.crt"),
-        commit=os.environ["LYRAFLOCK_AI_BUILD_COMMIT"], port=int(os.environ["LYFK_PORT"]),
+        commit=build_commit(), port=installation_port(), allow_expired=True,
     )
     intent = ClusterIntent.model_validate(loads_strict_json(read_secret(control / "roles.json").decode()))
     plan = role_plan(config, intent.initial_address, intent)
@@ -145,7 +153,7 @@ def _installation(volumes: dict[str, Path]) -> InstallationReceipt:
         certificate = x509.load_pem_x509_certificate(_read(pair.with_suffix(".crt")))
         if private.public_key() != certificate.public_key():
             raise ValueError("standalone_snapshot_private_key_mismatch")
-    instance = receipt.commit.encode() + b"\n" + config.model_dump_json().encode()
+    instance = instance_record(config, receipt.commit)
     if (intent.system_id != receipt.system_identifier or _read(runtime / "installed.json") != raw
             or read_secret(control / "instance.json") != instance
             or read_secret(control / "cluster.json") != intent.proof("cluster")
@@ -153,10 +161,9 @@ def _installation(volumes: dict[str, Path]) -> InstallationReceipt:
             or _read(access / "installed") != receipt.system_identifier.encode() or (access / "owner").exists()
             or _read(access / "guard.sh") != _read(GUARD)
             or _read(runtime / "db-ca.crt") != _read(access / "server.crt")
-            or _read(access / "pg_hba.conf") != b"local all all peer\nhostssl all all samenet scram-sha-256\n"):
+            or _read(access / "pg_hba.conf") != PG_HBA):
         raise ValueError("standalone_snapshot_installation_mismatch")
-    for path in (access / "instance", volumes["locks"] / "instance", volumes["pgdata"] / "capacity/instance",
-                 volumes["state"] / ".lyfk-instance"):
+    for path in instance_markers(volumes, postgres=True):
         if _read(path) != receipt.instance_id.encode():
             raise ValueError("standalone_snapshot_volume_mismatch")
     _postgres(volumes, receipt.system_identifier)

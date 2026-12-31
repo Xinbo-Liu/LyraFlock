@@ -6,11 +6,15 @@
 !pyproject.toml
 !uv.lock
 !deploy/
+deploy/*
 !deploy/install_system_packages.py
 !deploy/system-packages.lock.json
 !scripts/
+scripts/*
 !scripts/operations/
+scripts/operations/*
 !scripts/operations/workbench_compose/
+scripts/operations/workbench_compose/*
 !scripts/operations/workbench_compose/guard.sh
 !src/
 !src/**

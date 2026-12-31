@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import re
 import secrets
 import shutil
 import sys
@@ -17,23 +16,20 @@ from agent_contracts.observability.failure_location import write_failure_locatio
 from app.composition.workbench.oci_configuration import OciWorkbenchConfiguration
 from app.filesystem.runtime_volume_locks import OperationLockMode, hold_bound_operation_lock
 from host_filesystem.durability import fsync_directory
-from lyraflock_server.standalone_config import InstallationReceipt, validate_installation
+from lyraflock_server.standalone_config import (
+    InstallationReceipt,
+    build_commit,
+    installation_port,
+    require_mounts,
+    validate_installation,
+)
+from scripts.operations.workbench.files import private_file
 from scripts.operations.workbench.initial_access import read_password, service_certificate
-from scripts.operations.workbench.instance import private_file
-from scripts.operations.workbench_compose import maintenance, model, recovery
-from scripts.operations.workbench_compose.cluster import CONTROL, SECRETS, WEB_UID, publish, read_secret, seal_owner
-from scripts.operations.workbench_compose.database import install
+from scripts.operations.workbench_compose import maintenance, model, recovery, volumes
+from scripts.operations.workbench_compose.cluster import seal_owner
+from scripts.operations.workbench_compose.database import inspect_usage, install
+from scripts.operations.workbench_compose.volumes import PG_HBA, PG_UID, WEB_UID, publish, read_secret
 
-_RUNTIME = SECRETS.parent
-_ACCESS = Path("/db-access")
-_LOCKS = Path("/run/lyfk-locks")
-_LOCK = _LOCKS / "application.lock"
-_STATE = Path("/app/.local_state")
-_PG = Path("/var/lib/postgresql")
-_PLAN = CONTROL / "instance.json"
-_DONE = CONTROL / "installed.json"
-_WEB_DONE = _RUNTIME / "installed.json"
-_MARK = _STATE / ".lyfk-instance"
 _HINTS = {
     "standalone_maintenance_pending": "有未完成的离线维护，请停机后用原参数重试。",
     "standalone_active_work": "还有运行中、排队或待补充的任务，请处理完成后再停库。",
@@ -51,105 +47,69 @@ _HINTS = {
 }
 
 
-def _port() -> int:
-    value = os.environ["LYFK_PORT"]
-    if not re.fullmatch(r"[1-9][0-9]{3,4}", value) or not 1024 <= int(value) <= 65535:
-        raise ValueError("standalone_port_invalid")
-    return int(value)
-
-
-def _commit() -> str:
-    value = os.environ["LYRAFLOCK_AI_BUILD_COMMIT"]
-    if not re.fullmatch(r"[0-9a-f]{40}", value):
-        raise ValueError("standalone_commit_invalid")
-    return value
-
-
 def _create() -> None:
     """在独立空卷组上一次性建立实例身份。未完成的写入不得伪装成另一轮全新安装。"""
-    for root in (_LOCKS, _RUNTIME, _ACCESS, CONTROL, _PG, _STATE):
+    for root in volumes.VOLUMES.values():
         if any(root.iterdir()):
             raise ValueError("standalone_volume_set_not_empty")
         if shutil.disk_usage(root).free < 2 * 1024**3:
             raise ValueError("standalone_volume_space_low")
+    commit = build_commit()
     config = OciWorkbenchConfiguration(
         schema_version=1, storage_instance_id="lf-" + secrets.token_hex(12),
         storage_generation="generation_" + secrets.token_hex(16),
         database_id="database_" + secrets.token_hex(16),
-        public_origin=f"https://127.0.0.1:{_port()}", knowledge_network=None,
+        public_origin=f"https://127.0.0.1:{installation_port()}", knowledge_network=None,
     )
     identity = config.storage_instance_id.encode("ascii")
-    for root in (_LOCKS, _RUNTIME, _ACCESS, _PG):
+    for root in (volumes.LOCKS, volumes.RUNTIME, volumes.DB_ACCESS, volumes.PGDATA):
         root.chmod(0o755)
-    CONTROL.chmod(0o700)
-    _STATE.chmod(0o700)
-    os.chown(_STATE, WEB_UID, WEB_UID)
-    SECRETS.mkdir(mode=0o700)
-    os.chown(SECRETS, WEB_UID, WEB_UID)
-    marker = _PG / "capacity"
+    volumes.CONTROL.chmod(0o700)
+    volumes.STATE.chmod(0o700)
+    os.chown(volumes.STATE, WEB_UID, WEB_UID)
+    volumes.SECRETS.mkdir(mode=0o700)
+    os.chown(volumes.SECRETS, WEB_UID, WEB_UID)
+    marker = volumes.PGDATA / "capacity"
     marker.mkdir()
     marker.chmod(0o755)
-    for path in (_LOCKS / "instance", _ACCESS / "instance", marker / "instance", _MARK):
+    for path in volumes.instance_markers(volumes.VOLUMES, postgres=True):
         private_file(path, identity, mode=0o444)
-    private_file(_LOCK, b"", mode=0o640)
-    os.chown(_LOCK, 0, WEB_UID)
-    private_file(_LOCKS / "database.lock", b"")
-    private_file(_ACCESS / "guard.sh", Path("/app/guard.sh").read_bytes(), mode=0o555)
-    private_file(_ACCESS / "owner", secrets.token_urlsafe(48).encode("ascii"))
-    private_file(_ACCESS / "pg_hba.conf", b"local all all peer\nhostssl all all samenet scram-sha-256\n", mode=0o444)
+    private_file(volumes.APPLICATION_LOCK, b"", mode=0o640)
+    os.chown(volumes.APPLICATION_LOCK, 0, WEB_UID)
+    private_file(volumes.LOCKS / "database.lock", b"")
+    private_file(volumes.DB_ACCESS / "guard.sh", volumes.GUARD.read_bytes(), mode=0o555)
+    private_file(volumes.DB_ACCESS / "owner", secrets.token_urlsafe(48).encode("ascii"))
+    private_file(volumes.DB_ACCESS / "pg_hba.conf", PG_HBA, mode=0o444)
     db_key, db_cert = service_certificate(database=True)
-    private_file(_ACCESS / "server.key", db_key, owner=999)
-    private_file(_ACCESS / "server.crt", db_cert, mode=0o444)
-    private_file(_RUNTIME / "db-ca.crt", db_cert, mode=0o444)
+    private_file(volumes.DB_ACCESS / "server.key", db_key, owner=PG_UID)
+    private_file(volumes.DB_ACCESS / "server.crt", db_cert, mode=0o444)
+    private_file(volumes.RUNTIME / "db-ca.crt", db_cert, mode=0o444)
     site_key, site_cert = service_certificate()
-    private_file(_RUNTIME / "site.key", site_key, owner=WEB_UID)
-    private_file(_RUNTIME / "site.crt", site_cert, mode=0o444)
+    private_file(volumes.RUNTIME / "site.key", site_key, owner=WEB_UID)
+    private_file(volumes.RUNTIME / "site.crt", site_cert, mode=0o444)
     key = secrets.token_bytes(32)
-    publish(CONTROL / "storage_backup_key", key)
-    publish(SECRETS / "storage_backup_key", key, owner=WEB_UID)
+    publish(volumes.CONTROL / "storage_backup_key", key)
+    publish(volumes.SECRETS / "storage_backup_key", key, owner=WEB_UID)
     raw = config.model_dump_json().encode()
-    private_file(_RUNTIME / "workbench.json", raw, mode=0o444)
-    for root in (marker, _PG, _STATE, SECRETS, _RUNTIME, _ACCESS, _LOCKS):
+    private_file(volumes.RUNTIME / "workbench.json", raw, mode=0o444)
+    for root in (marker, volumes.SECRETS, *volumes.VOLUMES.values()):
         fsync_directory(root)
-    publish(_PLAN, _commit().encode() + b"\n" + raw)
-
-
-def _config() -> OciWorkbenchConfiguration:
-    """检查实例登记与各卷绑定，避免因丢卷而生成新凭据。"""
-    if (_LOCKS / "maintenance.pending").exists():
-        raise ValueError("standalone_maintenance_pending")
-    config = OciWorkbenchConfiguration.load()
-    if (config.public_origin != f"https://127.0.0.1:{_port()}"
-            or read_secret(_PLAN) != _commit().encode() + b"\n" + config.model_dump_json().encode()):
-        raise ValueError("standalone_release_or_port_changed")
-    for path in (_MARK, _ACCESS / "instance", _LOCKS / "instance"):
-        if path.is_symlink() or path.read_bytes() != config.storage_instance_id.encode():
-            raise ValueError("standalone_volume_set_mismatch")
-    if (_ACCESS / "guard.sh").read_bytes() != Path("/app/guard.sh").read_bytes():
-        raise ValueError("standalone_guard_changed")
-    return config
+    publish(volumes.CONTROL / "instance.json", volumes.instance_record(config, commit))
 
 
 def _prepare() -> None:
-    """在第一把应用锁尚不存在时，先用独立卷根的目录锁串行化新建。"""
-    import fcntl
-
-    roots = (_LOCKS, _RUNTIME, _ACCESS, CONTROL, _PG, _STATE)
-    mounts = {line.split()[4] for line in Path("/proc/self/mountinfo").read_bytes().splitlines()}
-    if not all(os.fsencode(root) in mounts for root in roots):
-        raise ValueError("standalone_volume_mount_required")
-    fd = os.open(_LOCKS, os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if not _PLAN.exists():
+    """首次建卷和空卷恢复使用同一把目录锁，先验证所有挂载再写入。"""
+    require_mounts(list(volumes.VOLUMES.values()), readonly=[])
+    with volumes.exclusive(volumes.LOCKS, directory=True):
+        if not (volumes.CONTROL / "instance.json").exists():
             _create()
-        with hold_bound_operation_lock(_LOCK, mode=OperationLockMode.SHARED_RUNTIME, expected_effective_uid=0):
-            config = _config()
-            marker = _PG / "capacity" / "instance"
-            if marker.read_bytes() != config.storage_instance_id.encode():
+        with hold_bound_operation_lock(
+            volumes.APPLICATION_LOCK, mode=OperationLockMode.SHARED_RUNTIME, expected_effective_uid=0,
+        ):
+            config = volumes.load_config()
+            marker = volumes.PGDATA / "capacity/instance"
+            if marker.is_symlink() or marker.read_bytes() != config.storage_instance_id.encode():
                 raise ValueError("standalone_postgres_volume_mismatch")
-    finally:
-        os.close(fd)
 
 
 def _password(stdin: bool) -> str:
@@ -174,32 +134,36 @@ def _publish_once(path: Path, raw: bytes) -> None:
 
 async def _setup(*, stdin: bool) -> None:
     """先核对存储和管理员，再封闭集群首装权限，最后交付只读运行回执。"""
-    done = _DONE.exists()
+    receipt_path = volumes.CONTROL / "installed.json"
+    web_receipt = volumes.RUNTIME / "installed.json"
+    done = receipt_path.exists()
     mode = OperationLockMode.SHARED_RUNTIME if done else OperationLockMode.EXCLUSIVE_MAINTENANCE
-    with hold_bound_operation_lock(_LOCK, mode=mode, expected_effective_uid=0):
-        config = _config()
-        cert = (_RUNTIME / "site.crt").read_bytes()
-        if not done and _WEB_DONE.exists():
+    with hold_bound_operation_lock(volumes.APPLICATION_LOCK, mode=mode, expected_effective_uid=0):
+        config = volumes.load_config()
+        cert = (volumes.RUNTIME / "site.crt").read_bytes()
+        if not done and web_receipt.exists():
             raise ValueError("standalone_control_receipt_missing")
-        password = None if done or (CONTROL / "database.json").exists() else _password(stdin)
-        system_id = await install(password)
-        if (_LOCKS / "cluster").read_text().strip() != system_id:
+        password = None if done or (volumes.CONTROL / "database.json").exists() else _password(stdin)
+        system_id = await install(config, password)
+        if (volumes.LOCKS / "cluster").read_text().strip() != system_id:
             raise ValueError("standalone_system_id_mismatch")
         raw = InstallationReceipt(
             instance_id=config.storage_instance_id, database_id=config.database_id,
-            storage_generation=config.storage_generation, commit=_commit(), system_identifier=system_id,
+            storage_generation=config.storage_generation, commit=build_commit(), system_identifier=system_id,
             certificate_sha256=x509.load_pem_x509_certificate(cert).fingerprint(hashes.SHA256()).hex(),
-            port=_port(),
+            port=installation_port(),
         ).model_dump_json().encode()
-        receipt = validate_installation(config, receipt=raw, certificate=cert, commit=_commit(), port=_port())
+        receipt = validate_installation(
+            config, receipt=raw, certificate=cert, commit=build_commit(), port=installation_port(),
+        )
         if not done:
-            await seal_owner()
-            (_ACCESS / "owner").unlink(missing_ok=True)
-            _publish_once(_ACCESS / "installed", system_id.encode())
-            publish(_DONE, raw)
-        if read_secret(_DONE) != raw or (_ACCESS / "installed").read_bytes() != system_id.encode():
+            await seal_owner(config)
+            (volumes.DB_ACCESS / "owner").unlink(missing_ok=True)
+            _publish_once(volumes.DB_ACCESS / "installed", system_id.encode())
+            publish(receipt_path, raw)
+        if read_secret(receipt_path) != raw or (volumes.DB_ACCESS / "installed").read_bytes() != system_id.encode():
             raise ValueError("standalone_installation_mismatch")
-        _publish_once(_WEB_DONE, raw)
+        _publish_once(web_receipt, raw)
         print(f"安装核验成功。启动后访问 {config.public_origin}，管理员 admin。")
         print(f"站点证书 SHA-256  {receipt.certificate_sha256}")
 
@@ -210,7 +174,7 @@ def _run(args: list[str]) -> int:
         if args in (["backup"], ["restore"]):
             return recovery.main(args)
         if args == ["renew"] or (len(args) == 2 and args[0] == "port"):
-            maintenance.change(args, _config, commit=_commit(), port=_port())
+            maintenance.change(args)
             return 0
         return 2
     if args == ["prepare"]:
@@ -220,14 +184,15 @@ def _run(args: list[str]) -> int:
     elif args[:1] == ["model"]:
         return model.main(args[1:])
     elif args in (["status"], ["inspect"]):
-        if not _DONE.is_file():
+        if not (volumes.CONTROL / "installed.json").is_file():
             raise ValueError("standalone_not_installed")
         mode = OperationLockMode.SHARED_RUNTIME if args == ["status"] else OperationLockMode.EXCLUSIVE_MAINTENANCE
-        with hold_bound_operation_lock(_LOCK, mode=mode, expected_effective_uid=0):
-            config = _config()
-            maintenance.status(config, commit=_commit(), port=_port(), model_state=model.status())
-            if args == ["inspect"]:
-                _, busy = asyncio.run(model.inspect_usage(config))
+        with hold_bound_operation_lock(volumes.APPLICATION_LOCK, mode=mode, expected_effective_uid=0):
+            config = volumes.load_config()
+            if args == ["status"]:
+                maintenance.status(config, model_state=model.status(config))
+            else:
+                _, busy = asyncio.run(inspect_usage(config))
                 if busy:
                     raise ValueError("standalone_active_work")
                 print("工作台已停，未发现待处理任务。可以停止数据库。")

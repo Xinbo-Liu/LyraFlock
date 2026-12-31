@@ -56,8 +56,9 @@ def test_build_stages_only_required_scripts_and_cleans_inputs(tmp_path: Path, mo
         assert (Path(contexts["workbench-frontend"]) / "site/index.html").read_bytes() == b"index.html"
         scripts = Path(contexts["setup-scripts"]) / "scripts"
         for name in ("workbench_compose/setup", "workbench_compose/database", "storage_generation/service",
-                     "runtime/application_postgres_roles"):
+                     "runtime/application_postgres_roles", "workbench/files", "workbench_compose/volumes"):
             assert (scripts / f"operations/{name}.py").is_file()
+        assert not (scripts / "operations/workbench/instance.py").exists()
         assert not (scripts / "operations/runtime/application_postgres.py").exists()
         assert not (scripts / "release").exists()
         commands.append(command)

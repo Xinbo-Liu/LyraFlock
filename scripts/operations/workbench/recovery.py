@@ -23,15 +23,9 @@ from app.infrastructure.storage.postgres_backup.archive import (
 from app.infrastructure.storage.postgres_backup.contracts import PostgresBackupError
 from host_filesystem.durability import fsync_directory
 from host_filesystem.file_identity import rename_noreplace_at_v1
-from scripts.operations.workbench.instance import (
-    PACKAGE,
-    Instance,
-    absolute,
-    private_file,
-    require_free_uid,
-    site_binding,
-)
-from scripts.operations.workbench.models import ChatService
+from lyraflock_server.standalone_model import ChatService
+from scripts.operations.workbench.files import PACKAGE, absolute, private_file
+from scripts.operations.workbench.instance import Instance, require_free_uid, site_binding
 from scripts.operations.workbench.pg_offline import require_stopped_postgres
 from scripts.operations.workbench.services import running
 from scripts.operations.workbench.setup import require_empty, verify_package

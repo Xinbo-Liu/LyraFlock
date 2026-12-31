@@ -3,7 +3,7 @@
 import subprocess
 from pathlib import Path
 
-from scripts.operations.workbench.instance import PACKAGE
+from scripts.operations.workbench.files import PACKAGE
 
 
 def require_stopped_postgres(pg: Path, system_identifier: str) -> None:
