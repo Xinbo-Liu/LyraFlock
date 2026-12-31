@@ -317,7 +317,8 @@ def build_conversation_services(
             PlanningModel(gateways[0], model_configuration, model_slots, model_timeout),
         )
         collaboration = CollaborationService(
-            scheduler, repository, access, planner, mode=plan.conversation.workbench_collaboration_mode,
+            scheduler, repository, access, planner, queries=active_async_store,
+            mode=plan.conversation.workbench_collaboration_mode,
         )
         _register_runtime_resource(runtime_resources, scheduler)
     return ConversationServices(conversation, task_service, collaboration)

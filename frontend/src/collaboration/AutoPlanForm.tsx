@@ -15,12 +15,23 @@ export type AutoOptions = {
 export const initialOptions: AutoOptions = {
   participants: [], fileKeys: [], sources: [], fixed: false, knowledge: false, model: false, execute: true
 };
-export const planIssues: Record<NonNullable<PlanningResult['reason']>, string> = {
+const planIssues: Record<NonNullable<PlanningResult['reason']>, string> = {
+  agent_knowledge_denied: '无法使用所选资料。请调整资料范围或更换参与者，也可以改为手动编排。',
   agent_changed: '智能体或权限已变化，请重新选择。', model_changed: '模型配置已更新，请核对所选档位。',
   model_unavailable: '暂时无法调用规划模型，可以手动安排步骤。', planning_unknown: '原调用结果尚不明确，未自动重试。',
   plan_invalid: '模型没有给出可验证的计划，可以改用手动编排。', no_candidates: '没有可用的自动协作智能体。',
-  missing_information: '请补充完成任务所需的信息。', plan_too_large: '规划材料过长，请减少输入。'
+  missing_information: '请补充完成任务所需的信息。', plan_too_large: '候选人或规划材料超出容量。请指定参与者或减少输入后重试。'
 };
+
+export function planIssue(result: PlanningResult, participants: AgentChoice[], agents: AgentCard[]) {
+  const message = result.reason && planIssues[result.reason] || '无法得到有效计划，请手动编排。';
+  const number = result.step_number;
+  if (!number || !Number.isInteger(number) || number < 1 || number > 6) return message;
+  const choice = result.participant_number && participants[result.participant_number - 1];
+  const name = choice && agents.find(item => item.can_use && item.agent_id === choice.agent_id
+    && item.published_version === choice.version)?.published_profile?.name;
+  return `第 ${number} 步${name ? `（${name}）` : ''}${message}`;
+}
 
 export function autoGoal(goal: string, options: AutoOptions): PlanningRequest['goal'] {
   return options.question ? goal.trim() + '\n补充问题：' + options.question + '\n用户补充：' + (options.answer ?? '').trim() : goal.trim();

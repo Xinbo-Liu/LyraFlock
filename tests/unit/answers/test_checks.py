@@ -45,6 +45,53 @@ async def test_user_item_must_bind_its_own_whole_sentence(subject: str, filler: 
     assert result and not issues and result.direct_quotes == decision.direct_quotes
     assert result.citations == (source,) and result.limitations == ("尚未核实湿度。",)
     assert quote in result.text and result.text.count("尚未核实湿度。") == 1
+    assert result.partial_reason == "evidence_incomplete"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("refs", [(0, 1), (1, 0), (0, 0)])
+async def test_each_requested_measure_requires_its_own_sentence(refs: tuple[int, int]) -> None:
+    """分别核实距离和湿度，拒绝对调或重复使用其他字段的引文。"""
+    goal = ("北岸大学的距离是多少米？湿度呢？",)
+    decision = declaration({"北岸大学的距离": (refs[0],), "湿度": (refs[1],)},
+                           "北岸大学的距离为25米。", "北岸大学的湿度为60%。")
+    sources = tuple(replace(CITATION, citation_id=q.citation_id, quote=q.text) for q in decision.direct_quotes)
+    observations = (TaskObservation(tool_ref="archive.read", status="success", text="已读", citations=sources),)
+    finish = checked_answer(decision, goal)
+    assert isinstance(finish, TaskFinish)
+    result, issues = await validate_task_answer(finish, observations=observations, is_root=True, user_statements=goal)
+    if refs != (0, 1):
+        assert not result and issues[0].code == "check_source_missing"
+    else:
+        assert result and not issues and result.partial_reason is None and not result.limitations
+        assert result.citations == sources and all(q.text in result.text for q in decision.direct_quotes)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("text", ["湿度计与北岸大学的距离为25米。", "湿度暂未记录，测量点与北岸大学的距离为25米。"])
+async def test_distance_quote_cannot_resolve_an_omitted_measurement(text: str) -> None:
+    """改稿只重新声明距离。引用提及其他事项，不能替代逐项关联。"""
+    goal = ("请核查距离和湿度。",)
+    draft = checked_answer(declaration({"距离": (0,)}, text), goal)
+    assert isinstance(draft, TaskFinish)
+    read = TaskObservation(tool_ref="archive.read", status="success", text="已读",
+                           citations=(replace(CITATION, quote=text),))
+    result, issues = await validate_task_answer(draft, observations=(read,), is_root=True, user_statements=goal,
+                                                check_scope=("距离", "湿度"))
+    assert not issues and result and result.partial_reason == "evidence_incomplete"
+    assert text in result.text and result.text.count("尚未核实湿度。") == 1
+
+
+@pytest.mark.anyio
+async def test_all_unverified_items_share_one_visible_gap() -> None:
+    """仅有缺项时合并本稿与改稿漏列的事项，避免重复提示。"""
+    goal = ("核查距离和湿度。",)
+    draft = checked_answer(declaration({"距离": ()}), goal)
+    assert isinstance(draft, TaskFinish)
+    result, issues = await validate_task_answer(draft, observations=(), is_root=True, user_statements=goal,
+                                                check_scope=("距离", "湿度"))
+    assert not issues and result and result.partial_reason == "evidence_incomplete"
+    assert result.text.count("尚未核实") == 1 and "尚未核实距离、湿度。" in result.text
 
 
 @pytest.mark.parametrize(("name", "index", "witness", "code"), [

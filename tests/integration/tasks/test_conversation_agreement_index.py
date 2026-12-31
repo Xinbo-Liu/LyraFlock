@@ -25,7 +25,7 @@ async def test_concurrent_agreement_index_rebuild_without_cursor_crosses_pages(
 ) -> None:
     """进度缺失时从本会话重建索引。更正和撤销按提交序生效，即使其消息时间戳更早。"""
     original = _stored_conversation("conversation_missing_cursor")
-    mixed_text = "记住，Ａlpha设备巡检规范用于本次维护。"
+    mixed_text = "记住，Ａlpha设备巡检规范用于本次维护。记住了吗？"
     mixed = _stored_user_message("mixed", mixed_text)
     original.messages.append(mixed)
     orphan = term_prefixes(mixed_text, set())[0] + f"{0:016x}"
@@ -39,6 +39,16 @@ async def test_concurrent_agreement_index_rebuild_without_cursor_crosses_pages(
     cancel = replace(_stored_user_message("third", "撤销本次测算的观测期间约定，待重新确认。"),
                      created_at=first.created_at - timedelta(minutes=2))
     original.messages.append(first)
+    original.messages.append(_stored_user_message("id", "本次演练的项目核对码 LM-57329，收到吗？"))
+    original.messages.append(_stored_user_message("question", "本次演练的项目核对码是 LM-12345 吗？"))
+    original.messages.append(_stored_user_message("ask", "还记得设备巡检规范的约定吗？"))
+    original.messages.append(_stored_user_message("quote", "“请记住设备巡检规范。”这是什么意思？"))
+    # 游标版本失效时，首条消息也须从原文重建索引。
+    old = "agreement.v4.cursor"
+    original.session_facts[old] = ConversationSessionFact(
+        old, AGREEMENT_INDEX_KIND, {"message_id": mixed.message_id, "sequence": "1"},
+        content_hash(mixed_text), mixed.created_at,
+    )
     original.messages.extend(_stored_user_message(f"neutral_{i}", "会议纪要待归档。") for i in range(INDEX_BATCH))
     original.messages.extend((correction, cancel))
     await conversation_database.add_conversation(original, build_test_creation_audit(original))
@@ -51,6 +61,8 @@ async def test_concurrent_agreement_index_rebuild_without_cursor_crosses_pages(
     assert two == one
     recalled = await conversation_database.recall_user_agreements(**scope, query="请回顾设备巡检规范。")
     assert [(source.message_id, source.text) for source in recalled] == [(mixed.message_id, mixed_text)]
+    codes = await conversation_database.recall_user_agreements(**scope, query="本次演练的项目核对码是什么？")
+    assert [(source.message_id, source.text) for source in codes] == [("id", "本次演练的项目核对码 LM-57329，收到吗？")]
     reopened = PostgresConversationStore(conversation_database.database,
                                          storage_generation=conversation_database.database.profile.storage_generation)
     assert await reopened.recall_user_agreements(**scope, query=query) == one

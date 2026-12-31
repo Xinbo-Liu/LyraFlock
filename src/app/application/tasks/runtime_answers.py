@@ -15,6 +15,7 @@ from agent_contracts.runtime.native_model import (
 )
 from agent_contracts.runtime.schema_fields import SchemaFields
 from agent_contracts.tasks.models import (
+    TASK_QUESTION_MAX_LENGTH,
     TaskAnswer,
     TaskAnswerDeclaration,
     TaskAskUser,
@@ -25,7 +26,7 @@ from agent_contracts.tasks.models import (
 )
 from agent_contracts.tasks.outputs import PUBLIC_ANSWER_TEXT_MAX_CHARS, DocumentPlan
 from agent_runtime.state import JobStatus, RuntimeJob, ToolResult
-from app.application.answers.checks import checked_answer
+from app.application.answers.checks import checked_answer, omitted_checks
 from app.application.answers.citations import AnswerCitation, parse_cited_body, quote_body
 from app.application.answers.document_requirements import (
     DocumentSections,
@@ -50,7 +51,7 @@ from app.application.answers.inline_sources import (
 )
 from app.application.answers.policy import AnswerReview
 from app.application.answers.quantities import may_contain_quantity, quantity_issue
-from app.application.answers.table_evidence import TableSelectionError, read_rows
+from app.application.answers.table_evidence import TableSelection, TableSelectionError, read_rows
 from app.application.answers.visual_evidence import visual_body, visual_readings
 from app.application.collaboration.execution import permits_document
 from app.application.tasks.answer_draft import (
@@ -87,20 +88,23 @@ from app.application.tasks.ports import (
     TaskAnswerValidatorPort,
 )
 from app.application.tasks.runtime_evidence import (
+    CHECK_DECISION,
     COUNT_SCOPE,
     DOCUMENT_DECISION,
     NAME_FILTER_GUIDANCE,
     PARAPHRASE_ONLY,
+    RESERVED_DECISIONS,
     STATEMENT_FORMS,
-    TASK_CALL,
     RuntimeEvidence,
     after_document_read,
     answer_preparation,
     has_answer_text,
+    prior_preparation,
     receipt_revision,
     revise_evidence,
     selectable_rows,
     uses_check_layout,
+    withdrawal_option,
 )
 from app.application.tasks.runtime_journal import ApplicationRuntimeJournal
 from app.application.tasks.upload_questions import (
@@ -206,8 +210,7 @@ class RuntimeAnswers:
             if self.evidence.answered and self.evidence.answered[-1][0] == last and last.question == question:
                 if last.selected_option_id == approve:
                     return None
-            elif (call.tool_ref in PREPARATIONS and not (last.selected_option_id or "").startswith(
-                    (ATTACHMENT_DECISION, DOCUMENT_DECISION))):
+            elif call.tool_ref in PREPARATIONS and not (last.selected_option_id or "").startswith(RESERVED_DECISIONS):
                 options = (TaskQuestionOption(option_id=DOCUMENT_DECISION + "keep", label="保留原要求"),
                            TaskQuestionOption(option_id=approve, label="按新要求调整"))
                 waiting = self.wait_for_input(job, call, TaskQuestionOutcome(question=question, options=options))
@@ -247,7 +250,7 @@ class RuntimeAnswers:
             identity = observation_digest([source.space_ref, source.source_ref, source.source_version_ref,
                                            source.sheet, source.row, current.excerpts])
             detail["source_identity"] = identity
-            attempt = observation_digest([identity, sorted(selection.cells)])
+            attempt = observation_digest([identity, sorted(selection.cells), sorted(selection.columns)])
         return self.reject(job, call.tool_ref, {}, category="answer_declaration", issues=[detail],
                             message=message, attempt=attempt, input_field=str(field))
 
@@ -262,11 +265,29 @@ class RuntimeAnswers:
             return self.reject(job, call.tool_ref, {}, category="parameters",
                 issues=[{"code": "document_not_available", "field": "document"}],
                 message="此步骤只提交聊天正文。请按本步要求交付可供后续使用的内容。")
+        if preparation.checks and set(self.evidence.check_scope(job, withdrawn=True)).intersection(
+            item.name for item in preparation.checks
+        ):
+            return self.reject(job, call.tool_ref, {}, category="answer_declaration",
+                issues=[{"code": "check_withdrawn", "field": "checks"}],
+                message="请移除用户已确认撤回的事项，并仅关联仍需核查的原句。")
+        if revision := preparation.scope_revision:
+            removed = omitted_checks(self.evidence.check_scope(job), preparation.checks)
+            question = "是否从本次核查中撤回以下事项？\n" + "\n".join("· " + name for name in removed)
+            if revision != self.evidence.scope_revision(job) or not removed or len(question) > TASK_QUESTION_MAX_LENGTH:
+                return self.reject(job, call.tool_ref, {}, category="answer_declaration",
+                    issues=[{"code": "scope_revision_invalid", "field": "scope_revision"}],
+                    message="仅首次声明可逐字引用本轮补答提议撤回事项。请保留其他事项，范围过长时请拆分。")
+            step_ref = self.journal.tool_step_ref(job, call.call_ref)
+            options = (TaskQuestionOption(option_id=CHECK_DECISION + "keep", label="保留原核查范围"),
+                       TaskQuestionOption(option_id=withdrawal_option(step_ref), label="撤回所列事项"))
+            waiting = self.wait_for_input(job, call, TaskQuestionOutcome(question=question, options=options))
+            return replace(waiting, rejected=True)
         if isinstance(preparation, TaskDocumentPreparation) and preparation.reuse_document is not None:
-            if self.evidence.document_pending(job):
+            if self.evidence.document_pending(job) or self.evidence.check_scope(job):
                 return self.reject(job, call.tool_ref, {}, category="answer_declaration",
                                     issues=[{"code": "document_required", "field": "reuse_document"}],
-                                    message="当前新文档仍需核对，不能直接以历史原件替代。")
+                                    message="本次文档或核查事项仍需核对，不能直接以历史原件替代。")
             document = self.evidence.documents.get(preparation.reuse_document) if job.parent_ref is None else None
             if (document is None or preparation.document is not None or preparation.citation_ids
                     or preparation.checks or preparation.direct_quotes or preparation.calculations
@@ -315,7 +336,8 @@ class RuntimeAnswers:
         previous = self._last_preparation(job, current_step=self.journal.tool_step_ref(job, call.call_ref))
         if previous:
             supplied = read_json_object(call.arguments_json)
-            for name in ("direct_quotes", "calculations", "checks", "follow_up"):
+            # 核查事项跨多次修订汇集，在全文校验时逐项披露未核部分。
+            for name in ("direct_quotes", "calculations", "follow_up"):
                 if (getattr(previous, name) and not getattr(decision, name)
                         and (name not in supplied or not decision.limitations)):
                     return self.reject(job, call.tool_ref, {}, category="answer_declaration",
@@ -326,7 +348,7 @@ class RuntimeAnswers:
                     issues=[{"code": "citation_required", "field": "citation_ids"}],
                     message="请保留仍采用的依据。撤回结论时请在 limitations 写明限制。")
         review = self.evidence.answer_review(job, observations, document=decision.document is not None)
-        _, issues = await validate_task_answer(decision, observations=observations,
+        _, issues = await validate_task_answer(decision, observations=observations, table_selections=preparation.rows,
                                                is_root=job.parent_ref is None, review=review)
         if issues:
             security = any(issue.rule_id for issue in issues)
@@ -351,6 +373,15 @@ class RuntimeAnswers:
             return self.reject(job, call.tool_ref, {}, category="answer_declaration",
                                 issues=[{"code": "visual_selection_only", "field": "citation_ids"}],
                                 message="采用图像条目时由系统按引用和定位生成正文，请勿另附文字。")
+        if preparation.rows and (not previous or not previous.direct_quotes
+                                 or set(previous.citation_ids) != set(decision.citation_ids)):
+            # 部分摘录只能证明原格属实。采用范围交由智能体根据完整原行和原问再核对一次。
+            rows = read_rows(observations)
+            if any(row.values.keys() - set(item.cells) for item in preparation.rows
+                   if (row := rows.get(item.citation_id))):
+                return ToolResult("选格与原行一致，尚未交付。请从用户原问重新逐项核对每个对象、比较项、排除项"
+                                  "和计量口径，再与整行表头及已选格对照。遗漏、多选或错选时请纠正。"
+                                  "确认后用 task.prepare_answer 重新提交完整 rows，不附正文。口径不明时请追问。")
         if uses_check_layout(decision) or preparation.rows or preparation.quotes_only or picture:
             return ToolResult("依据已登记，进入交付核验。",
                               response_context_json=ANSWER_DECLARATION.dump_json(decision).decode())
@@ -400,7 +431,7 @@ class RuntimeAnswers:
             if not protected and not draft_revision_request(job.messages[-1]):
                 prepared = answer_preparation(job, observations)
                 publisher = AnswerDraftPublisher(self.journal.write_answer_stream, reference, check,
-                    retained_prefix=prepared[1] if prepared else "", observation=self.journal.answer_observation)
+                    retained_prefix=prepared.prefix if prepared else "", observation=self.journal.answer_observation)
             self._drafts[reference] = publisher
         publisher = self._drafts[reference]
         if publisher is not None:
@@ -431,12 +462,7 @@ class RuntimeAnswers:
                 continue
             if receipt.status != "success" or receipt.tool_ref not in PREPARATIONS:
                 return None
-            call = TASK_CALL.validate_json(step.input_json)
-            if call.tool_ref != receipt.tool_ref:
-                raise ValueError("task_answer_preparation_invalid")
-            declaration = PREPARATIONS[call.tool_ref].validate_json(
-                json.dumps(call.arguments), strict=True).declaration(self.journal.observations(job))
-            return declaration
+            return prior_preparation(step, receipt).declaration(self.journal.observations(job))
         return None
 
     def _render_draft(self, layout: DocumentSections, reference: str, source: str) -> str:
@@ -606,20 +632,23 @@ class RuntimeAnswers:
         root = job.parent_ref is None
         reusable = (self._last_preparation(job)
                     if job.response_context_json is None else None)
-        # 普通消息的自动排版只属于原工具响应；文档改稿保留已核声明，包括逐项依据。
-        if reusable and uses_check_layout(reusable):
-            reusable = replace(reusable, checks=())
+        if reusable and reusable.direct_quotes and read_rows(observations).keys() & set(reusable.citation_ids):
+            return self.reject(job, "assistant.text", {}, category="completion_protocol",
+                               issues=[{"code": "table_review_required", "field": "answer"}],
+                               message="选格尚待复核。请用 task.prepare_answer 重新提交完整 rows，或向用户追问。")
         declaration = (read_task_answer_declaration(job.response_context_json)
                        if job.response_context_json is not None else reusable)
+        # 普通消息的自动排版只属于原工具响应。改写正文仍须核验相同事项与逐字引文。
+        auto_checks = reusable is None and uses_check_layout(declaration)
         prepared = answer_preparation(job, observations)
         name_only = declaration == TaskAnswerDeclaration() and only_unmatched_names(observations)
         record_answer = bool(message.tool_calls and prepared and self.prepared_without_text(job)
                              and not name_only and not uses_check_layout(declaration))
-        if (message.tool_calls and prepared is not None and not prepared[2]
+        if (message.tool_calls and prepared is not None and not prepared.complete
                 and not uses_check_layout(declaration) and not name_only and not record_answer):
             return ToolResult("答复开头已保存，尚待核验。请按准备结果中的开头继续补齐正文，不重复开头；"
                               "前后合并后须能独立回答原问题。", response_context_json=job.response_context_json)
-        prefix = prepared[1] if prepared is not None and not message.tool_calls else ""
+        prefix = prepared.prefix if prepared is not None and not message.tool_calls else ""
         body_text = prepared_answer_body(prefix, message.content_text)
         editable_document = root and declaration is not None and declaration.document is not None
         reference = self.journal.active_models[job.job_ref]
@@ -657,16 +686,16 @@ class RuntimeAnswers:
         declared = declaration is not None
         declaration = declaration or TaskAnswerDeclaration()
         requirements = review.requirements
-        if uses_check_layout(declaration) or name_only or record_answer:
+        if auto_checks or name_only or record_answer:
             prepared_call = message.tool_calls[0] if len(message.tool_calls) == 1 else None
-            if prepared is None or prepared_call is None or job.messages[prepared[0] - 1] != message:
+            if prepared is None or prepared_call is None or job.messages[prepared.receipt_index - 1] != message:
                 raise ValueError("task_answer_preparation_invalid")
             if record_answer:
                 answer_text = (visual_body(declaration, visual_readings(observations))
                                or quote_body(declaration.direct_quotes))
             elif name_only:
                 answer_text = _NAME_FILTER_STATUS
-        if uses_check_layout(declaration):
+        if auto_checks:
             report = checked_answer(declaration, requirements.statements, display_units=requirements.display_units)
             if isinstance(report, TaskValidationIssue):
                 return self.reject(job, "task.prepare_answer", {}, category="answer_declaration",
@@ -718,6 +747,7 @@ class RuntimeAnswers:
             job, call, decision, observations, review, publisher, body_text,
             knowledge_unavailable=knowledge_unavailable, knowledge_citation_ids=knowledge_citation_ids,
             name_only=name_only, editable_document=editable_document, revised=assembled or revision is not None,
+            table_selections=prepared.rows if prepared else (),
             can_read_attachments=can_read_attachments,
         )
 
@@ -725,6 +755,7 @@ class RuntimeAnswers:
         self, job: RuntimeJob, call: ToolCall, decision: TaskFinish, observations: tuple[TaskObservation, ...],
         review: AnswerReview, publisher: AnswerDraftPublisher | None, body_text: str, *,
         knowledge_unavailable: bool, knowledge_citation_ids: frozenset[str], name_only: bool,
+        table_selections: tuple[TableSelection, ...],
         editable_document: bool, revised: bool, can_read_attachments: Callable[[], bool],
     ) -> ToolResult:
         """正式校验过程中保留计时、失败反馈与草稿发布顺序。"""
@@ -735,7 +766,7 @@ class RuntimeAnswers:
         started = try_monotonic_start_ns()
         try:
             branch = self.evidence.branch if root else None
-            validate = partial(validate_task_answer, observations=observations,
+            validate = partial(validate_task_answer, observations=observations, table_selections=table_selections,
                 branch=branch.summary if branch is not None else None,
                 is_root=job.parent_ref is None, validator=self.validator, knowledge_unavailable=knowledge_unavailable,
                 knowledge_required=(root and not name_only
@@ -743,7 +774,7 @@ class RuntimeAnswers:
                 knowledge_scope_selected=self.journal.run.knowledge.enabled,
                 knowledge_citation_ids=knowledge_citation_ids, attachment_labels=attachment_labels,
                 attachment_refs=attachment_refs,
-                review=review)
+                review=review, check_scope=self.evidence.check_scope(job))
             answer, issues = await validate(decision)
             if answer is None or issues:
                 if (root and available and not review.observed.citations and issues
@@ -767,11 +798,17 @@ class RuntimeAnswers:
                                        if issues and all(i.code == "quote_not_in_answer" for i in issues) else None),
                     message=("可在原稿上修正所列问题。更换来源、引文或计算须重新声明。" if can_edit else
                              "请按字段修正。更换来源、引文或计算须重新声明。"))
-            if decision.follow_up:
-                return self.ask_user(job, call, TaskAskUser(question=decision.follow_up), report=answer)
+            if branch and branch.required_missing:
+                # 确认缩小范围只允许继续处理，不补足缺失的依据。沿用受限结果的下载和历史读取边界。
+                if decision.follow_up:
+                    return self.ask_user(job, call, TaskAskUser(question=decision.follow_up))
+                if not answer.partial_reason:
+                    answer = replace(answer, partial_reason="evidence_incomplete")
             if answer.partial_reason:
                 return ToolResult("已保留可核部分，本轮仍有缺项。", outcome=JobStatus.BLOCKED,
                                   reason=answer.partial_reason, outcome_json=_ANSWER.dump_json(answer).decode())
+            if decision.follow_up:
+                return self.ask_user(job, call, TaskAskUser(question=decision.follow_up), report=answer)
             if publisher is not None:
                 await publisher.finish(body_text)
             return ToolResult("答复已交付。", outcome=JobStatus.COMPLETED,
@@ -786,7 +823,7 @@ class RuntimeAnswers:
         self, job: RuntimeJob, call: ToolCall, question: TaskAskUser, *, report: TaskAnswer | None = None,
     ) -> ToolResult:
         """核验模型直接提出的问题、采用的数字及原文出处。"""
-        if any(opt.option_id.startswith((ATTACHMENT_DECISION, DOCUMENT_DECISION)) for opt in question.options):
+        if any(opt.option_id.startswith(RESERVED_DECISIONS) for opt in question.options):
             return self.reject(job, call.tool_ref, {}, category="parameters",
                 issues=[{"code": "reserved_option", "field": "options"}], message="请使用普通追问选项。")
         text = question.question

@@ -25,10 +25,11 @@ from agent_contracts.tasks.outputs import (
 )
 from app.application.answers.attachment_claims import unread_attachment_reference
 from app.application.answers.attachment_coverage import attachment_disclosures, unavailable_visual_binding
-from app.application.answers.checks import check_gap, verify_checks
+from app.application.answers.checks import check_gap, omitted_checks, verify_checks, with_check_notes
 from app.application.answers.citations import (
     CitationConflict,
     answer_citations,
+    cited_quote_ranges,
     conflicting_table_filename,
     contains_direct_quote,
     number_answer_citations,
@@ -45,7 +46,7 @@ from app.application.answers.evidence import (
 )
 from app.application.answers.policy import AnswerReview
 from app.application.answers.quantities import quantity_issue
-from app.application.answers.table_evidence import read_rows, review_table
+from app.application.answers.table_evidence import TableSelection, read_rows, review_table
 from app.application.answers.visual_evidence import visual_issue, visual_readings
 from app.application.collaboration.delivery import calendar_issue, delivery_limits
 from app.application.tasks.ports import TaskAnswerValidatorPort
@@ -132,10 +133,11 @@ def _calculation_markers(
 
 def _delivery_gap(
     decision: TaskAnswerDeclaration, observations: tuple[TaskObservation, ...], selected: tuple[str, ...], *,
-    missing_check: bool, knowledge_missing: bool,
+    missing_check: bool, knowledge_missing: bool, omitted: bool,
 ) -> TaskDeliveryGap | None:
     """以采纳的回执判定未交付项。一般范围说明、局部阅读和已有替代依据的失败不表明任务未完成。"""
-    if decision.follow_up:
+    # 明确约定的阶段稿仍可同时索件。改稿遗漏的已知事项不能借追问转成可下载的阶段成果。
+    if decision.follow_up and not omitted:
         return None
     if missing_check or knowledge_missing:
         return "evidence_incomplete"
@@ -166,7 +168,9 @@ async def validate_task_answer(
     attachment_refs: tuple[str, ...] = (),
     attachment_labels: Mapping[str, str] | None = None,
     review: AnswerReview | None = None,
+    table_selections: tuple[TableSelection, ...] = (),
     user_statements: tuple[str, ...] = (),
+    check_scope: tuple[str, ...] = (),
     branch: BranchSummary | None = None,
 ) -> tuple[TaskAnswer | None, tuple[TaskValidationIssue, ...]]:
     """按本轮实际观察核验依据和正文，公开答复使用同一套引用与安全检查。"""
@@ -290,19 +294,15 @@ async def validate_task_answer(
                         "核对重复陈述的事实，使每处标记都指向支持该陈述的片段。"))
     clocks = tuple(obs for obs in observations if obs.tool_ref == "calendar.query" and obs.status == "success")
     if branch is not None or clocks:
-        # 时钟只引述当地日期。与日期连用的星期仍是作者的断言，须连同日期核对。
+        # 只接受同一条逐字引文完整覆盖的日期与星期。时钟仅提供当地日期。
         clock_refs = {c.citation_id for obs in clocks for c in obs.citations if c.source_ref == "system_clock"}
-        other_quotes = {ref: spans for ref, spans in quote_passages.items() if ref not in clock_refs}
-        dated = (without_cited_quotes(raw_answer, decision.direct_quotes, other_quotes)
-                 if other_quotes else raw_answer)
-        if clock_refs and markers:
-            # 日期与星期之间可以有脚注。仅隐藏解析器识别的标记，保留原始行号和正文。
-            chars = list(dated)
-            for marker in markers:
-                if marker.reference in clock_refs:
-                    chars[marker.start:marker.end] = " " * (marker.end - marker.start)
-            dated = "".join(chars)
-        if calendar := calendar_issue(dated):
+        source_spans = {ref: spans for ref, spans in quote_passages.items() if ref not in clock_refs}
+        quoted = tuple(cited_quote_ranges(raw_answer, decision.direct_quotes, source_spans))
+        # 行内脚注可能位于日期和星期之间。只遮去已识别的脚注，保留原始偏移。
+        chars = list(raw_answer)
+        for marker in markers:
+            chars[marker.start:marker.end] = " " * (marker.end - marker.start)
+        if calendar := calendar_issue("".join(chars), quoted=quoted):
             issues.append(calendar)
     if plan and review and review.unread_attachments:
         author_text = (without_cited_quotes(raw_answer, decision.direct_quotes, quote_passages)
@@ -314,7 +314,7 @@ async def validate_task_answer(
                 issues.append(TaskValidationIssue(code="selected_attachment_reported_missing",
                     field=field, index=field_index,
                     message=f"本轮已随附该文件，尚无读取回执。请用 attachment.read 读取 attachment_ref={ref}，"
-                            "或如实说明文件已随附但内容尚未核验。"))
+                            "无需采用时请省去该文件名和内容结论。系统会在文档限制说明中标明未核验状态。"))
     checked_sources: set[str] = set()
     for index, reference in enumerate(decision.citation_ids):
         source = citations.get(reference)
@@ -353,7 +353,7 @@ async def validate_task_answer(
     disclosures = _required_disclosures(observations, attachment_disclosures(observations, selected,
         evidence.attachments,
         attachment_refs=attachment_refs if is_root else (),
-        attachment_labels=attachment_labels) if complete else ())
+        attachment_labels=attachment_labels, document=plan is not None) if complete else ())
     if issues:
         return None, _bounded_answer_issues(issues)
     if (decision.document is None and decision.checks and decision.citation_ids
@@ -374,7 +374,7 @@ async def validate_task_answer(
     calculated_refs = {ref for calculation in adopted_calculations for ref in calculation.citation_ids}
     if issue := visual_issue(decision, visual_readings(observations)):
         return None, (issue,)
-    issue, table_gap = review_table(decision, rows, statements, calculated_refs)
+    issue, table_gap = review_table(decision, rows, statements, calculated_refs, table_selections)
     if issue:
         return None, (issue,)
     if any(q.citation_id in rows for q in decision.direct_quotes):
@@ -411,8 +411,12 @@ async def validate_task_answer(
     if missing_knowledge and not decision.follow_up and not (decision.limitations and observations):
         return None, (TaskValidationIssue(code="knowledge_evidence_required", field="citation_ids",
             message="本次要求使用知识库。请读取并引用可核原文，确实没有依据时说明未核实项，不能用其他来源代替。"),)
-    gap = " ".join(x for x in (check_gap(decision.checks), table_gap) if x)
-    message_gap = markdown_literal(gap) if plan is None else ""
+    scope = tuple(dict.fromkeys((*check_scope, *(item.name for item in decision.checks))))
+    omitted = omitted_checks(check_scope, decision.checks)
+    gap = " ".join(x for x in (check_gap(decision.checks, omitted), table_gap) if x)
+    if omitted and not plan and answer_text == markdown_literal(check_gap(decision.checks)):
+        # 全部未核实时，逐项排版的正文只有原缺项。直接补全该行，避免重复列出已有缺项。
+        answer_text = markdown_literal(gap)
     value_notes: list[str] = []
     original_positions = raw_answer.startswith(citation_body)
     issue = quantity_issue(citation_body, markers, observations, adopted_calculations, citations=citations,
@@ -424,7 +428,7 @@ async def validate_task_answer(
                                             and plan is None else None),
                            user_statements=requirements.statements if requirements else user_statements,
                            display_units=requirements.display_units if requirements else None,
-                           requested_fields=tuple(check.name for check in decision.checks))
+                           requested_fields=scope)
     if issue:
         issues.append(issue if original_positions else replace(issue, line_number=None))
     if issues:
@@ -432,7 +436,7 @@ async def validate_task_answer(
     if decision.citation_ids and not selected:
         return None, (unused_source_issue("正文没有引用已声明的任何来源。请在有依据的陈述后保留 [^原citation_id]。"
                                          "若实际不采用这些来源，请重新声明所用依据，并如实说明材料未用于结论。"),)
-    partial_reason = _delivery_gap(decision, observations, selected, missing_check=bool(gap),
+    partial_reason = _delivery_gap(decision, observations, selected, missing_check=bool(gap), omitted=bool(omitted),
                                    knowledge_missing=missing_knowledge)
     if not (selected or adopted_calculations or gap) and partial_reason:
         # 只有状态、没有事实时，不让自由正文夹带一个未核结论或伪造的文档。
@@ -444,9 +448,7 @@ async def validate_task_answer(
                            else VISUAL_INCONCLUSIVE)
         elif not plan:
             answer_text = INSUFFICIENT_EVIDENCE
-    body = normalize_markdown(answer_text)
-    if message_gap and body != message_gap:
-        body = f"{body}\n\n{message_gap}"
+    body = with_check_notes(normalize_markdown(answer_text), scope=scope, gap=gap, document=plan is not None)
     limits = tuple(dict.fromkeys((*declared_limits, *((gap,) if gap else ()), *card_limits, *disclosures,
                                 *value_notes, *delivery_limits(branch))))
     if body != raw_answer:
@@ -471,7 +473,7 @@ async def validate_task_answer(
         if plan is not None and len(body) <= PUBLIC_ANSWER_TEXT_MAX_CHARS:
             return None, (TaskValidationIssue(code="answer_too_long", field="document",
                 message="文档及说明超过本轮可交付长度，请缩短正文或会话说明。"),)
-        if message_gap and len(answer_text) <= PUBLIC_ANSWER_TEXT_MAX_CHARS:
+        if gap and len(answer_text) <= PUBLIC_ANSWER_TEXT_MAX_CHARS:
             return None, (TaskValidationIssue(code="answer_too_long", field="direct_quotes",
                 message="逐项报告和必要说明超出正文长度限制，请选择足以支持各项的较短原句。"),)
         return None, (TaskValidationIssue(code="answer_too_long", field="answer",

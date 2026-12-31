@@ -39,6 +39,40 @@ async def _respond(content: str) -> ModelTurn:
     return native_assistant_turn(content)
 
 
+def test_large_directory_requires_explicit_participants_before_dispatch(
+    tmp_path: Path, postgres_test_databases: dict[str, PostgresDatabase], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """超过模型能引用的候选数时先缩小范围，重放不派发，明确指定后可正常预览。"""
+    model = isolate_task_dependencies(monkeypatch)
+    with WorkbenchRuntime(tmp_path, postgres_test_databases).start() as client:
+        path = f"/conversations/{client.create()}/collaborations"
+        for i in range(25):
+            agent = "agent_" + uuid4().hex
+            client.post("/agents", operation_id=agent, scope="platform", configuration={
+                "name": f"审校员{i}", "description": f"负责领域{i}的核对", "instructions": "核对简报",
+                "collaboration": "auto",
+            })
+            response = client.http.put(ROOT + "/agents/" + agent, headers=client.headers,
+                                       json={"expected_revision": 1, "action": "publish"})
+            assert response.status_code == 200
+
+        command = _request() | {"participants": [], "goal": "不用审校员1，请核对领域24的简报。"}
+        result = client.post(path + "/plan", **command)
+        assert result["status"] == "manual" and result["reason"] == "plan_too_large"
+        assert client.post(path + "/plan", **command) == result
+        assert model.generate_turn.await_count == 0
+
+        async def answer(request: ModelRequest) -> ModelTurn:
+            """显式指定后只有该角色进入规划请求。"""
+            assert [c["名称"] for c in json.loads(request.messages[1].content_text)["候选人"]] == ["审校员24"]
+            return await _respond('{"decision":{"steps":[{"agent":1,"goal":"核对简报"}]}}')
+
+        model.generate_turn.side_effect = answer
+        chosen = _request() | {"execute": False, "participants": [{"agent_id": agent, "version": 1}]}
+        assert client.post(path + "/plan", **chosen)["status"] == "planned"
+        assert not client.get(path)["items"] and not client.get("/tasks")["items"]
+
+
 def test_automatic_goal_matches_selected_agents_and_replays_once(
     tmp_path: Path, postgres_test_databases: dict[str, PostgresDatabase], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -135,6 +169,86 @@ def test_question_and_malformed_proposal_do_not_start_tasks(
                 assert reply["question"] == "简报的目标读者是谁？"
         assert client.get(path)["items"] == [] and not client.get("/tasks")["items"]
         assert model.generate_turn.await_count == 4
+
+
+def test_knowledge_scope_conflict_and_revocation_have_distinct_step_diagnostics(
+    tmp_path: Path, postgres_test_databases: dict[str, PostgresDatabase], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """初始选材冲突不能建组或泄露角色绑定，原计划遇到版本变化或撤权也不能启动第一步。"""
+    model = isolate_task_dependencies(monkeypatch)
+    space = "019540a3-13ab-76ef-ba53-ea8ffc832971"
+    selected = "019540a3-13ab-76ef-ba53-ea8ffc832972"
+    private = "019540a3-13ab-76ef-ba53-ea8ffc832973"
+
+    async def answer(request: ModelRequest) -> ModelTurn:
+        """步骤顺序与指定参与者相反，汇总步骤也须核对本次选材。"""
+        assert all(ref not in request.messages[1].content_text for ref in (space, private, selected))
+        return await _respond('{"decision":{"steps":['
+                              '{"agent":2,"goal":"核对手册"},{"agent":1,"goal":"汇总草稿","needs":[1]}]}}')
+
+    model.generate_turn.side_effect = answer
+    with WorkbenchRuntime(tmp_path, postgres_test_databases).start() as client:
+        path = f"/conversations/{client.create()}/collaborations"
+
+        def change(agent: str, revision: int, **options: Any) -> None:
+            """通过目录接口修改权限或发布当前草稿。"""
+            response = client.http.put(ROOT + "/agents/" + agent, headers=client.headers,
+                                       json={"expected_revision": revision, **options})
+            assert response.status_code == 200
+
+        def publish(name: str, source: str) -> dict[str, Any]:
+            """同名汇总员只有可用资料范围不同。"""
+            identity = "agent_" + uuid4().hex
+            client.post("/agents", operation_id=identity, scope="platform", configuration={
+                "name": name, "description": name, "instructions": "核对所选资料", "collaboration": "auto",
+                "knowledge": [{"space_ref": space, "source_refs": [source]}],
+            })
+            change(identity, 1, action="publish")
+            return {"agent_id": identity, "version": 1}
+
+        reviewer = publish("审阅员", selected)
+        reporter = publish("汇总员", selected)
+        limited = publish("汇总员", private)
+        choice = {"space_ref": space, "source_refs": [selected]}
+        command = _request() | {"goal": "核对手册并汇总", "execute": False, "knowledge": choice,
+                                "participants": [reporter, reviewer]}
+        preview = client.post(path + "/plan", **command)
+        assert preview["status"] == "planned" and preview["group"] is None
+        steps = preview["plan"]["steps"]
+        assert steps[1]["needs"] == [steps[0]["key"]]
+        assert all(step["knowledge"]["source_refs"] == [selected] for step in steps)
+
+        for execute in (False, True):
+            denied = command | {"operation_id": "coop_" + uuid4().hex, "participants": [limited, reviewer],
+                                "execute": execute}
+            result = client.post(path + "/plan", **denied)
+            assert {key: value for key, value in result.items() if value is not None} == {
+                "status": "manual", "reason": "agent_knowledge_denied", "step_number": 2, "participant_number": 1,
+            }
+            assert client.post(path + "/plan", **denied) == result
+            assert client.submit(path + "/plan", denied | {"goal": "改目标"}).status_code == 409
+
+        conflict = [steps[0], steps[1] | {"agent": limited}]
+        fixed = denied | {"operation_id": "coop_" + uuid4().hex, "fixed": conflict}
+        manual = {"goal": command["goal"], "operation_id": "coop_" + uuid4().hex, "steps": conflict}
+        for response in (client.submit(path + "/plan", fixed), client.submit(path, manual)):
+            assert response.status_code == 403
+            assert response.json() == {"reason": "agent_knowledge_denied", "step_number": 2}
+
+        identity = reporter["agent_id"]
+        config = client.get("/agents/" + identity)["configuration"]
+        for revision, update, status, reason in (
+            (2, {"description": "汇总说明"}, 409, "agent_version_changed"),
+            (4, {"permitted_accounts": ["other_account"]}, 404, "agent_unavailable"),
+        ):
+            change(identity, revision, action="save", configuration=config | update)
+            change(identity, revision + 1, action="publish")
+            for target, body in ((path, manual | {"steps": steps}), (path + "/plan", command | {"fixed": steps})):
+                response = client.submit(target, body | {"operation_id": "coop_" + uuid4().hex})
+                assert response.status_code == status
+                assert response.json() == {"reason": reason, "step_number": 2}
+        assert model.generate_turn.await_count == 3
+        assert not client.get(path)["items"] and not client.get("/tasks")["items"]
 
 
 def test_rollout_limits_reject_new_requests_but_keep_history(

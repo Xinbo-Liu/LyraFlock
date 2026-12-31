@@ -1,4 +1,4 @@
-"""从升级前仅有的会话原消息启动独立新任务，分别检验实际模型输入与最终答复。"""
+"""核对长会话中的原话回读、授权范围、模型输入和最终答复。"""
 
 from dataclasses import replace
 from datetime import timedelta
@@ -39,15 +39,25 @@ from tests.unit.tasks.support import MemoryStore, ScriptModel, ScriptResult, set
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(("turn_count", "code"), [(6, "YT-68431"), (7, "YT-68431"), (14, "LM-57329")])
-async def test_legacy_conversation_agreement_is_available_to_new_task(turn_count: int, code: str) -> None:
+@pytest.mark.parametrize(("turn_count", "statement"), [
+    (6, "请记下本次演练的项目核对码是 {}。"),
+    (7, "请记下本次演练的项目核对码是 {}。"),
+    (14, "请记下本次演练的项目核对码是 {}。"),
+    (6, "请记下本次演练的项目核对码是 {}。记住了吗？"),
+    (14, "请记下本次演练的项目核对码是 {}。记住了吗？"),
+    (14, "本次演练的项目核对码 {}。"),
+    (14, "本次演练的项目核对码是 {}，记住了吗？"),
+    (14, "请记下本次演练的项目核对码是 {}\n记住了吗？"),
+])
+async def test_conversation_agreement_is_available_to_new_task(turn_count: int, statement: str) -> None:
     """模型桩只在真正看到原值时作答；相同归属的另一个会话不能取回该值。"""
     backend, task_store = InMemoryConversationStore(), MemoryStore()
     now = now_utc()
+    code = "LM-57329" if turn_count == 14 else "YT-68431"
     original = _stored_conversation("conversation_with_agreement")
     empty = _stored_conversation("conversation_without_agreement")
     for index in range(turn_count):
-        text = f"请记下本次演练的项目核对码是 {code}。" if index == 0 else f"补充第 {index} 项会议安排。"
+        text = statement.format(code) if index == 0 else f"补充第 {index} 项会议安排。"
         user_message = _stored_user_message(f"user_{index}", text)
         assistant_message = _stored_assistant_message(f"assistant_{index}", "已收到。")
         time = now - timedelta(seconds=2 * (turn_count - index))
@@ -85,6 +95,22 @@ async def test_legacy_conversation_agreement_is_available_to_new_task(turn_count
             assert result.result.text == expected
     finally:
         await tasks.aclose()
+
+
+@pytest.mark.anyio
+async def test_identifier_candidates_exclude_questions_hypotheses_and_quotations() -> None:
+    conversation = _stored_conversation("conversation_identifiers")
+    conversation.messages.extend(_stored_user_message(str(i), text) for i, text in enumerate((
+        "本次演练的项目核对码是 LM-100 吗？",
+        "假如需要复核，本次演练的项目核对码 LM-200，怎么办？",
+        "“本次演练的项目核对码 LM-300”是什么意思？",
+        "示例：本次演练的项目核对码 LM-400。",
+    )))
+    backend = InMemoryConversationStore()
+    await _add_test_conversation(backend, conversation)
+    assert not await _async_test_store(backend).recall_user_agreements(
+        authorization_space_ref=conversation.authorization_space_ref, conversation_id=conversation.conversation_id,
+        query="本次演练的项目核对码是什么？")
 
 
 @pytest.mark.anyio

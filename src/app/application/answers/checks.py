@@ -15,7 +15,7 @@ from agent_contracts.tasks.models import (
 from app.application.answers.citations import contains_direct_quote
 from app.application.answers.quantities import checked_quote_display
 from app.application.answers.source_statements import evidence_statements
-from app.policies.markdown_output import markdown_literal
+from app.policies.markdown_output import markdown_append_separator, markdown_literal, markdown_paragraph_texts
 
 
 def _contains_name(text: str, name: str) -> bool:
@@ -61,10 +61,33 @@ def verify_checks(
     return None
 
 
-def check_gap(checks: tuple[AnswerCheck, ...]) -> str:
-    """仅披露实际提交但没有可核依据的事项。"""
-    missing = [item.name for item in checks if not item.quotes]
+def omitted_checks(scope: tuple[str, ...], checks: tuple[AnswerCheck, ...]) -> tuple[str, ...]:
+    """仅按明确登记的事项核对范围。引文里出现同名文字不代表已回答该项。"""
+    declared = {item.name for item in checks}
+    return tuple(name for name in scope if name not in declared)
+
+
+def check_gap(checks: tuple[AnswerCheck, ...], omitted: tuple[str, ...] = ()) -> str:
+    """合并本次明确缺证及改稿漏列的事项，保留各自的声明顺序。"""
+    missing = [*(item.name for item in checks if not item.quotes), *omitted]
     return "尚未核实" + "、".join(missing) + "。" if missing else ""
+
+
+def with_check_notes(body: str, *, scope: tuple[str, ...], gap: str, document: bool) -> str:
+    """将报告范围及缺项放入可见正文。文档使用列表，避免改变已确认的自然段数。"""
+    notes = []
+    if scope and (document or len(scope) > 1):
+        notes.append("核查范围包括" + "、".join(scope) + "。")
+    if gap:
+        notes.append(gap)
+    if not notes:
+        return body
+    existing = markdown_paragraph_texts(body)
+    added = [text for item in notes if (text := markdown_literal(item)) not in existing]
+    if not added:
+        return body
+    extra = "\n".join("- " + text for text in added) if document else "\n\n".join(added)
+    return body + markdown_append_separator(body) + extra
 
 
 def cited_quote_body(

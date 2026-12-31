@@ -8,13 +8,18 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from app.application.agents.defaults import INITIAL_AGENTS
 from app.application.agents.directory import AgentError
+from app.application.collaboration.access import CollaborationAccess
 from app.application.collaboration.execution import BranchExecution, permits_document
 from app.application.collaboration.models import GroupRecord
-from app.application.collaboration.scheduler import CollaborationScheduler
+from app.application.collaboration.scheduler import CollaborationScheduler, message
+from app.application.collaboration.service import CollaborationService
 from app.application.collaboration.state import control, evaluate, next_delay
+from app.application.conversation.idempotency import message_idempotency_request_hash
 from app.application.storage_errors import StorageCommitOutcomeUnknown
 from app.application.tasks.errors import TaskDependencyUnavailable
+from app.application.tasks.history import TaskHistoryEntry
 from app.application.tasks.models import TaskOwner, TaskState
 from app.application.tasks.policy import DEFAULT_RUNTIME_CONFIGURATION
 from app.schemas.agents import AgentIdentity
@@ -25,8 +30,9 @@ from app.schemas.collaboration import (
     CollaborationView,
     Interruption,
 )
-from app.schemas.collaboration_message import BranchAddress, BranchReceipt, BranchStage
+from app.schemas.collaboration_message import BranchAddress, BranchReceipt, BranchStage, CollaborationMessage
 from app.schemas.conversation import WorkbenchMessageCreate
+from tests.identity_access_test_support import build_test_workbench_context
 
 pytestmark = pytest.mark.unit
 
@@ -62,9 +68,9 @@ def test_auto_limit_and_no_http_dispatch() -> None:
         WorkbenchMessageCreate.model_validate({"message_text": "提交", "branch": {}, "claim_ref": "fake"})
 
 
-def _group(required: bool = True) -> GroupRecord:
+def _group(required: bool = True, *, steps: list[dict[str, Any]] | None = None) -> GroupRecord:
     """只测试纯转换，数据库委托不参与本测试。"""
-    plan = CollaborationPlan.model_validate({"goal": "汇总", "steps": [
+    plan = CollaborationPlan.model_validate({"goal": "汇总", "steps": steps or [
         step("draft", required=required), step("other"), step("end", "other", "draft"),
     ]})
     now = datetime.now(UTC)
@@ -110,6 +116,67 @@ def test_required_input_blocks_only_dependent_branch() -> None:
     assert record.node("end").state == "ready"
     assert [item.task_ref for item in record.branch("end").sources] == ["task_ok"]
     assert record.branch("end").missing == ["draft"]
+    assert record.branch("end").required_missing
+
+
+def test_skipping_an_unstarted_optional_step_preserves_required_ancestors() -> None:
+    """停止尚未受理的中间步骤，不能替代对上游失败的决定，也不能放开末步交付。"""
+    record = _group(steps=[
+        step("sign"), step("prepare", "sign", required=False), step("enrol"), step("end", "prepare", "enrol"),
+    ])
+    enrol = record.node("enrol")
+    enrol.state, enrol.task_ref, enrol.round_number, enrol.task_revision = "completed", "task_enrol", 1, 2
+    record.node("sign").state = "failed"
+    evaluate(record)
+    assert record.node("prepare").state == "blocked"
+    control(record, CollaborationControl(action="stop_step", step_key="prepare", expected_revision=1))
+    control(record, CollaborationControl(action="skip", step_key="prepare", expected_revision=1, confirm_partial=True))
+    assert record.node("end").state == "blocked"
+    assert record.missing_inputs("end") == {"prepare", "sign"}
+    control(record, CollaborationControl(action="skip", step_key="sign", expected_revision=1, confirm_partial=True))
+    assert record.node("end").state == "ready"
+    branch = record.branch("end")
+    assert branch.required_missing and branch.missing == ["prepare", "sign"]
+    assert [item.task_ref for item in branch.sources] == ["task_enrol"]
+    control(record, CollaborationControl(action="retry", step_key="sign", expected_revision=1))
+    assert record.node("enrol") is enrol and record.node("sign").state == "ready"
+    assert record.node("end").state == "pending" and not record.missing_inputs("end")
+
+
+@pytest.mark.parametrize("required", [False, True])
+def test_inherited_missing_uses_original_step_identity(required: bool) -> None:
+    """同名角色经中间步骤传递缺项，能否交付取决于缺失步骤原有的必需标志。"""
+    record = _group(required)
+    record.step("other").needs = ["draft"]
+    record.step("end").needs = ["other"]
+    record.node("draft").state = "skipped"
+    other = record.node("other")
+    other.state, other.task_ref, other.round_number, other.task_revision = "completed", "task_ok", 2, 7
+    other.missing = ["draft"]
+    branch = record.branch("end")
+    assert branch.missing == ["draft"] and branch.required_missing == required
+    receipt = BranchReceipt(branch=branch, adopted=[], lineage=[])
+    saved = receipt.model_dump(mode="json")
+    restored = BranchExecution.from_receipt(BranchReceipt.model_validate(saved))
+    assert restored and restored.required_missing == required
+    del saved["branch"]["required_missing"]
+    legacy = BranchExecution.from_receipt(BranchReceipt.model_validate(saved))
+    assert legacy and legacy.required_missing
+
+
+def test_legacy_branch_without_gaps_and_dispatch_replay() -> None:
+    """旧回执无缺项时仍可交付。仅新增由计划推导的标记不能改变同一请求的重放身份。"""
+    record = _group()
+    request = message(record, record.step("draft"), "lease_test")
+    raw = request.model_dump(mode="json")
+    del raw["branch"]["required_missing"]
+    legacy = CollaborationMessage.model_validate(raw)
+    branch = BranchExecution.from_receipt(BranchReceipt(branch=legacy.branch, adopted=[], lineage=[]))
+    assert branch and not branch.required_missing
+    inherited = BranchReceipt(branch=legacy.branch, adopted=[], lineage=[], omissions=["步骤 1 · 场地"])
+    restricted = BranchExecution.from_receipt(inherited)
+    assert restricted and restricted.required_missing and restricted.missing == tuple(inherited.omissions)
+    assert message_idempotency_request_hash(legacy) == message_idempotency_request_hash(request)
 
 
 def test_optional_failure_skips_but_revocation_does_not() -> None:
@@ -122,6 +189,50 @@ def test_optional_failure_skips_but_revocation_does_not() -> None:
     branch.reason = "execution_failed"
     evaluate(record)
     assert record.view.missing == ["draft"] and record.node("draft").state == "skipped"
+
+
+@pytest.mark.anyio
+async def test_draft_requires_current_conversation_and_published_history() -> None:
+    """规划和受理共用原授权入口，只有读取受限草稿时加载会话范围并核对正式结果。"""
+    context = build_test_workbench_context("A" * 22)
+    record = _group()
+    record.node("draft").state = "failed"
+    other = record.node("other")
+    other.state, other.task_ref, other.round_number, other.task_revision = "completed", "task_ok", 1, 5
+    evaluate(record)
+    conversations = Mock(prepare_message_execution=AsyncMock(return_value=context))
+    conversations.agent_directory.resolve = AsyncMock(return_value=INITIAL_AGENTS["writing"])
+    now = datetime.now(UTC)
+    tasks = AsyncMock()
+    tasks.get.return_value = SimpleNamespace(
+        conversation_id=record.view.conversation_id, state=TaskState.COMPLETED,
+        round=SimpleNamespace(number=1), revision=5, updated_at=now, receipt=None,
+        result=SimpleNamespace(text="已核对。", partial_reason=None),
+    )
+    access = CollaborationAccess(conversations, tasks, Mock(runtime=None))
+    repository = AsyncMock()
+    repository.get.return_value = record
+    queries = AsyncMock()
+    queries.get_conversation_context.return_value = None
+    service = CollaborationService(Mock(), repository, access, Mock(), queries=queries, mode="manual")
+    assert not (await service.get(context, record.view.conversation_id, record.view.group_ref)).drafts
+    tasks.history_entry.assert_not_awaited()
+    queries.get_conversation_context.return_value = SimpleNamespace(conversation=SimpleNamespace(knowledge_scope=None))
+    tasks.history_entry.return_value = TaskHistoryEntry("已核对。", (), now, state_only=True)
+    assert not (await service.get(context, record.view.conversation_id, record.view.group_ref)).drafts
+    tasks.history_entry.assert_awaited_once()
+    tasks.history_entry.return_value = TaskHistoryEntry("已核对。", (), now)
+    detail = await service.get(context, record.view.conversation_id, record.view.group_ref)
+    assert detail.drafts[0].sources == {"other": "已核对。"}
+
+    # 历史任务可能已完成，但缺项没有必需性记录，不能成为其他组的完整依据。
+    previous = BranchAddress(group_ref="group_" + "d" * 32, key="before", attempt=1)
+    tasks.get.return_value.receipt = BranchReceipt(
+        branch=previous, adopted=[], lineage=[], omissions=["步骤 1 · 场地"],
+    )
+    assert not (await service.get(context, record.view.conversation_id, record.view.group_ref)).drafts
+    previous.required_missing = False
+    assert (await service.get(context, record.view.conversation_id, record.view.group_ref)).drafts
 
 
 @pytest.mark.parametrize("reason", ["membership_revoked", "grant_expired", "dependency_unavailable"])

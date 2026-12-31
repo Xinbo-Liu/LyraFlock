@@ -11,6 +11,16 @@ it.each([[403, '访问权限'], [503, '稍后刷新']] as const)('非结构化 H
   expect(error).toMatchObject({ status, code: 'REQUEST_FAILED', traceId: '' });
 });
 
+it.each([
+  [403, 'agent_knowledge_denied', '调整资料范围'], [404, 'agent_unavailable', '重新选择'],
+  [409, 'agent_version_changed', '重新读取版本']
+] as const)('协作预检与建组被拒时保留步骤位置和原因 %s %s', async (status, reason, action) => {
+  const error = await responseError(new Response(JSON.stringify({ reason, step_number: 2 }), { status }));
+  expect(error).toMatchObject({ status, code: reason });
+  expect(error.message).toContain('第 2 步');
+  expect(error.message).toContain(action);
+});
+
 it('OCR 模型策略和启停使用独立 PATCH 合同，只序列化各自字段并保留修订', async () => {
   const configuration: OcrPluginConfiguration = { kind: 'ocr', enabled: false, default_model: 'native', models: [
     { model_ref: 'native', enabled: true, parameters: { adapter: 'unlimited', timeout_seconds: 120, max_crops: 4, max_new_tokens: 2048 } },

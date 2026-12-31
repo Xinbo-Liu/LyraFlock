@@ -105,6 +105,11 @@ def test_fan_in_commit_replay_and_branch_retry(
         assert client.get(path)["items"] == [result]
         assert client.submit(group + "/control", {"expected_revision": 1, "action": "retry",
                                                    "step_key": "a"}).status_code == 409
+        stale = plan["steps"][1] | {"agent": {"agent_id": "writing", "version": 2}}
+        rejected = client.submit(group + "/control", {"expected_revision": result["revision"], "action": "revise",
+                                                      "step_key": "b", "replacement": stale})
+        assert rejected.status_code == 409
+        assert rejected.json() == {"reason": "agent_version_changed", "step_number": 2}
         edit = plan["steps"][0] | {"goal": "整理编号d"}
         client.post(group + "/control", expected_revision=result["revision"], action="revise",
                     step_key="a", replacement=edit)
@@ -160,6 +165,7 @@ def test_waiting_branch_survives_restart(
         waiting = _await(client, group, _done)
         assert waiting["plan"]["mode"] == mode
         assert [node["state"] for node in waiting["nodes"]] == ["waiting", "pending"]
+        assert not waiting.get("drafts")
         ref = waiting["nodes"][0]["task_ref"]
         assert calls == {"ask": 1}
     with runtime.start() as client:
@@ -233,12 +239,27 @@ def test_stop_step_partial_and_whole_group(
         client.post(group + "/control", expected_revision=waiting["revision"], action="stop_step", step_key="a")
         blocked = _await(client, group, _done)
         assert [n["state"] for n in blocked["nodes"]] == ["cancelled", "blocked"]
+        assert not blocked.get("drafts")
         action = {"expected_revision": blocked["revision"], "action": "skip", "step_key": "a"}
         assert client.submit(group + "/control", action).status_code in {400, 422}
         client.post(group + "/control", **action, confirm_partial=True)
         done = _await(client, group, _done)
         assert done["state"] == "partial" and done["missing"] == ["a"]
         assert done["nodes"][-1]["partial"] and partial == [True]
+        assert not done.get("drafts")
+        final = done["nodes"][-1]
+        ref = final["task_ref"]
+        assert final["state"] == "failed" and final["reason"] == "evidence_incomplete"
+        result = client.get("/tasks/" + ref + "/result")
+        assert not result["available_formats"]
+        output = result["outputs"][0]["output_ref"]
+        url = f"{ROOT}/tasks/{ref}/rounds/1/outputs/{output}/download"
+        assert client.http.get(url, params={"format": "md"}).status_code == 409
+        reuse = _plan()
+        reuse["steps"][0]["sources"] = [
+            {"task_ref": ref, "round_number": 1, "revision": final["task_revision"]},
+        ]
+        assert client.submit(path, reuse).status_code == 409
         other = path + "/" + client.post(path, **_plan("b", "c"))["group_ref"]
         active = _await(client, other, _done)
         client.post(other + "/control", expected_revision=active["revision"], action="stop")
@@ -296,6 +317,11 @@ def test_failed_branch_decisions(
         assert not client.get("/tasks?conversation_id=" + conversation + "&active_only=true")["items"]
         if unknown or required:
             assert view["state"] == "waiting" and final["state"] == "blocked" and calls["report"] == 0
+            if required:
+                assert view["drafts"] == [{"key": "report", "sources": {"b": "资料已经整理。"}, "missing": ["a"]}]
+            else:
+                assert not view.get("drafts")
+            assert "drafts" not in client.get(path)["items"][0]
             if unknown:
                 assert node["reason"] == "model_result_unknown" and node["actions"] == ["resume"]
                 control_path = group + "/control"
@@ -304,13 +330,17 @@ def test_failed_branch_decisions(
                 assert client.submit(control_path, body | {"action": "resume"}).status_code in {400, 422}
                 view = client.post(control_path, **body, action="resume", confirm_checked=True)
                 assert view["state"] == "waiting" and calls["a"] == 1
-            client.post(group + "/control", expected_revision=view["revision"], action="retry", step_key="a")
+            retry = client.post(group + "/control", expected_revision=view["revision"], action="retry", step_key="a")
+            assert "drafts" not in retry
             done = _await(client, group, _done)
             assert done["state"] == "completed" and calls == {"a": 2, "b": 1, "report": 1}
+            assert not done.get("drafts")
             assert done["nodes"][1]["task_ref"] == peer["task_ref"]
         else:
             assert view["state"] == "partial" and final["partial"] and final["missing"] == ["a"]
+            assert not view.get("drafts") and final["state"] == "completed"
             final_path = "/tasks/" + final["task_ref"]
+            assert client.get(final_path + "/result")["available_formats"]
             limited = client.get(final_path + "/result")["limitations"]
             assert any("部分交付" in text and "步骤 1 · 写作助手" in text for text in limited)
             for suffix in ("", "/progress"):
@@ -318,3 +348,45 @@ def test_failed_branch_decisions(
                 assert info["omissions"] == ["步骤 1 · 写作助手"]
                 assert set(info) == {"attempt", "group_ref", "key", "omissions"}
             assert calls == {"a": 1, "b": 1, "report": 1}
+
+
+@pytest.mark.parametrize("agent", ["writing", "report"])
+def test_blocked_draft_rechecks_source_and_receiver(
+    agent: str, tmp_path: Path, postgres_test_databases: dict[str, PostgresDatabase], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """补答等待不产生草稿。确认停止单步后仅展示直接来源，任一角色撤权立即收回。"""
+    model = isolate_task_dependencies(monkeypatch)
+
+    async def answer(request: ModelRequest) -> ModelTurn:
+        """非依赖分支有不同内容，便于发现跨分支泄漏。"""
+        goal = request.messages[-1].content_text
+        if goal == "整理编号a":
+            return task_ask_user_turn(TaskAskUser(question="采用哪个版本？"))
+        return await task_answer_turn(request, TaskFinish(answer="已核对。" if goal == "整理编号b" else "另一个项目。"))
+
+    model.generate_turn.side_effect = answer
+    runtime = WorkbenchRuntime(tmp_path, postgres_test_databases)
+    with runtime.start() as client:
+        path = f"/conversations/{client.create()}/collaborations"
+        plan = _plan("a", "b", "c")
+        plan["steps"][-1]["needs"] = ["a", "b"]
+        group = path + "/" + client.post(path, **plan)["group_ref"]
+        waiting = _await(client, group, _done)
+        assert not waiting.get("drafts") and waiting["nodes"][1]["state"] == "completed"
+        client.post(group + "/control", expected_revision=waiting["revision"], action="stop_step", step_key="a")
+        blocked = _await(client, group, _done)
+        assert blocked["drafts"] == [{"key": "report", "sources": {"b": "已核对。"}, "missing": ["a"]}]
+        assert client.get(group) == blocked and client.get(path)["items"][0]["revision"] == blocked["revision"]
+        if agent == "writing":
+            client.post(group + "/control", expected_revision=blocked["revision"],
+                        action="skip", step_key="a", confirm_partial=True)
+            limited = _await(client, group, _done)
+            assert limited["state"] == "partial" and limited["drafts"] == blocked["drafts"]
+            assert limited["nodes"][-1]["reason"] == "evidence_incomplete"
+            blocked = limited
+        response = client.http.put(ROOT + "/agents/" + agent, headers=client.headers,
+                                   json={"action": "disable", "expected_revision": 1})
+        assert response.status_code == 200
+        revoked = client.get(group)
+        assert not revoked.get("drafts") and revoked["revision"] == blocked["revision"]
+        assert model.generate_turn.await_count == (4 if agent == "writing" else 3)

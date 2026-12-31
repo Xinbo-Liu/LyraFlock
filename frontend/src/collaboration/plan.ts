@@ -22,10 +22,12 @@ const explanations: Record<string, string> = {
   retrying_admission: '服务暂时不可用，正在核对原提交。', user_input: '请到对话里回答这一步的追问。',
   user_cancelled: '已停止。可重试，或确认缩小交付范围。', confirmed_partial: '你已确认缺少此项时继续。',
   dependency_blocked: '请先处理未完成的前置步骤。', authorization_revoked: '当前已无权使用相关资料或智能体，请核对并调整。',
+  evidence_incomplete: '依据不足，当前结果仅供核对，不能下载或用作后续输入。请先补齐缺失的资料或步骤。',
   membership_revoked: '账号或组织权限发生变化，已暂停派发。', grant_expired: '原委托已到期，请核对计划后重新发起。',
   dependency_unavailable: '暂时无法核对服务状态，请检查可用性和原任务进度。',
   collaboration_input_changed: '前置结果有更新，请调整引用。', collaboration_input_unavailable: '前置结果超出本步可用范围或权限已变化。',
   collaboration_input_too_large: '合并内容过长，请减少输入或分步整理。', agent_version_changed: '智能体已有更新，请确认新版。',
+  agent_knowledge_denied: '本步无法使用所选资料，请调整资料范围或更换参与者。',
   agent_unavailable: '智能体已不可用，请重新选择。', operation_checked: '已核实原调用结果，尚未重新执行。',
   model_configuration_unavailable: '原模型配置已变化，请检查模型档位。', upload_import_failed: '原文件无法处理，请更换原件。',
   deadline_exhausted: '本轮时间已用完，请缩小任务范围。', model_calls_exhausted: '本轮模型调用次数已用完。',
@@ -50,8 +52,8 @@ export function newStep(steps: DraftStep[], card: AgentCard, goal = ''): DraftSt
 export function validPlan(goal: string, steps: DraftStep[], agents: AgentCard[]) {
   if (!goal.trim()) return '请输入希望交付的成果。';
   if (!steps.length || steps.some(step => !step.goal.trim())) return '请为每一步填写任务。';
-  if (steps.some(step => !agents.some(a => a.agent_id === step.agent.agent_id && a.published_version === step.agent.version)))
-    return '有智能体已更新或不可用，请重新选择。';
+  const stale = steps.findIndex(step => !agents.some(a => a.agent_id === step.agent.agent_id && a.published_version === step.agent.version));
+  if (stale !== -1) return `第 ${stale + 1} 步的智能体已更新或不可用，请重新选择。`;
   const known = new Set(steps.map(step => step.key));
   if (known.size !== steps.length || steps.some(step => step.needs?.some(key => !known.has(key))))
     return '存在重复或无效的步骤引用。';
@@ -73,6 +75,30 @@ export function fileName(item: StagedFile) {
   return item.file ? item.file.name : item.filename;
 }
 
+function submissionStep(step: CollaborationStep, refs: Set<string>): CollaborationStep {
+  return { ...step, goal: step.goal.trim(), attachment_refs: [...refs] };
+}
+
+/** 本地文件与预览原件可能指向同一份上传回执。仅在当前会话内合并。 */
+export function attachmentRef(conversation: string, file: StagedFile, uploaded: Map<string, string>) {
+  return file.uploaded?.conversationId === conversation ? file.uploaded.attachmentRef : uploaded.get(conversation + '/' + file.key);
+}
+
+/** 预览与提交按同一组实际附件比较。尚未上传的文件视为新增输入。 */
+export function previewKey(goal: string, steps: DraftStep[], resolve?: (key: string) => string | undefined) {
+  const ready = [];
+  for (const { fileKeys, ...step } of steps) {
+    const refs = new Set(step.attachment_refs);
+    for (const key of fileKeys ?? []) {
+      const ref = resolve?.(key);
+      if (!ref) return undefined;
+      refs.add(ref);
+    }
+    ready.push(submissionStep(step, refs));
+  }
+  return JSON.stringify([goal.trim(), ready]);
+}
+
 /** 本地文件只有显式分配给某一步才上传。一次操作内按文件键复用，原会话附件不能跨会话。 */
 export async function prepareSteps(client: BusinessWorkbenchApiClient, conversation: string, drafts: DraftStep[],
   files: StagedFile[], uploaded: Map<string, string>, signal: AbortSignal): Promise<CollaborationCreate['steps']> {
@@ -83,17 +109,16 @@ export async function prepareSteps(client: BusinessWorkbenchApiClient, conversat
       signal.throwIfAborted();
       const entry = files.find(file => file.key === key);
       if (!entry) throw new Error('已选择的附件不在当前草稿中，请重新选择。');
-      const cacheKey = conversation + '/' + key;
-      let ref = entry.uploaded?.conversationId === conversation ? entry.uploaded.attachmentRef : uploaded.get(cacheKey);
+      let ref = attachmentRef(conversation, entry, uploaded);
       if (!ref) {
         const issue = await firstAttachmentIssue([entry]);
         if (issue || !entry.file) throw new Error(issue?.message || '请在原会话使用附件。');
         ref = await client.uploadAttachment(conversation, entry.file, key, signal);
-        uploaded.set(cacheKey, ref);
+        uploaded.set(conversation + '/' + key, ref);
       }
       refs.add(ref);
     }
-    result.push({ ...step, goal: step.goal.trim(), attachment_refs: [...refs] });
+    result.push(submissionStep(step, refs));
   }
   return result;
 }

@@ -7,7 +7,7 @@ from hashlib import sha256
 from agent_contracts.runtime.execution_dispatch import ExternalCallDispatch
 from agent_runtime.errors import ModelInputTooLarge, ModelNotDispatched, ModelResponseInvalid, ModelUnavailable
 from app.application.agents.directory import AgentActor, AgentError
-from app.application.collaboration.access import CollaborationAccess
+from app.application.collaboration.access import CollaborationAccess, CollaborationStepError
 from app.application.collaboration.inputs import check_source
 from app.application.collaboration.planning_model import PlanningJournal, PlanningKey, PlanningModel
 from app.application.collaboration.proposal import Candidate, build_request, to_plan
@@ -21,13 +21,14 @@ from app.application.tasks.authorization import task_identity_reference, task_ow
 from app.application.tasks.errors import TaskAuthorizationDenied, TaskDependencyUnavailable
 from app.schemas.agents import AgentChoice
 from app.schemas.context import TrustedContext
-from app.schemas.planning import PlanningRequest, PlanningResult
+from app.schemas.planning import PLANNING_CANDIDATE_LIMIT, PlanningRequest, PlanningResult
 
 
 class AutomaticPlanner:
     """每次发起至多一次无工具调用，已确认的历史计划按原操作读取，模型不可递归创建任务。"""
 
     def __init__(self, journal: PlanningJournal, access: CollaborationAccess, model: PlanningModel) -> None:
+        """台账记录每次规划，派发前后共用同一套访问校验。"""
         self._journal = journal
         self._access = access
         self._model = model
@@ -37,8 +38,9 @@ class AutomaticPlanner:
         digest = sha256(json.dumps(command.model_dump(mode="json"), sort_keys=True,
                                    separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
         key = PlanningKey(task_owner(context), conversation, command.operation_id, digest)
-        candidates = await self._candidates(context, command)
+        # 先按步骤核对保留分工，避免目录筛选掩盖具体的版本或选材冲突。
         files = await self._inputs(context, conversation, command)
+        candidates = await self._candidates(context, command)
         result = await self._journal.begin(key)
         if result is None:
             result = await self._generate(key, context, command, candidates, files)
@@ -51,7 +53,7 @@ class AutomaticPlanner:
         if directory is None:
             raise AgentError("collaboration_unavailable", 503)
         explicit = command.participants
-        required = list(explicit) + [step.agent for step in command.fixed]
+        required = explicit or [step.agent for step in command.fixed]
         candidates: list[Candidate] = []
         for card in await directory.catalog(AgentActor.from_context(context)):
             profile = card.published_profile
@@ -64,19 +66,16 @@ class AutomaticPlanner:
                 continue
             attachments = bool(card.published_usage and card.published_usage.allow_attachments)
             candidates.append(Candidate(choice, profile, attachments))
-        if any(choice not in [option.choice for option in candidates] for choice in required):
+        available = [option.choice for option in candidates]
+        if any(choice not in available for choice in required):
             raise AgentError("collaboration_agent_denied", 403)
-        candidates.sort(key=lambda option: (
-            required.index(option.choice) if option.choice in required else len(required),
-            option.profile.name not in command.goal,
-        ))
-        return candidates[:24]
+        candidates.sort(key=lambda c: required.index(c.choice) if c.choice in required else len(required))
+        return candidates
 
     async def _inputs(self, context: TrustedContext, conversation: str, command: PlanningRequest) -> list[str]:
-        """提前验证附件和已完成任务。模型仅看见名称，不读取文件内容或隐式历史。"""
+        """校验保留步骤、已有任务结果和附件。返回供规划使用的文件名，不读取原件正文。"""
         names = []
-        for step in command.fixed:
-            await self._access.validate_step(context, conversation, "auto", step)
+        await self._access.validate_steps(context, conversation, "auto", command.fixed)
         try:
             for source in command.sources:
                 await check_source(self._access.tasks, task_owner(context), conversation, source)
@@ -96,6 +95,9 @@ class AutomaticPlanner:
         """二次授权覆盖模型排队等待。解析或权限失败时不派发任何图内任务。"""
         if not choices:
             return PlanningResult(status="manual", reason="no_candidates")
+        # 超出提案可引用的序号范围时，请用户限定参与者，保留完整的候选选择权。
+        if len(choices) > PLANNING_CANDIDATE_LIMIT:
+            return PlanningResult(status="manual", reason="plan_too_large")
         sent = False
 
         async def register(call: ExternalCallDispatch) -> None:
@@ -104,10 +106,10 @@ class AutomaticPlanner:
             await self._access.authorization.snapshot(key.owner, {
                 "identity_ref": task_identity_reference(context), "trace_id": context.trace_id,
             })
-            if await self._candidates(context, command) != choices:
-                raise AgentError("agent_version_changed")
             if await self._inputs(context, key.conversation, command) != files:
                 raise AgentError("collaboration_attachment_unavailable")
+            if await self._candidates(context, command) != choices:
+                raise AgentError("agent_version_changed")
             await self._journal.dispatch(key, call)
             sent = True
 
@@ -117,9 +119,16 @@ class AutomaticPlanner:
                                        partial(self._journal.record_usage, key))
             result = to_plan(command, choices, turn)
             if result.plan is not None:
-                for step in result.plan.steps:
-                    await self._access.validate_step(context, key.conversation, "auto", step)
+                await self._access.validate_steps(context, key.conversation, "auto", result.plan.steps)
             return result
+        except CollaborationStepError as error:
+            # 同号重传可能发生在目录变更之后。只保存步骤和请求名单中的位置，不缓存名称或绑定。
+            participant = command.participants.index(error.agent) + 1 if error.agent in command.participants else None
+            return PlanningResult(
+                status="manual",
+                reason="agent_knowledge_denied" if error.reason == "agent_knowledge_denied" else "agent_changed",
+                step_number=error.step_number, participant_number=participant,
+            )
         except (AgentError, TaskAuthorizationDenied):
             return PlanningResult(status="manual", reason="agent_changed")
         except (ModelConfigurationConflict, ModelConfigurationInvalid, ModelConfigurationUnavailable):

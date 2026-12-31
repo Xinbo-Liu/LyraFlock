@@ -146,6 +146,12 @@ class CollaborationNode(StrictSchema):
     partial: bool = False
     omissions: list[AgentName] = Field(default_factory=list, max_length=64)
 
+    def result_version(self) -> ResultVersion | None:
+        """已完成节点提供待读取的精确版本，当前可见性和正文须由原任务另行核验。"""
+        if self.state != "completed" or not self.task_ref or not self.round_number or not self.task_revision:
+            return None
+        return ResultVersion(task_ref=self.task_ref, round_number=self.round_number, revision=self.task_revision)
+
 
 class CollaborationView(StrictSchema):
     """完整展示授权范围内的用户计划与版本链。正文仍经原任务读取接口实时授权。"""
@@ -161,6 +167,20 @@ class CollaborationView(StrictSchema):
     missing: list[StepKey] = Field(default_factory=list)
     can_stop: bool = False
     interruption: Interruption | None = None
+
+
+class CollaborationDraft(StrictSchema):
+    """末步受阻时的只读材料，来源键指向本次组修订中已核对的节点和任务版本。"""
+
+    key: StepKey
+    sources: dict[StepKey, str] = Field(min_length=1, max_length=7)
+    missing: list[StepKey] = Field(min_length=1, max_length=7)
+
+
+class CollaborationDetail(CollaborationView):
+    """仅单组详情可包含现场核权的草稿。目录与持久图均使用不含正文的 CollaborationView。"""
+
+    drafts: list[CollaborationDraft] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class CollaborationPage(StrictSchema):

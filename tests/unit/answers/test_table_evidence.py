@@ -8,8 +8,10 @@ from pydantic import JsonValue
 
 from agent_contracts.knowledge.table import TABLE_ROW_SCHEMA_V1, table_row_bytes_v1
 from agent_contracts.knowledge.table_reading import parsed_table_row_reading_v1
+from agent_contracts.runtime.native_model import ModelTurn
 from agent_contracts.tasks.models import TaskFinish, TaskObservation
 from agent_contracts.tasks.sources import EvidenceSourceBinding
+from agent_runtime.state import RuntimeLimits
 from app.application.answers.citations import quote_body
 from app.application.answers.table_evidence import TableSelection, read_rows, selected_cells
 from app.application.tasks.answer_validation import validate_task_answer
@@ -17,7 +19,7 @@ from app.application.tasks.models import TaskState
 from app.application.tasks.ports import TaskToolContext
 from tests.unit.knowledge_base.agent_tools.query_support import _dependency_group, _Query
 from tests.unit.knowledge_base.agent_tools.reading_support import _setup, _workbook
-from tests.unit.tasks.support import CITATION, ScriptModel, Tool, native_tool_turn, setup_run
+from tests.unit.tasks.support import CITATION, ScriptModel, Tool, native_assistant_turn, native_tool_turn, setup_run
 
 
 def _frame(*, unit: str = "厘米", merged: bool = False) -> dict[str, object]:
@@ -31,6 +33,27 @@ def _frame(*, unit: str = "厘米", merged: bool = False) -> dict[str, object]:
                   ["B7", "20" + unit, None, "General", False, 1, 1],
                   ["C7", "20" + unit, None, "General", False, 1, 2 if merged else 1]],
     }
+
+
+def _station_frame(first_duration: str = "预计时长（秒）", *, row: int = 7) -> dict[str, object]:
+    """生成同一张表中时长只在表头标明单位的测站原行。"""
+    names = ("编号", first_duration, "采样时长（秒）", "保存位置")
+    values = {7: ("YS-51", "25", "18", "东站"), 8: ("YS-52", "30", "21", "西站")}[row]
+    return {
+        **_frame(), "column_end": 4, "row_start": row, "row_end": row,
+        "headers": [[f"{letter}2", title, None, "General", False, 1, 1]
+                    for letter, title in zip("ABCD", names, strict=True)],
+        "cells": [[f"{letter}{row}", value, None, "General", False, 1, 1]
+                  for letter, value in zip("ABCD", values, strict=True)],
+    }
+
+
+def _selection_turn(columns: str) -> ModelTurn:
+    """按同一原行的列字母生成带独立调用号的选格请求。"""
+    return native_tool_turn(("task.prepare_answer", {"rows": [{
+        "citation_id": "C1", "columns": [x + "2" for x in columns],
+        "cells": ["A7", *(x + "7" for x in columns)],
+    }]}))
 
 
 def _record(*, merged: bool = False, frame: dict[str, object] | None = None) -> TaskObservation:
@@ -65,17 +88,22 @@ async def test_verified_row_excludes_the_equal_value_in_another_column(tool: str
                                                 is_root=True)
     assert result and not issues and result.partial_reason is None
     assert result.direct_quotes == chosen and "B7" not in result.text and "[^1]" in result.text
-    subset, issues = await validate_task_answer(finish, observations=observed, user_statements=("YS-51 的读数",),
-                                                is_root=True)
-    assert subset and not issues and subset.partial_reason == "evidence_incomplete"
-    assert subset.direct_quotes == chosen and "B7" not in subset.text
-    assert "B2" in subset.text and "C2" in subset.text
+    for question in ("YS-51 的读数", "YS-51 的宽度"):
+        subset, issues = await validate_task_answer(
+            finish, observations=observed, user_statements=(question,), is_root=True)
+        assert subset and not issues and subset.partial_reason == "evidence_incomplete"
+        assert subset.direct_quotes == chosen and "B7" not in subset.text
+        assert "B2" in subset.text and "C2" in subset.text
+    wrong, issues = await validate_task_answer(
+        finish, observations=observed, user_statements=("YS-51 的宽度",), is_root=True,
+        table_selections=(TableSelection(ref, ("A7", "C7"), ("B2",)),))
+    assert not wrong and issues[0].code == "table_field_mismatch"
     all_cells = selected_cells((TableSelection(ref, ("A7", "B7", "C7")),), observed)
     whole, issues = await validate_task_answer(
         replace(finish, answer=quote_body(all_cells), direct_quotes=all_cells),
         observations=observed, user_statements=("YS-51 的读数",), is_root=True)
-    assert whole and not issues and whole.partial_reason == subset.partial_reason
-    for field, bad in (("field", "YS-51 的宽度"), ("field", "YS-51 的 B7"), ("field", "YS-51 的 B2"),
+    assert whole and not issues and whole.partial_reason == "evidence_incomplete"
+    for field, bad in (("field", "YS-51 的宽度 B7"), ("field", "YS-51 的 B7"), ("field", "YS-51 的 B2"),
                        ("subject", "YS-512 的高度"), ("unit", "YS-51 的高度多少克")):
         value, issues = await validate_task_answer(finish, observations=observed, user_statements=(bad,), is_root=True)
         assert not value and issues[0].code == f"table_{field}_mismatch"
@@ -103,13 +131,18 @@ def test_cell_selection_refuses_changed_incomplete_or_merged_sources() -> None:
 
 
 @pytest.mark.anyio
-async def test_agent_chooses_the_row_and_host_resolves_exact_cells_in_one_step() -> None:
+async def test_complete_row_needs_no_additional_review() -> None:
+    """采用全部非空原格时，完成取证后直接排版。"""
     async def read(_: TaskToolContext) -> TaskObservation:
-        return _record()
+        frame = _frame()
+        cells = frame["cells"]
+        assert isinstance(cells, list)
+        cells[1][1] = ""
+        return _record(frame=frame)
 
     model = ScriptModel(native_tool_turn(("knowledge.search", {})),
                         native_tool_turn(("task.prepare_answer", {
-                            "rows": [{"citation_id": "C1", "cells": ["A7", "C7"]}],
+                            "rows": [{"citation_id": "C1", "columns": ["C2"], "cells": ["A7", "C7"]}],
                         })))
     runner, store, _, _, run = await setup_run(model, tool=Tool(read))
     result = await runner.run(store._save_run(run.model_copy(update={"goal": "YS-51 的高度有多少？"})))
@@ -119,6 +152,7 @@ async def test_agent_chooses_the_row_and_host_resolves_exact_cells_in_one_step()
     schema = next(json.loads(item.parameters_json) for item in model.requests[-1].tools
                   if item.tool_ref == "task.prepare_answer")
     assert schema["$defs"]["TableSelection"]["properties"]["citation_id"]["enum"] == ["C1"]
+    assert "columns" in schema["$defs"]["TableSelection"]["required"]
     assert not {"direct_quotes", "citation_ids", "body_complete", "checks"}.intersection(schema["properties"])
     document = next(item for item in model.requests[-1].tools if item.tool_ref == "task.prepare_document")
     assert "reuse_document" not in document.parameters_json
@@ -136,11 +170,12 @@ async def test_selected_units_must_come_from_the_requested_column() -> None:
     observed = (_record(frame=frame),)
     chosen = selected_cells((TableSelection("C1", ("A7", "B7", "C7")),), observed)
     finish = TaskFinish(answer=quote_body(chosen), citation_ids=("C1",), direct_quotes=chosen)
-    for unit, accepted in (("厘米", False), ("克", True)):
+    for field, unit, accepted in (("质量", "厘米", False), ("质量", "克", True), ("B2", "厘米", False),
+                                  ("B7", "克", True), ("C7", "克", False)):
         result, issues = await validate_task_answer(
-            finish, observations=observed, is_root=True, user_statements=(f"YS-51 的质量多少{unit}？",))
+            finish, observations=observed, is_root=True, user_statements=(f"YS-51 的{field}多少{unit}？",))
         if accepted:
-            assert result and not issues
+            assert result and not issues and result.partial_reason is None
         else:
             assert not result and issues[0].code == "table_unit_mismatch"
 
@@ -165,10 +200,14 @@ async def test_reread_new_id_does_not_change_the_selection(corrected: bool, extr
 
     model = ScriptModel(
         native_tool_turn(("knowledge.search", {})),
-        native_tool_turn(("task.prepare_answer", {"rows": [{"citation_id": "C1", "cells": ["B7", "C7"]}]})),
+        native_tool_turn(("task.prepare_answer", {
+            "rows": [{"citation_id": "C1", "columns": ["C2"], "cells": ["B7", "C7"]}]})),
         native_tool_turn(("knowledge.search", {"query": "YS-51"})),
         native_tool_turn(("task.prepare_answer", {
-            "rows": [{"citation_id": "C2", "cells": ["A7", "C7"] if corrected else ["C7", "B7"]}]})),
+            "rows": [{"citation_id": "C2", "columns": ["C2"],
+                      "cells": ["A7", "C7"] if corrected else ["C7", "B7"]}]})),
+        native_tool_turn(("task.prepare_answer", {
+            "rows": [{"citation_id": "C2", "columns": ["C2"], "cells": ["A7", "C7"]}]})),
     )
     runner, store, _, _, run = await setup_run(model, tool=Tool(read))
     result = await runner.run(store._save_run(run.model_copy(update={"goal": "YS-51 的高度"})))
@@ -177,62 +216,246 @@ async def test_reread_new_id_does_not_change_the_selection(corrected: bool, extr
         assert result.result.direct_quotes[1].text == "A7 · YS-51"
     else:
         assert result.state is TaskState.WAITING_INPUT and result.reason == "repeated_invalid_output"
-    assert len(model.requests) == 4
+    assert len(model.requests) == (5 if corrected else 4)
     feedback = next(m.content_text for m in model.requests[2].messages if "table_subject_mismatch" in m.content_text)
     assert "A7" in feedback and "source_identity" not in feedback
     assert "rows.0.cells" in feedback and "direct_quotes" not in feedback
     assert all(key in feedback for key in ("C1", "B7", "C7"))
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize(("title", "question"), [
+    ("时长（秒）", "YS-51 的采样时长"),
+    ("预计时长（秒）", "YS-51 的采样时长"),
+    ("预计时长（秒）", "YS-51 只要采样时长，不要预计时长"),
+    ("预计时长（秒）", "YS-51 只要采样时长（秒），不要预计时长（秒）"),
+    ("预计时长（秒）", "YS-51 只要 C7，不要 B7"),
+    ("预计时长（秒）", "YS-51 排除 B2，只查 C2"),
+    ("预计时长（秒）", "YS-51 的采样时长是 18 秒吗？"),
+])
+async def test_agent_can_select_only_the_requested_column(title: str, question: str) -> None:
+    """从模型提交的地址生成答复，未选的邻列即使出现在原问中也不进入结果。"""
+    async def read(_: TaskToolContext) -> TaskObservation:
+        return _record(frame=_station_frame(title))
+
+    model = ScriptModel(native_tool_turn(("knowledge.search", {})), _selection_turn("C"), _selection_turn("C"))
+    runner, store, _, _, run = await setup_run(model, tool=Tool(read))
+    task = await runner.run(store._save_run(run.model_copy(update={"goal": question})))
+    assert task.state is TaskState.COMPLETED and task.result and task.result.partial_reason is None
+    assert [q.text for q in task.result.direct_quotes] == [
+        "A2 · 编号", "A7 · YS-51", "C2 · 采样时长（秒）", "C7 · 18",
+    ]
+    assert "[^1]" in task.result.text and "B7" not in task.result.text and "25" not in task.result.text
+    assert len(model.requests) == 3
+    assert any("尚未交付" in m.content_text for m in model.requests[2].messages)
+    assert any("对象标识格" in m.content_text and "排除" in m.content_text for m in model.requests[1].messages)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("first", [
+    {"cells": ["A7", "C7"]},
+    {"columns": [], "cells": ["A7", "C7"]},
+    {"columns": ["C2", "B2"], "cells": ["A7", "C7"]},
+    {"columns": ["C2", "B2"], "cells": ["A7", "B7"]},
+    {"columns": ["C2", "B2"], "cells": ["A7", "B7", "D7"]},
+    {"columns": ["C2", "B2"], "cells": ["A7", "B7", "C7", "D7"]},
+    {"columns": ["C2", "C2"], "cells": ["A7", "C7"]},
+    {"columns": ["C2", "B8"], "cells": ["A7", "B7", "C7"]},
+])
+async def test_agent_corrects_incomplete_comparison_before_delivery(first: dict[str, JsonValue]) -> None:
+    """首轮漏列、错选、多选或缺少范围时不得交付，纠正同一原行后才能完成。"""
+    async def read(_: TaskToolContext) -> TaskObservation:
+        return _record(frame=_station_frame())
+
+    model = ScriptModel(
+        native_tool_turn(("knowledge.search", {})),
+        native_tool_turn(("task.prepare_answer", {"rows": [{"citation_id": "C1", **first}]})),
+        _selection_turn("BC"), _selection_turn("BC"),
+    )
+    runner, store, _, _, run = await setup_run(model, tool=Tool(read))
+    task = await runner.run(store._save_run(run.model_copy(update={"goal": "比较 YS-51 的采样时长和预计时长"})))
+    assert len(model.requests) == 4
+    assert task.state is TaskState.COMPLETED and task.result and task.result.partial_reason is None
+    assert "C7 · 18" in task.result.text and "B7 · 25" in task.result.text and "D7" not in task.result.text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("goal", "initial", "reviewed"), [
+    ("YS-51 的采样时长和预计时长都要", "C", "BC"),
+    ("YS-51 实际采集用了多少秒，存在哪里？", "BD", "CD"),
+    ("YS-51 只要采样时长，不要预计时长", "BC", "C"),
+])
+async def test_review_can_revise_both_the_scope_and_the_cells(goal: str, initial: str, reviewed: str) -> None:
+    """首次选列与选格一致仍可能误解原问。交付按复核后的完整选择，保留单次检索。"""
+    async def read(_: TaskToolContext) -> TaskObservation:
+        return _record(frame=_station_frame())
+
+    model = ScriptModel(native_tool_turn(("knowledge.search", {})), _selection_turn(initial), _selection_turn(reviewed))
+    runner, store, _, _, run = await setup_run(model, tool=Tool(read))
+    task = await runner.run(store._save_run(run.model_copy(update={"goal": goal})))
+    assert task.state is TaskState.COMPLETED and task.result and len(model.requests) == 3
+    assert [q.text.split(" · ")[0] for q in task.result.direct_quotes] == [
+        x + num for x in "A" + reviewed for num in ("2", "7")]
+    assert any("尚未交付" in m.content_text for m in model.requests[2].messages)
+
+
+@pytest.mark.anyio
+async def test_partial_selection_cannot_finish_when_review_budget_is_exhausted() -> None:
+    """列声明和原格一起遗漏比较项时，不能把尚未复核的选择当作答复。"""
+    async def read(_: TaskToolContext) -> TaskObservation:
+        return _record(frame=_station_frame())
+
+    model = ScriptModel(native_tool_turn(("knowledge.search", {})), _selection_turn("C"))
+    runner, store, _, _, run = await setup_run(model, tool=Tool(read), limits=RuntimeLimits(model_calls=2))
+    task = await runner.run(store._save_run(run.model_copy(update={"goal": "YS-51 的采样时长和预计时长都要"})))
+    assert len(model.requests) == 2 and task.state is TaskState.WAITING_INPUT and task.result is None
+
+
+@pytest.mark.anyio
+async def test_partial_selection_is_not_a_final_answer_or_reusable_prose() -> None:
+    """复核前即使复述完全相同的选格摘录，也不能代替核对原问。"""
+    item = _record(frame=_station_frame())
+
+    async def read(_: TaskToolContext) -> TaskObservation:
+        return item
+
+    body = quote_body(selected_cells((TableSelection("C1", ("A7", "C7")),), (item,)))
+    model = ScriptModel(native_tool_turn(("knowledge.search", {})), _selection_turn("C"),
+                        native_assistant_turn(body), _selection_turn("BC"))
+    runner, store, _, _, run = await setup_run(model, tool=Tool(read))
+    task = await runner.run(store._save_run(run.model_copy(update={"goal": "YS-51 的采样时长和预计时长都要"})))
+    assert task.state is TaskState.COMPLETED and task.result and len(model.requests) == 4
+    assert "B7 · 25" in task.result.text and "C7 · 18" in task.result.text
+    assert any("table_review_required" in m.content_text for m in model.requests[3].messages)
+
+
+@pytest.mark.anyio
+async def test_each_object_uses_its_own_columns_and_footnote() -> None:
+    """两个测站各选一项。保留列声明但换掉任一行的数据格时拒绝交付。"""
+    reader, context, _ = _setup(_workbook([table_row_bytes_v1(_station_frame(row=row)) for row in (7, 8)]))
+    observed = (await reader.execute({}, context),)
+    first, second = (c.citation_id for c in observed[0].citations)
+    selections = (TableSelection(first, ("A7", "C7"), ("C2",)), TableSelection(second, ("A8", "B8"), ("B2",)))
+    quotes = selected_cells(selections, observed)
+    finish = TaskFinish(answer=quote_body(quotes), citation_ids=(first, second), direct_quotes=quotes)
+    explicit = "YS-51 查 C7，YS-52 查 B8"
+    for question in ("YS-51 只查采样时长，YS-52 只查预计时长", explicit):
+        result, issues = await validate_task_answer(
+            finish, observations=observed, user_statements=(question,), is_root=True, table_selections=selections)
+        assert result and not issues and result.partial_reason is None
+        assert [(q.citation_id, q.text) for q in result.direct_quotes] == [
+            (first, "A2 · 编号"), (first, "A7 · YS-51"), (first, "C2 · 采样时长（秒）"), (first, "C7 · 18"),
+            (second, "A2 · 编号"), (second, "A8 · YS-52"), (second, "B2 · 预计时长（秒）"), (second, "B8 · 30"),
+        ]
+        assert "[^1]" in result.text and "[^2]" in result.text and "B7" not in result.text and "C8" not in result.text
+    for index, cells in enumerate((("A7", "B7"), ("A8", "C8"))):
+        swapped = list(selections)
+        swapped[index] = replace(swapped[index], cells=cells)
+        wrong = selected_cells(tuple(swapped), observed)
+        rejected, issues = await validate_task_answer(
+            replace(finish, answer=quote_body(wrong), direct_quotes=wrong),
+            observations=observed, user_statements=(explicit,), is_root=True, table_selections=tuple(swapped))
+        assert not rejected and issues[0].code == "table_field_mismatch" and issues[0].index == index
+    for invalid in (TableSelection(first, ("A7", "B8")), TableSelection(second, ("A7", "B8"))):
+        with pytest.raises(ValueError, match="invalid_table_cell"):
+            selected_cells((invalid,), observed)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("question", "columns"), [
+    ("YS-51 的采样时长和预计时长", ("C2", "B2")),
+    ("YS-51 的采样时长 C7 和预计时长 B2", ()),
+])
+async def test_explicit_comparison_requires_both_cells(question: str, columns: tuple[str, ...]) -> None:
+    """同轮声明的比较项、无选列声明的旧记录所指的真实地址都必须覆盖。"""
+    observed = (_record(frame=_station_frame()),)
+    for cells in (("A7", "B7"), ("A7", "C7"), ("A7", "C7", "B7")):
+        quotes = selected_cells((TableSelection("C1", cells),), observed)
+        finish = TaskFinish(answer=quote_body(quotes), citation_ids=("C1",), direct_quotes=quotes)
+        result, issues = await validate_task_answer(
+            finish, observations=observed, user_statements=(question,), is_root=True,
+            table_selections=(TableSelection("C1", cells, columns),))
+        if len(cells) < 3:
+            assert not result and issues[0].code == "table_field_mismatch"
+        else:
+            assert result and not issues and result.partial_reason is None
+            assert "C7 · 18" in result.text and "B7 · 25" in result.text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("address", ("C7", "C2"))
+@pytest.mark.parametrize("header", (True, False))
+async def test_only_a_real_address_resolves_duplicate_or_missing_headers(address: str, header: bool) -> None:
+    """相同表头须能按数据格或参考格消歧。缺少表头时不能虚构参考格地址。"""
+    frame = _station_frame("采样时长（秒）")
+    if not header:
+        frame["headers"] = []
+    observed = (_record(frame=frame),)
+    question = f"YS-51 的 {address} 是多少？"
+    for choice in ("C7", "B7"):
+        quotes = selected_cells((TableSelection("C1", ("A7", choice)),), observed)
+        finish = TaskFinish(answer=quote_body(quotes), citation_ids=("C1",), direct_quotes=quotes)
+        result, issues = await validate_task_answer(
+            finish, observations=observed, user_statements=(question,), is_root=True)
+        if not header and address == "C2":
+            assert result and not issues and result.partial_reason == "evidence_incomplete"
+            assert "B7" in result.text and "C7" in result.text
+        elif choice == "C7":
+            assert result and not issues and result.partial_reason is None
+            assert "C7 · 18" in result.text and ("C2 · 采样时长（秒）" in result.text) is header
+        else:
+            assert not result and issues[0].code == "table_field_mismatch"
+
 
 @pytest.mark.anyio
 async def test_original_columns_survive_paraphrases_without_lifting_actual_constraints() -> None:
-    """用原始坐标交付，问法不决定摘录能否成立。增选无关列不能消解真冲突。"""
-    frame = _frame()
-    frame["column_end"] = 4
-    cells, headers = frame["cells"], frame["headers"]
-    assert isinstance(cells, list) and isinstance(headers, list)
-    headers[1][1], headers[2][1] = "预计时长（秒）", "采样时长（秒）"
-    cells[1][1], cells[2][1] = "25", "18"
-    headers.append(["D2", "保存位置", None, "General", False, 1, 1])
-    cells.append(["D7", "东站", None, "General", False, 1, 1])
+    """同一摘录允许不同问法。选取全部同名列仍须保留歧义提示。"""
+    frame = _station_frame()
     paraphrase = "YS-51 采集了多久，存在哪里？"
     for selection in (("A7", "C7", "D7"), ("A7", "B7", "C7", "D7")):
         observed = (_record(frame=frame),)
         excerpts = selected_cells((TableSelection("C1", selection),), observed)
         finish = TaskFinish(answer=quote_body(excerpts), citation_ids=("C1",), direct_quotes=excerpts)
-        for question in (paraphrase, "YS-51 的采样时长及保存位置", "YS-51 采样时长(秒)和保存位置",
+        for question in (paraphrase, "YS-51 的采样时长及保存位置", "YS-51 采样时长多少秒？另看 D7",
+                         "YS-51 采样时长(秒)和保存位置",
                          "YS-51 采样时长（秒）及保存位置"):
             result, issues = await validate_task_answer(
                 finish, observations=observed, user_statements=(question,), is_root=True)
             assert result and not issues and result.partial_reason is None
             assert result.direct_quotes == excerpts and any("选列" in note for note in result.limitations)
-        for question, code in (("YS-51 的采样时长多少米？", "unit"), ("YS-51 的预计时长", "field")):
+        for question, code in (("YS-51 的采样时长多少米？", "unit"), ("YS-51 的预计时长 B2", "field")):
             if code == "field" and "B7" in selection:
                 continue
             result, issues = await validate_task_answer(
                 finish, observations=observed, user_statements=(question,), is_root=True)
             assert not result and issues[0].code == f"table_{code}_mismatch"
-    headers[1][1] = headers[2][1]
-    observed = (_record(frame=frame),)
+        result, issues = await validate_task_answer(
+            finish, observations=observed, user_statements=("YS-51 的预计时长",), is_root=True,
+            table_selections=(TableSelection("C1", selection, ("B2",)),))
+        assert not result and issues[0].code == "table_field_mismatch"
+    observed = (_record(frame=_station_frame("采样时长（秒）")),)
     for selection in (("A7", "C7", "D7"), ("A7", "B7", "C7", "D7")):
         excerpts = selected_cells((TableSelection("C1", selection),), observed)
         finish = TaskFinish(answer=quote_body(excerpts), citation_ids=("C1",), direct_quotes=excerpts)
-        result, issues = await validate_task_answer(
-            finish, observations=observed, user_statements=(paraphrase,), is_root=True)
-        assert result and not issues and result.partial_reason == "evidence_incomplete"
-        assert "B2" in result.text and "C2" in result.text
+        scope = tuple(cell[0] + "2" for cell in selection[1:])
+        for columns in ((), scope):
+            result, issues = await validate_task_answer(
+                finish, observations=observed, user_statements=(paraphrase,), is_root=True,
+                table_selections=(TableSelection("C1", selection, columns),))
+            assert result and not issues and result.partial_reason == "evidence_incomplete"
+            assert "B2" in result.text and "C2" in result.text
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(("ref", "cells", "goal", "code", "path"), [
-    ("unknown", ["A7", "C7"], "高度", "table_selection_invalid", "citation_id"),
-    ("C1", ["A7", "C8"], "高度", "table_cell_invalid", "cells"),
-    ("C1", ["A7", "B7"], "高度", "table_field_mismatch", "cells"),
-    ("C1", ["A7", "B7"], "宽度是多少克", "table_unit_mismatch", "cells"),
+@pytest.mark.parametrize(("ref", "column", "cells", "goal", "code", "path"), [
+    ("unknown", "C2", ["A7", "C7"], "高度", "table_selection_invalid", "citation_id"),
+    ("C1", "C2", ["A7", "C8"], "高度", "table_cell_invalid", "cells"),
+    ("C1", "C2", ["A7", "B7"], "高度", "table_field_mismatch", "cells"),
+    ("C1", "C2", ["A7", "B7"], "高度 C7", "table_field_mismatch", "cells"),
+    ("C1", "B2", ["A7", "B7"], "宽度是多少克", "table_unit_mismatch", "cells"),
 ])
 async def test_public_row_feedback_only_addresses_writable_parameters(
-    ref: str, cells: list[JsonValue], goal: str, code: str, path: str,
+    ref: str, column: str, cells: list[JsonValue], goal: str, code: str, path: str,
 ) -> None:
     """在模型可见的下一请求检查参数路径，拒绝把派生引文当成可写输入。"""
     async def read(_: TaskToolContext) -> TaskObservation:
@@ -240,7 +463,8 @@ async def test_public_row_feedback_only_addresses_writable_parameters(
 
     model = ScriptModel(
         native_tool_turn(("knowledge.search", {})),
-        native_tool_turn(("task.prepare_answer", {"rows": [{"citation_id": ref, "cells": cells}]})),
+        native_tool_turn(("task.prepare_answer", {"rows": [{"citation_id": ref, "columns": [column],
+                                                            "cells": cells}]})),
         native_tool_turn(("task.ask_user", {"question": "请确认原表中的列。"})),
     )
     runner, store, _, _, run = await setup_run(model, tool=Tool(read))

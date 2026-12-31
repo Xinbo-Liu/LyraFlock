@@ -328,8 +328,8 @@ def message_idempotency_request_hash(
         payload["attachment_refs"] = request.attachment_refs
     if isinstance(request, WorkbenchMessageCreate):
         if isinstance(request, CollaborationMessage):
-            # 阶段由已保存的计划推导，重启后沿用原有分支幂等键。
-            payload["collaboration"] = request.branch.model_dump(mode="json", exclude={"stage"})
+            # 执行阶段和缺项必需性由服务端按计划推导，不参与请求身份比较。
+            payload["collaboration"] = request.branch.model_dump(mode="json", exclude={"stage", "required_missing"})
         if request.parallel:
             payload["parallel"] = True
         if request.agent is not None:

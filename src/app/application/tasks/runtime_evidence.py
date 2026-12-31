@@ -1,7 +1,7 @@
 """从原轮问答、工具回执和实际派发合同确定可用依据。"""
 
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import cached_property
 from itertools import dropwhile
 
@@ -28,7 +28,7 @@ from app.application.answers.evidence import (
     requires_answer_declaration,
 )
 from app.application.answers.policy import AnswerPolicy, AnswerReview
-from app.application.answers.table_evidence import ReadRow
+from app.application.answers.table_evidence import ReadRow, TableSelection
 from app.application.answers.visual_evidence import visual_readings
 from app.application.auth.task_identity_models import TaskWorkbenchUploadGrant
 from app.application.collaboration.execution import BranchExecution
@@ -37,10 +37,12 @@ from app.application.tasks.control_tool_specs import (
     DOCUMENT_PREPARATION,
     EXPAND_TOOLS,
     PREPARATIONS,
+    TaskAnswerPreparation,
     read_task_answer_declaration,
 )
 from app.application.tasks.delegation import delegation_anchor_ref
 from app.application.tasks.models import QUESTION_OUTCOME, TaskQuestionOutcome, TaskStep
+from app.application.tasks.observation_progress import observation_digest
 from app.application.tasks.observation_references import read_task_observation
 from app.application.tasks.runtime_journal import RuntimeRecord
 from app.application.tasks.upload_questions import (
@@ -59,8 +61,15 @@ NAME_FILTER_GUIDANCE = (
 
 DOCUMENT_DECISION = "document_change_"
 COUNT_SCOPE = DOCUMENT_DECISION + "scope_"
+CHECK_DECISION = "check_change_"
+RESERVED_DECISIONS = (ATTACHMENT_DECISION, DOCUMENT_DECISION, CHECK_DECISION)
 
 TASK_CALL = TypeAdapter(TaskCallTool)
+
+
+def withdrawal_option(step_ref: str) -> str:
+    """将撤回选项绑定到本次工具调用，不暴露内部步骤号。"""
+    return CHECK_DECISION + observation_digest(step_ref)[:40]
 
 
 def catalog_opening(job: RuntimeJob, observations: tuple[TaskObservation, ...]) -> int | None:
@@ -174,6 +183,19 @@ def uses_check_layout(declaration: TaskAnswerDeclaration | None) -> bool:
     return bool(declaration and declaration.checks and declaration.document is None)
 
 
+def prior_preparation(step: TaskStep, receipt: TaskObservation) -> TaskAnswerPreparation:
+    """回读与本次回执对应的声明。无原句的逐项稿退回后，普通转述仍可沿用已选来源。"""
+    call = TASK_CALL.validate_json(step.input_json)
+    if call.tool_ref != receipt.tool_ref:
+        raise ValueError("task_answer_preparation_invalid")
+    preparation = PREPARATIONS[call.tool_ref].validate_json(json.dumps(call.arguments), strict=True)
+    if (receipt.status == "success" and call.tool_ref == "task.prepare_answer" and preparation.checks
+            and preparation.citation_ids and not preparation.direct_quotes):
+        # 自动稿仅能由原句和缺项生成。所选来源没有一句能进入正文时，整份逐项稿必然因未使用来源退回。
+        return replace(preparation, checks=(), scope_revision="")
+    return preparation
+
+
 def selectable_rows(evidence: AnswerEvidence, rows: dict[str, ReadRow | None]) -> dict[str, ReadRow]:
     """工具选项和纠错提示只使用本轮同一批可用原行。"""
     return {key: row for key, row in rows.items() if row is not None and key in evidence.citations
@@ -203,8 +225,18 @@ def visual_selection(call: ToolCall, item: TaskObservation) -> TaskAnswerDeclara
     return TaskAnswerDeclaration(citation_ids=tuple(readings))
 
 
-def answer_preparation(job: RuntimeJob, observations: tuple[TaskObservation, ...]) -> tuple[int, str, bool] | None:
-    """沿成功准备的调用与回执恢复正文和完整标志；校验退回后不沿用旧稿。"""
+@dataclass(frozen=True, slots=True)
+class PreparedAnswer:
+    """已核对调用与回执的同轮答复信息。"""
+
+    receipt_index: int
+    prefix: str
+    complete: bool
+    rows: tuple[TableSelection, ...] = ()
+
+
+def answer_preparation(job: RuntimeJob, observations: tuple[TaskObservation, ...]) -> PreparedAnswer | None:
+    """从同一条成功调用恢复正文、完整标志和选列声明，校验退回后不沿用旧稿。"""
     if job.response_context_json is None:
         return None
     declaration = read_task_answer_declaration(job.response_context_json)
@@ -217,7 +249,7 @@ def answer_preparation(job: RuntimeJob, observations: tuple[TaskObservation, ...
         if (item.observation_ref != record.attempt_ref or item not in observations
                 or visual_selection(record.call, item) != declaration):
             raise RuntimeError("task_answer_preparation_invalid")
-        return len(job.messages) - 1, "", False
+        return PreparedAnswer(len(job.messages) - 1, "", False)
     for index in range(len(job.messages) - 2, job.initial_message_count - 1, -1):
         message = job.messages[index]
         if not any(call.tool_ref in PREPARATIONS for call in message.tool_calls):
@@ -231,7 +263,7 @@ def answer_preparation(job: RuntimeJob, observations: tuple[TaskObservation, ...
             raise RuntimeError("task_answer_preparation_invalid")
         has_body = bool(message.content_text.strip())
         prefix = message.content_text if has_body and not preparation.body_complete else ""
-        return index + 1, prefix, has_body and preparation.body_complete
+        return PreparedAnswer(index + 1, prefix, has_body and preparation.body_complete, preparation.rows)
     return None
 
 
@@ -313,13 +345,60 @@ class RuntimeEvidence:
         return tuple(records)
 
     @cached_property
+    def _user_replies(self) -> tuple[TaskUserInput, ...]:
+        """系统选项只改变相应选择，不作为新的业务原话或下一次改稿的授权。"""
+        return tuple(reply for reply in self.record.run.user_inputs
+                     if not (reply.selected_option_id or "").startswith(RESERVED_DECISIONS))
+
+    @cached_property
     def answers(self) -> AnswerPolicy:
+        """按原问、业务补答和最近的阶段报告构造核验依据。"""
         run = self.record.run
-        choices = (ATTACHMENT_DECISION, DOCUMENT_DECISION)
-        statements = (run.goal, *(reply.answer for reply in run.user_inputs
-                                  if not (reply.selected_option_id or "").startswith(choices)))
+        statements = (run.goal, *(reply.answer for reply in self._user_replies))
         previous = next((q.report for _, q, _ in reversed(self.answered) if q.report is not None), None)
         return AnswerPolicy.from_statements(statements, history=run.metadata.get("history"), previous_report=previous)
+
+    def check_scope(self, job: RuntimeJob, *, withdrawn: bool = False) -> tuple[str, ...]:
+        """按受理顺序恢复本成员的核查范围。withdrawn 仅取上次业务补答后明确撤回的事项。"""
+        names: dict[str, None] = {}
+        removed: dict[str, None] = {}
+        latest = self._user_replies[-1].round_number if self._user_replies else 0
+        parent = delegation_anchor_ref(job)
+        choices = {(reply.round_number, reply.selected_option_id) for reply in self.record.run.user_inputs
+                   if reply.selected_option_id and reply.selected_option_id.startswith(CHECK_DECISION)}
+        if withdrawn and not choices:
+            return ()
+        # 附件范围重置后，只从准备步骤恢复事项名，不复用前一轮的原文。
+        for step in self.record.steps:
+            if (step.parent_step_ref != parent or step.kind != "tool"
+                    or step.state != "completed" or step.result_json is None):
+                continue
+            receipt = self.record.step_observation(step)
+            if receipt.reread_of or receipt.tool_ref not in PREPARATIONS:
+                continue
+            if receipt.status == "success":
+                names.update((item.name, None) for item in prior_preparation(step, receipt).checks)
+            elif (receipt.status == "rejected" and choices
+                  and (step.round_number, withdrawal_option(step.step_ref)) in choices):
+                # 受理补答时已核对选项属于原问题。提议本身不登记引文，也不增加事项。
+                retained = {item.name for item in prior_preparation(step, receipt).checks}
+                if withdrawn and step.round_number > latest:
+                    removed.update((name, None) for name in names if name not in retained)
+                names = {name: None for name in names if name in retained}
+        return tuple(removed if withdrawn else names)
+
+    def scope_revision(self, job: RuntimeJob) -> str | None:
+        """根任务仅可在补答后的首次声明提议调整范围，补答本身不代表用户同意撤回。"""
+        if job.parent_ref is not None or not self._user_replies:
+            return None
+        number = self.record.run.round.number
+        reply = self._user_replies[-1]
+        if reply.round_number != number - 1 or any(
+            step.round_number == number and receipt.status == "success" and receipt.tool_ref in PREPARATIONS
+            for step, receipt in self.record.member_observations(None)
+        ):
+            return None
+        return reply.answer if self.check_scope(job) else None
 
     def answer_requirements(self, job: RuntimeJob) -> AnswerPolicy:
         """成员仅按自身目标选取核查事项，根任务沿用已受理的补答和更正。"""

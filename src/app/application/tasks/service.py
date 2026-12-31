@@ -77,6 +77,14 @@ from app.schemas.time_calibration import TimeCalibrationSnapshot
 type DocumentOrigins = dict[str, tuple[TaskRoundSnapshot, DocumentOutput]]
 
 
+def _delivery_snapshot(guard: TaskReadGuard, snapshot: TaskRoundSnapshot) -> TaskRoundSnapshot:
+    """按本分支受理的缺项约束投影历史成果，不改写已归档的状态或正文。"""
+    result = snapshot.result
+    if result and not result.partial_reason and (receipt := guard.inspected.receipt) and receipt.required_missing:
+        return snapshot.model_copy(update={"result": replace(result, partial_reason="evidence_incomplete")})
+    return snapshot
+
+
 def _published_output(snapshot: TaskRoundSnapshot, output_ref: str) -> TaskOutput:
     """从已发布的终稿或阶段稿按轮内身份选取输出。"""
     if snapshot.result is None or snapshot.result.partial_reason or not (snapshot.state is TaskState.COMPLETED or (
@@ -515,7 +523,7 @@ class TaskService:
                     if not receiver.allows_tool(contribution.spec.tool_ref, service_id):
                         return None
             try:
-                current = await self._store.round_snapshot_authorized(guard, round_number)
+                current = _delivery_snapshot(guard, await self._store.round_snapshot_authorized(guard, round_number))
                 await self._document_origins(guard, current.result.outputs if current.result else ())
             except TaskConflict:
                 if attempt == 2:
@@ -587,7 +595,8 @@ class TaskService:
                 if not isinstance(conversation, str) or guard.inspected.conversation_id != conversation:
                     raise TaskNotFound("document_source_missing")
                 guards[key] = guard
-        rounds = {key: await self._store.round_snapshot_authorized(guard, key[1]) for key, guard in guards.items()}
+        rounds = {key: _delivery_snapshot(guard, await self._store.round_snapshot_authorized(guard, key[1]))
+                  for key, guard in guards.items()}
         origins: DocumentOrigins = {}
         for item in references:
             source = item.source
@@ -605,7 +614,7 @@ class TaskService:
         self, guard: TaskReadGuard, current: TaskRun, snapshot: TaskRoundSnapshot | None,
         response: TaskQuestionResponse | None,
     ) -> PublishedRound:
-        snapshot = snapshot or TaskRoundSnapshot.from_run(current)
+        snapshot = _delivery_snapshot(guard, snapshot or TaskRoundSnapshot.from_run(current))
         documents = await self._document_origins(guard, snapshot.result.outputs if snapshot.result else ())
         return PublishedRound(current, snapshot, response, documents)
 
@@ -628,6 +637,7 @@ class TaskService:
             guard: TaskReadGuard,
         ) -> tuple[TaskRoundSnapshot, TaskRoundSnapshot, MessageOutput | DocumentOutput]:
             _, snapshot, _ = await self._store.read_round_authorized(guard, address.round_number)
+            snapshot = _delivery_snapshot(guard, snapshot)
             output = _published_output(snapshot, address.output_ref)
             if isinstance(output, DocumentReference):
                 origins = await self._document_origins(guard, (output,))
