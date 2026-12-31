@@ -122,10 +122,14 @@ class TaskConversationInteraction:
         if (admission.request.mcp is not None
                 and tuple(admission.request.mcp.plugin_ids) != run.plugin_ids):
             raise TaskConflict("task_mcp_selection_changed")
-        if admission.request.knowledge is None:
+        selection = admission.request.knowledge
+        if selection is None:
             return
+        original = run.knowledge
         scope = None if admission.scope is None else json.loads(admission.scope.canonical_bytes())
-        if (run.source_scope != admission.source_refs
-                or run.knowledge.space_ref != admission.space_ref
-                or run.knowledge.scope_document != scope):
+        # 续答只回传原空间时沿用原模式，不能将 Schema 的缺省 auto 当作用户改选。
+        if (("mode" in selection.model_fields_set and selection.mode != original.mode)
+                or run.source_scope != admission.source_refs
+                or original.space_ref != admission.space_ref
+                or original.scope_document != scope):
             raise TaskConflict("task_source_selection_changed")

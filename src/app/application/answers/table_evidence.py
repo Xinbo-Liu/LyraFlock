@@ -7,7 +7,6 @@ from dataclasses import dataclass, field, replace
 
 from pydantic import JsonValue
 
-from agent_contracts.foundation.numeric import source_decimal_v1
 from agent_contracts.foundation.strict_json import dumps_canonical_json, loads_strict_json
 from agent_contracts.knowledge.analysis import FrozenKnowledgeAnalysisAccessSnapshotV1
 from agent_contracts.knowledge.reauthorization import (
@@ -332,60 +331,6 @@ def _mentioned(value: str, question: str, codes: set[str]) -> bool:
     return bool(value) and value in (codes if identifier_tokens(value) == {value} else question)
 
 
-def _group_subjects(
-    rows: Mapping[str, ReadRow | None], records: list[ReadRow], selections: tuple[TableSelection, ...],
-    question: str, codes: set[str],
-) -> set[str]:
-    """同一区块多行均声明答复列、另选同列唯一标识且原问未点名对象或数据格时，采用这些标识格。"""
-    if len(selections) < 2 or len(records) != len(selections) or any(not s.columns for s in selections):
-        return set()
-
-    def same_section(row: ReadRow) -> bool:
-        # headers 保留表头的原始地址和文字。同表内的不同区块不能只凭列号合并。
-        first, current = records[0].source, row.source
-        return (first.space_ref == current.space_ref and first.source_ref == current.source_ref
-                and first.source_version_ref == current.source_version_ref and first.sheet == current.sheet
-                and records[0].headers == row.headers)
-
-    if not all(same_section(r) for r in records) or len({r.source.row for r in records}) != len(records):
-        return set()
-    subjects: set[str] = set()
-    column = None
-    for selection in selections:
-        answers = {pos[1] for c in selection.columns if (pos := xlsx_cell_origin_v1(c))}
-        extra = {c: pos[1] for c in selection.cells if (pos := xlsx_cell_origin_v1(c)) and pos[1] not in answers}
-        if len(extra) != 1:
-            return set()
-        address, index = extra.popitem()
-        if column is not None and index != column:
-            return set()
-        column = index
-        subjects.add(address)
-    # 已读同表的对象不能因少选一行就丢失。只在已读范围内判断标识值是否唯一。
-    values: set[str] = set()
-    for row in rows.values():
-        if not row or not same_section(row):
-            continue
-        for address, text in row.values.items():
-            if address.casefold() in codes:
-                return set()
-            pos = xlsx_cell_origin_v1(address)
-            if not pos:
-                continue
-            raw = text.partition(" · ")[2].strip()
-            value = raw.casefold()
-            measured = cell_dimensions(raw, row.headers.get(pos[1], ""))
-            if _mentioned(value, question, codes) and not measured:
-                return set()
-            if address in subjects and (measured or source_decimal_v1(raw) is not None):
-                return set()
-            if pos[1] == column:
-                if not value or value in values:
-                    return set()
-                values.add(value)
-    return subjects
-
-
 def review_table(
     decision: TaskAnswerDeclaration, rows: Mapping[str, ReadRow | None], statements: tuple[str, ...],
     calculated_refs: set[str], selections: tuple[TableSelection, ...] = (),
@@ -404,7 +349,6 @@ def review_table(
     coordinates = codes & {literal.partition(" · ")[0].casefold()
                            for record in records for _, literal in record.excerpts}
     separate = _cell_questions(original, coordinates, records) if len(statements) == 1 else {}
-    grouped = set() if object_codes - coordinates else _group_subjects(rows, records, selections, question, codes)
     adopted: list[TaskDirectQuote] = []
     for index, ref in enumerate(decision.citation_ids):
         if ref not in rows:
@@ -428,8 +372,8 @@ def review_table(
         projected = {header.partition(" · ")[0] or cell: cell for cell, header in fields.items()}
         required = {projected[column] for column in scope if column in projected}
         keys = {addr: text.partition(" · ")[2].strip().casefold() for addr, text in row.values.items()}
-        matching = {addr for addr, value in keys.items() if addr not in required
-                    if addr in grouped or _mentioned(value, question, codes)}
+        # 行数和标识唯一性不能证明用户选择了这些对象。共同范围与逐个点名都须有原格对应。
+        matching = {addr for addr, value in keys.items() if addr not in required and _mentioned(value, question, codes)}
         # 原格值恰为坐标形态时仍按对象编号核对。
         positions = coordinates - set(keys.values())
         identifiers = object_codes - positions

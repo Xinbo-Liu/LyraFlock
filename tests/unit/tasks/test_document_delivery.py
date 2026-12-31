@@ -9,6 +9,7 @@ import pytest
 from pydantic import JsonValue
 
 from agent_contracts.runtime.native_model import ModelRequest, ModelTurn, StructuredModelRequest
+from agent_contracts.runtime.tool_catalog import ToolSpec
 from agent_contracts.tasks.models import (
     PUBLIC_ANSWER_TEXT_MAX_CHARS,
     AnswerCheck,
@@ -44,6 +45,7 @@ from app.application.tasks.user import task_result
 from app.policies.markdown_output import document_outline_mismatch, markdown_projection
 from app.schemas.agents import AgentChoice
 from business_workbench.citations import present_task_result
+from knowledge_base.application.agent_tools.tools import knowledge_tool_spec
 from tests.unit.tasks.support import (
     CITATION,
     OWNER,
@@ -52,6 +54,7 @@ from tests.unit.tasks.support import (
     native_assistant_turn,
     native_tool_turn,
     setup_run,
+    source_binding,
     tool_object,
 )
 
@@ -745,6 +748,70 @@ async def test_document_message_cannot_claim_the_documents_sources(message: str,
         assert answer and not issues
     else:
         assert not answer and any(i.field == "document.message" and i.code == "citation_unknown" for i in issues)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("mode, use", [
+    ("auto", "none"), ("required", "none"), ("required", "read"),
+    ("required", "declare"), ("required", "other_authority"), ("required", "cite"),
+])
+async def test_stage_document_respects_required_knowledge(mode: str, use: str) -> None:
+    """阶段稿只有实际使用知识引用才履行必需查证。单独追问仍可受理。"""
+    class Search(Tool):
+        @property
+        def definition(self) -> ToolSpec:
+            return knowledge_tool_spec("search")
+
+    async def read(_: TaskToolContext) -> TaskObservation:
+        return TaskObservation(tool_ref="knowledge.search", status="success", text="已查",
+                               citations=(replace(CITATION, quote="设备保养已登记。"),))
+
+    question = "请确认下次检修日期。"
+    turns = [] if use == "none" else [native_tool_turn(("knowledge.search", {"query": "保养"}))]
+    cite = use in ("cite", "other_authority")
+    body = "# 记录\n\n设备保养已登记。" + ("[^C1]" if cite else "")
+    model = ScriptModel(*turns, native_tool_turn(("task.prepare_document", {
+        "document": {"title": "记录", "headings": [], "counts": []},
+        "citation_ids": ["C1"] if cite or use == "declare" else [],
+        "limitations": ["未取得检修安排。"] if use == "read" else [],
+        "follow_up": question,
+    })), native_assistant_turn(body), native_tool_turn(("task.ask_user", {"question": question})))
+    # 名称相同但未按知识权限执行的调用，不得充当必需的知识查证回执。
+    tool = Tool(read) if use == "other_authority" else Search(read)
+    runner, store, _, _, run = await setup_run(model, tool=tool)
+    scope = source_binding()
+    admitted = run.model_copy(update={
+        "metadata": {**run.metadata, "knowledge_mode": mode, "space_ref": scope.space_ref,
+                     "knowledge_scope": json.loads(scope.scope_json)},
+        "goal": "整理保养记录文件后向我询问检修日期。",
+    })
+    done = await runner.run(store._save_run(admitted))
+    assert tool.calls == len(turns)
+    assert done.state is TaskState.WAITING_INPUT and done.question == question
+    if mode == "auto" or use == "cite":
+        assert done.result and task_result(done).available_formats
+    else:
+        assert not done.result and not task_result(done).available_formats
+
+
+@pytest.mark.anyio
+async def test_required_knowledge_cannot_be_satisfied_by_exporting_a_previous_document() -> None:
+    """旧稿可以保留为历史上下文，单独导出不能替代本轮要求的知识查证。"""
+    original = OutputAddress(task_ref="task_previous", round_number=2, output_ref="out_report")
+    document = DocumentReference(kind="document_reference", title="市场报告",
+                                 output_ref=original.output_ref, source=original)
+    model = ScriptModel(native_tool_turn(("task.prepare_document", {"reuse_document": asdict(original)})),
+                        native_tool_turn(("task.ask_user", {"question": "请确认所需的报告期间。"})))
+    runner, store, _, _, admitted = await setup_run(model)
+    scope = source_binding()
+    metadata: dict[str, JsonValue] = {**admitted.metadata, "knowledge_mode": "required",
+        "space_ref": scope.space_ref, "knowledge_scope": json.loads(scope.scope_json), "history": [
+        {"role": "assistant", "text": "已发布市场报告。", "documents": [asdict(document)]}]}
+    done = await runner.run(store._save_run(admitted.model_copy(update={"metadata": metadata})))
+    spec = next(t for t in model.requests[0].tools if t.tool_ref == "task.prepare_document")
+    assert "reuse_document" not in json.loads(spec.parameters_json)["properties"]
+    assert not any('"documents":' in m.content_text for m in model.requests[0].messages)
+    assert done.state is TaskState.WAITING_INPUT and not done.result
 
 
 def test_existing_document_uses_original_round_without_another_model_body() -> None:

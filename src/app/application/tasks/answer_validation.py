@@ -426,7 +426,8 @@ async def validate_task_answer(
     elif knowledge_unavailable and not knowledge_citation_ids.intersection(selected):
         disclosures = (*disclosures, "本次回答未采用知识库资料。")
     missing_knowledge = knowledge_required and not knowledge_citation_ids.intersection(selected)
-    if missing_knowledge and not decision.follow_up and not (decision.limitations and observations):
+    # 带追问的阶段稿也会发布。未采用必需来源时只能单独追问，或按缺证规则保留受限结果。
+    if missing_knowledge and (decision.follow_up or not (decision.limitations and observations)):
         return None, (TaskValidationIssue(code="knowledge_evidence_required", field="citation_ids",
             message="本次要求使用知识库。请读取并引用可核原文，确实没有依据时说明未核实项，不能用其他来源代替。"),)
     omitted = omitted_checks(check_scope, decision.checks)

@@ -1,5 +1,6 @@
 """验证会话创建准入及消息、独立任务的资料范围，不依赖 PostgreSQL 或模型。"""
 
+import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, Mock
 
@@ -20,11 +21,15 @@ from app.application.conversation.contracts import (
     StoredMessage,
 )
 from app.application.conversation.errors import ConversationServiceError
+from app.application.conversation.finalization import AssistantResponseFinalizer
+from app.application.conversation.idempotency import message_idempotency_request_hash
 from app.application.conversation.knowledge_runtime import KnowledgeConversationRuntime
 from app.application.conversation.service import ConversationService
 from app.application.conversation.task_context import ConversationTaskContextBuilder
+from app.application.conversation.task_flow import ConversationTaskFlow
 from app.application.tasks.authorization import TaskKnowledgeAuthorization, task_owner
-from app.application.tasks.models import ExecutionRound, TaskAttachmentInput, TaskRun
+from app.application.tasks.errors import TaskConflict
+from app.application.tasks.models import ExecutionRound, TaskAttachmentInput, TaskInputReceipt, TaskRun
 from app.application.tasks.policy import TASK_POLICY
 from app.application.tasks.service import TaskService
 from app.schemas.attachments import MessageAttachment
@@ -187,6 +192,81 @@ def test_scope_creation_rejects_client_supplied_space_and_organization() -> None
     for injected in ("space_ref", "knowledge_scope", "organization_context_ref"):
         with pytest.raises(ValidationError):
             ConversationCreateRequest.model_validate({"knowledge_audience_kind": "platform_public", injected: "other"})
+
+
+@pytest.mark.parametrize("kind", ("answer_task", "amend_task"))
+@pytest.mark.parametrize(("original", "selection", "conflict"), [
+    ("auto", {"space_ref": _SPACE, "mode": "required"}, True),
+    ("required", {"space_ref": _SPACE, "mode": "auto"}, True),
+    ("required", {"space_ref": _SPACE, "mode": "required"}, False),
+    ("required", {"space_ref": _SPACE}, False),
+    ("required", None, False),
+])
+async def test_continuation_keeps_original_knowledge_mode(
+    store: AsyncMock, runtime: KnowledgeConversationRuntime, kind: str, original: str,
+    selection: dict[str, str] | None, conflict: bool,
+) -> None:
+    """补答和主动补充均沿用原任务模式。即使空间相同，也不能静默接受不同的显式模式。"""
+    context = build_test_trusted_context(scope_refs=_SCOPES)
+    conversation = StoredConversation("conv_scope", context.authorization_space_ref, "ctxs", "ctxh", "audit")
+    store.get_conversation_context.return_value = StoredConversationContext(conversation)
+    scope = KnowledgeScopeV1(KnowledgeAudienceKind.PLATFORM_PUBLIC, None, use_context="general_assistance")
+    assert isinstance(runtime.query, AsyncMock)
+    runtime.query.resolve_message_scope.return_value = KnowledgeSpaceResolutionV1(scope, _SPACE)
+    tasks = AsyncMock(spec=TaskService)
+    tasks.get.return_value = TaskRun(
+        task_ref="task_one", owner=task_owner(context), request_key="original", input_digest="digest",
+        goal="请核对记录", created_at=_NOW, updated_at=_NOW,
+        round=ExecutionRound(number=1, started_at=_NOW, deadline_at=_NOW + timedelta(seconds=600),
+                             time_calibration=TimeCalibrationSnapshot()),
+        metadata={"conversation_id": conversation.conversation_id,
+                  "knowledge_scope": json.loads(scope.canonical_bytes()),
+                  "space_ref": _SPACE, "knowledge_mode": original},
+    )
+    reply = kind == "answer_task"
+    tasks.answer_input.return_value = TaskInputReceipt(
+        task_ref="task_one", request_key="reply", input_digest="digest",
+        question_step_ref="step_one" if reply else None, answered_round_number=1,
+        accepted_round_number=2, accepted_revision=4)
+    request = ConversationMessageCreate.model_validate({
+        "interaction": {"kind": kind, "task_ref": "task_one", "round_number": 1,
+                        **({"question_step_ref": "step_one", "expected_revision": 3,
+                            "answer": {"text": "本月"}} if reply else {})},
+        **({} if reply else {"message_text": "核对本月"}),
+        **({"knowledge": selection} if selection else {}), "idempotency_key_ref": "reply",
+    })
+    flow = ConversationTaskFlow(
+        ConversationMessageContextService(store, knowledge_runtime=runtime, tasks=tasks),
+        AsyncMock(spec=AssistantResponseFinalizer), tasks, Mock(spec=TaskKnowledgeAuthorization),
+        ConversationTaskContextBuilder(tasks), directory=None)
+    submit = flow.execute(conversation.conversation_id, request, context.trace_id, trusted_context=context,
+                          user_message_id="msg_reply", idempotency_key_ref="reply",
+                          idempotency_request_hash=None, execution_ref="exec_reply")
+    if conflict:
+        with pytest.raises(TaskConflict, match="task_source_selection_changed"):
+            await submit
+        tasks.answer_input.assert_not_awaited()
+    else:
+        await submit
+        tasks.answer_input.assert_awaited_once()
+    runtime.query.resolve_default_scope.assert_not_awaited()
+
+
+def test_continuation_digest_distinguishes_inherited_mode_from_explicit_auto() -> None:
+    """续答省略模式表示继承，不能用同键重放跳过模式校验。新任务仍默认自动检索。"""
+    def digest(continuation: bool, explicit: bool) -> str:
+        request = ConversationMessageCreate.model_validate({
+            "message_text": "继续核查", "idempotency_key_ref": "request",
+            "knowledge": {"space_ref": _SPACE, **({"mode": "auto"} if explicit else {})},
+            **({"interaction": {"kind": "amend_task", "task_ref": "task_one", "round_number": 1}}
+               if continuation else {}),
+        })
+        return message_idempotency_request_hash(request)
+
+    inherited = digest(True, False)
+    assert inherited == "idemh_735c09f8d1d00edaae5418bcbe4331be"
+    assert inherited != digest(True, True)
+    assert digest(False, False) == digest(False, True)
 
 
 @pytest.mark.parametrize("entry", ("message", "task"))

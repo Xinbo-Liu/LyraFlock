@@ -585,6 +585,9 @@ class RuntimeEvidence:
 
     def document_reuse_issue(self, job: RuntimeJob) -> TaskValidationIssue | None:
         """原件不带本步新增的说明。候选展示与提交时按同一组交付约束判断。"""
+        if self.record.run.knowledge.mode == "required":
+            return TaskValidationIssue(code="knowledge_evidence_required", field="reuse_document",
+                message="本次要求采用知识库依据。原件导出不能附上本次核验的引用。")
         if self.document_pending(job) or self.check_scope(job):
             return TaskValidationIssue(code="document_required", field="reuse_document",
                 message="本次文档或核查事项仍需核对，不能直接以历史原件替代。")

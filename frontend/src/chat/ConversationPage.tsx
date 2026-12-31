@@ -176,7 +176,7 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
   const knowledgeLabel = knowledgeDisabled ? '智能体已关闭检索'
     : !bootstrap?.knowledge_configured ? ''
     : knowledge.mode === 'disabled' ? '资料检索已关闭'
-    : sourceCount ? `指定文档 ${sourceCount} 份${knowledgeRestricted ? ' · 仅限绑定范围' : ''}`
+    : sourceCount ? `指定文档 ${sourceCount} 份${knowledge.mode === 'required' ? ' · 须引用资料' : ''}${knowledgeRestricted ? ' · 仅限绑定范围' : ''}`
     : knowledge.space_ref ? (knowledgeRestricted ? '本空间内智能体绑定的可见资料' : '本空间全部可见的已发布资料')
     : knowledgeRestricted ? (knowledge.mode === 'required' ? '需检索智能体绑定的可见资料' : '仅限智能体绑定的可见资料')
     : knowledge.mode === 'required' ? '需检索资料' : '';
