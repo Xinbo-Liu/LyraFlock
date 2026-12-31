@@ -310,7 +310,7 @@ def build_conversation_services(
                                         actor_for=http_message_actor),
             workbench_execution_identity, tasks=task_service,
         )
-        access = CollaborationAccess(conversation, task_service, task_authorization)
+        access = CollaborationAccess(conversation, task_service, task_authorization, active_async_store)
         # 与普通任务共用同一额度。规划只拿模型端口，不持有任务执行器。
         planner = AutomaticPlanner(
             PostgresPlanningJournal(active_store.database), access,

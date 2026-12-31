@@ -22,6 +22,7 @@ const explanations: Record<string, string> = {
   retrying_admission: '服务暂时不可用，正在核对原提交。', user_input: '请到对话里回答这一步的追问。',
   user_cancelled: '已停止。可重试，或确认缩小交付范围。', confirmed_partial: '你已确认缺少此项时继续。',
   dependency_blocked: '请先处理未完成的前置步骤。', authorization_revoked: '当前已无权使用相关资料或智能体，请核对并调整。',
+  evidence_incomplete: '依据不足，当前结果仅供核对，不能下载或用作后续输入。请先补齐缺失的资料或步骤。',
   membership_revoked: '账号或组织权限发生变化，已暂停派发。', grant_expired: '原委托已到期，请核对计划后重新发起。',
   dependency_unavailable: '暂时无法核对服务状态，请检查可用性和原任务进度。',
   collaboration_input_changed: '前置结果有更新，请调整引用。', collaboration_input_unavailable: '前置结果超出本步可用范围或权限已变化。',

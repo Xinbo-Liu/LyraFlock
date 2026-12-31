@@ -19,6 +19,7 @@ from app.schemas.agents import CollaborationMode
 from app.schemas.collaboration import (
     CollaborationControl,
     CollaborationCreate,
+    CollaborationDetail,
     CollaborationNode,
     CollaborationPage,
     CollaborationPlan,
@@ -89,10 +90,17 @@ class CollaborationService:
         self._scheduler.wake()
         return saved.view
 
-    async def get(self, trusted: TrustedContext, conversation: str, group: str) -> CollaborationView:
-        """不返回任务正文，任务卡仍通过带来源授权的任务接口单独读取。"""
+    async def get(self, trusted: TrustedContext, conversation: str, group: str) -> CollaborationDetail:
+        """重查已授权的只读草稿。核权期间组修订变动时，仅返回新状态。"""
         context = await self._access.context(trusted, conversation)
-        return (await self._store.get(task_owner(context), conversation, group)).view
+        owner = task_owner(context)
+        record = await self._store.get(owner, conversation, group)
+        drafts = await self._access.drafts(context, record)
+        if drafts:
+            current = await self._store.get(owner, conversation, group)
+            if current.view.revision != record.view.revision:
+                record, drafts = current, []
+        return CollaborationDetail(**record.view.model_dump(), drafts=drafts)
 
     async def page(self, trusted: TrustedContext, conversation: str, before: str | None = None) -> CollaborationPage:
         """只返回本人会话中的图和计划，上游正文不进入目录。"""

@@ -11,7 +11,6 @@ from app.schemas.collaboration import (
     CollaborationPage,
     CollaborationStep,
     CollaborationView,
-    ResultVersion,
 )
 from app.schemas.collaboration_message import BranchAddress, BranchStage
 from app.schemas.common import StrictSchema
@@ -34,32 +33,54 @@ class GroupRecord(StrictSchema):
         """取得固定的用户计划，不能采用模型自行提交的运行参数。"""
         return next(step for step in self.view.plan.steps if step.key == key)
 
+    def is_delivery(self, key: str) -> bool:
+        """末步由依赖关系决定，步骤名、角色和在列表中的位置均不决定交付权。"""
+        return not any(key in other.needs for other in self.view.plan.steps)
+
+    def requires_missing(self, missing: list[str] | set[str]) -> bool:
+        """按原计划判断直接和继承的缺项，显示标签可能相同或被截短。"""
+        return any(self.step(key).required for key in missing)
+
+    def limited_delivery(self, node: CollaborationNode) -> bool:
+        """已确认缺少必需输入的末步允许结束整组，受限的原任务仍不可当成完整结果。"""
+        return (node.state == "failed" and node.reason == "evidence_incomplete"
+                and self.requires_missing(node.missing) and self.is_delivery(node.key))
+
+    def missing_inputs(self, key: str) -> set[str]:
+        """追溯中断的依赖，不把正在执行或等待补答的节点当作已确定的缺项。"""
+        missing = set(self.node(key).missing)
+        for parent in self.step(key).needs:
+            node = self.node(parent)
+            if node.state == "blocked":
+                missing.update(self.missing_inputs(parent))
+            if node.state in {"failed", "cancelled", "skipped"}:
+                missing.add(parent)
+            missing.update(node.missing)
+        return missing
+
     def branch(self, key: str) -> BranchAddress:
         """只接纳显式选择的完成轮次。可以缺省的输入必须已做出放弃决定。"""
         step = self.step(key)
         versions = {source.task_ref: source for source in step.sources}
-        missing: set[str] = set()
+        missing = self.missing_inputs(key)
         for parent in step.needs:
             node = self.node(parent)
             if node.state == "skipped":
-                missing.add(parent)
-            else:
-                if (node.state != "completed" or node.task_ref is None or node.round_number is None
-                        or node.task_revision is None):
-                    raise ValueError("前置步骤尚未完成")
-                versions[node.task_ref] = ResultVersion(task_ref=node.task_ref, round_number=node.round_number,
-                                                       revision=node.task_revision)
-            missing.update(node.missing)
+                continue
+            version = node.result_version()
+            if version is None:
+                raise ValueError("前置步骤尚未完成")
+            versions[version.task_ref] = version
         labels = [f"步骤 {i} · {item.agent.name[:38]}" for i, item in enumerate(self.view.nodes, 1)
                   if item.key in missing]
         # 手动分工由每步的指令定义。避免让没有依赖的工作看到同组其他任务的隐含要求。
         objective = self.view.plan.goal if self.view.plan.mode == "auto" and not missing else None
         stage: BranchStage = "manual"
         if self.view.plan.mode == "auto":
-            consumed = any(key in other.needs for other in self.view.plan.steps)
-            stage = "intermediate" if consumed else "delivery"
+            stage = "delivery" if self.is_delivery(key) else "intermediate"
         return BranchAddress(group_ref=self.view.group_ref, objective=objective, missing_labels=labels, stage=stage,
                              key=key, attempt=self.node(key).attempt,
+                             required_missing=self.requires_missing(missing),
                              sources=list(versions.values()), missing=sorted(missing))
 
 

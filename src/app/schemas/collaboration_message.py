@@ -23,6 +23,7 @@ class BranchAddress(StrictSchema):
     sources: list[ResultVersion] = Field(default_factory=list, max_length=15)
     missing: list[StepKey] = Field(default_factory=list, max_length=8)
     missing_labels: list[AgentName] = Field(default_factory=list, max_length=8)
+    required_missing: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class CollaborationMessage(WorkbenchMessageCreate):

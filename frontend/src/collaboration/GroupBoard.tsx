@@ -1,9 +1,10 @@
 /** 展示依赖状态、采用的结果和缺项，只向用户提供服务端允许的操作。 */
-import type { CollaborationControl, CollaborationNode, CollaborationView } from '../api/client';
+import type { CollaborationControl, CollaborationDetail, CollaborationNode, CollaborationView } from '../api/client';
 import { explain, groupLabels, stepLabels } from './plan';
 
 type Decision = CollaborationControl['action'];
 type Props = {
+  detail?: CollaborationDetail;
   group: CollaborationView; busy: boolean; onControl: (group: CollaborationView, action: Decision, node?: CollaborationNode) => void;
   onOpen: (task: string, round: number, question: boolean) => void;
 };
@@ -12,9 +13,11 @@ const buttons: Record<Decision, string> = {
   recheck: '重新核对', stop: '停止整组', stop_step: '停止此项', retry: '重新执行', skip: '缩小范围', resume: '核实原操作', revise: '调整此步'
 };
 
-export function GroupBoard({ group, busy, onControl, onOpen }: Props) {
+export function GroupBoard({ group, detail, busy, onControl, onOpen }: Props) {
   const index = (key: string) => group.plan.steps.findIndex(step => step.key === key) + 1;
   const missing = (keys: string[]) => keys.map(key => '步骤 ' + index(key)).join('、');
+  const drafts = !busy && !group.interruption && detail?.conversation_id === group.conversation_id &&
+    detail.group_ref === group.group_ref && detail.revision === group.revision ? detail.drafts : undefined;
   return <article className="coop-board">
     <header>
       <span className={'coop-status ' + group.state}>{groupLabels[group.state]}</span>
@@ -34,6 +37,21 @@ export function GroupBoard({ group, busy, onControl, onOpen }: Props) {
         步骤 {index(key)} · {group.plan.steps[index(key) - 1]?.goal}
       </span>)}
     </p>}
+    {drafts?.map(draft => <section key={draft.key} className="coop-step" aria-label="受限草稿">
+      <header><strong>步骤 {index(draft.key)} · 受限草稿</strong><small>仅供核对</small></header>
+      <p className="coop-partial">待补或待核对
+        {draft.missing.map(key => <span key={key}>步骤 {index(key)} · {group.plan.steps[index(key) - 1].goal}</span>)}
+        缺少上述依据，无法确认「{group.plan.steps[index(draft.key) - 1].goal}」的完整结论。
+      </p>
+      {Object.entries(draft.sources).map(([key, text]) => {
+        const source = group.nodes.find(node => node.key === key);
+        return source?.state === 'completed' && <div key={key} className="coop-draft-source">
+          <strong>步骤 {index(key)} · {source.agent.name} v{source.agent.version}</strong>
+          <small>原任务 {source.task_ref} · 第 {source.round_number} 轮 · 修订 {source.task_revision}</small>
+          <p>{text}</p>
+        </div>;
+      })}
+    </section>)}
     <ol>
       {group.nodes.map((node, position) => {
         const step = group.plan.steps[position];

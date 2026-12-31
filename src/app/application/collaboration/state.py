@@ -104,7 +104,8 @@ def evaluate(record: GroupRecord) -> None:
         if (stopping or node.key in record.stopping) and node.state in {"pending", "ready", "blocked"}:
             node.state, node.reason = "cancelled", "user_cancelled"
         if (node.state == "failed" and not record.step(node.key).required and not stopping
-                and node.reason not in REQUIRES_DECISION and node.key not in record.stopping):
+                and node.reason not in REQUIRES_DECISION and node.key not in record.stopping
+                and not record.requires_missing(node.missing)):
             node.state = "skipped"
     record.stopping = [key for key in record.stopping if record.node(key).state in {"running", "waiting"}]
     if not stopping:
@@ -125,7 +126,7 @@ def evaluate(record: GroupRecord) -> None:
     states = {node.state for node in view.nodes}
     if stopping:
         view.state = "stopping" if states.intersection({"running", "waiting"}) else "cancelled"
-    elif states <= {"completed", "skipped"}:
+    elif all(node.state in {"completed", "skipped"} or record.limited_delivery(node) for node in view.nodes):
         view.state = "partial" if view.missing or any(item.partial for item in view.nodes) else "completed"
     elif "ready" in states or "running" in states or record.stopping:
         view.state = "running"

@@ -767,6 +767,12 @@ class RuntimeAnswers:
                                        if issues and all(i.code == "quote_not_in_answer" for i in issues) else None),
                     message=("可在原稿上修正所列问题。更换来源、引文或计算须重新声明。" if can_edit else
                              "请按字段修正。更换来源、引文或计算须重新声明。"))
+            if branch and branch.required_missing:
+                # 确认缩小范围只允许继续处理，不补足缺失的依据。沿用受限结果的下载和历史读取边界。
+                if decision.follow_up:
+                    return self.ask_user(job, call, TaskAskUser(question=decision.follow_up))
+                if not answer.partial_reason:
+                    answer = replace(answer, partial_reason="evidence_incomplete")
             if decision.follow_up:
                 return self.ask_user(job, call, TaskAskUser(question=decision.follow_up), report=answer)
             if answer.partial_reason:

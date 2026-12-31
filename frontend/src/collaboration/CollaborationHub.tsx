@@ -48,7 +48,8 @@ export function CollaborationHub(props: Props) {
   const files = useRef(new Map<string, string>());
   const operation = useRef<{ id: string; body: string } | null>(null);
   const write = useRef<AbortController | null>(null);
-  const history = useGroups(client, conversationId, open, focus, props.onChanged);
+  const showBoard = open && !editing && (!tab || tab === 'history' || props.mode === 'paused');
+  const history = useGroups(client, conversationId, open, focus, showBoard, props.onChanged);
   const available = cards.filter(item => item.can_use && item.published_version && item.published_profile
     && item.published_profile.collaboration !== 'off'
     && (resources.knowledge || !item.published_profile.capabilities?.includes('knowledge')));
@@ -246,7 +247,7 @@ export function CollaborationHub(props: Props) {
           <p className="coop-alert" role="alert">协作状态已变化，请返回记录确认后再操作。</p>}
       </div> : section === 'history' ? <>
         {!history.ready ? <p role="status">读取协作记录…</p> : !chosen ? <p>当前对话还没有协作任务。</p> :
-          <GroupBoard group={chosen} busy={busy} onControl={decide} onOpen={(task, round, question) => {
+          <GroupBoard group={chosen} detail={history.detail} busy={busy} onControl={decide} onOpen={(task, round, question) => {
             close(); props.onOpen(task, round, question);
           }}/>}
       </> : section === 'auto' ? <AutoPlanForm title={title} onTitle={setGoal} options={options}

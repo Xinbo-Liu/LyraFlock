@@ -26,6 +26,7 @@ class BranchExecution:
     objective: str | None
     missing: tuple[str, ...]
     summary: BranchSummary
+    required_missing: bool
 
     @classmethod
     def from_receipt(cls, receipt: BranchReceipt | None) -> "BranchExecution | None":
@@ -33,7 +34,8 @@ class BranchExecution:
         if receipt is None:
             return None
         branch = receipt.branch
-        return cls(branch.stage, branch.objective, tuple(receipt.omissions or branch.missing), receipt.summary())
+        return cls(branch.stage, branch.objective, tuple(receipt.omissions or branch.missing), receipt.summary(),
+                   branch.required_missing)
 
     def limited(self, config: RuntimeConfiguration) -> RuntimeConfiguration:
         """在宿主和智能体已有上限内，进一步限制本分支当前轮次的模型、工具及委派次数。

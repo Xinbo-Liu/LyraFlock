@@ -3,7 +3,8 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-import { BusinessWorkbenchApiClient, type AgentCard, type CollaborationCreate } from '../api/client';
+import { BusinessWorkbenchApiClient, type AgentCard, type CollaborationCreate, type CollaborationDetail,
+  type CollaborationView } from '../api/client';
 import { mockBroadcastChannels, mockDialogMethods } from '../shared/browser.test-support';
 import { CollaborationHub } from './CollaborationHub';
 import { newStep, prepareSteps, validPlan } from './plan';
@@ -126,5 +127,58 @@ it('按服务器协作策略收起自动入口，暂停时只保留记录和原�
     const paused = await render('paused');
     expect(paused).toContain('新协作已暂停');
     expect(paused).not.toMatch(/手动编排|自动协作|开始协作|新建协作/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('受阻汇总只展示当前修订的只读材料，刷新或撤权后清除，迟到的原回包不能恢复草稿', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  mockDialogMethods(); mockBroadcastChannels();
+  const client = new BusinessWorkbenchApiClient();
+  const second = newStep([step], card, '核对人数');
+  const final = { ...newStep([step, second], card, '计算人均费用'), needs: [step.key, second.key] };
+  const agent = { ...step.agent, name: profile.name, icon: 1 };
+  const view: CollaborationView = {
+    conversation_id: 'conv', group_ref: 'group_test', plan: { goal: final.goal, steps: [step, second, final] },
+    state: 'waiting', revision: 4, created_at: '2026-12-01', updated_at: '2026-12-01',
+    nodes: [
+      { key: step.key, agent, state: 'completed', task_ref: 'task_cost', round_number: 2, task_revision: 7 },
+      { key: second.key, agent, state: 'failed' },
+      { key: final.key, agent, state: 'blocked' }
+    ]
+  };
+  const detail: CollaborationDetail = { ...view, drafts: [
+    { key: final.key, sources: { [step.key]: '已核对的票据合计为 300 元。' }, missing: [second.key] }
+  ] };
+  vi.spyOn(client, 'collaborations').mockResolvedValue({ items: [view] });
+  vi.spyOn(client, 'tasks').mockResolvedValue({ items: [] });
+  let release!: (value: CollaborationDetail) => void;
+  const late = new Promise<CollaborationDetail>(resolve => { release = resolve; });
+  const read = vi.spyOn(client, 'collaboration').mockResolvedValueOnce(detail)
+    .mockReturnValueOnce(late).mockResolvedValueOnce(view).mockResolvedValue({ ...detail, revision: 3 });
+  const control = vi.spyOn(client, 'controlCollaboration');
+  const changed = vi.fn();
+  const root = createRoot(document.createElement('div'));
+  const panel = () => document.querySelector('[aria-label="受限草稿"]');
+  const refresh = async () => act(async () => document.querySelector<HTMLButtonElement>('[aria-label="刷新进度"]')!.click());
+  try {
+    await act(async () => root.render(<CollaborationHub client={client} open conversationId="conv" cards={[card]}
+      resources={{ files: [] }} input="" onClose={vi.fn()} onChanged={changed} onWaiting={vi.fn()}
+      onCreated={vi.fn()} onOpen={vi.fn()}/>));
+    const text = panel()?.textContent;
+    expect(text).toContain('已核对的票据合计为 300 元。');
+    expect(text).toContain('task_cost · 第 2 轮 · 修订 7');
+    expect(text).toContain('步骤 2 · 核对人数');
+    expect(text).toContain('无法确认「计算人均费用」的完整结论');
+    expect(panel()?.querySelector('button, a, input, textarea')).toBeNull();
+    expect(changed).toHaveBeenCalledWith([view]);
+    await refresh();
+    expect(panel()).toBeNull();
+    await refresh();
+    await act(async () => release(detail));
+    expect(panel()).toBeNull();
+    await refresh();
+    expect(panel()).toBeNull();
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(control).not.toHaveBeenCalled();
   } finally { await act(async () => root.unmount()); }
 });

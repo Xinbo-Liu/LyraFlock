@@ -110,6 +110,27 @@ def test_required_input_blocks_only_dependent_branch() -> None:
     assert record.node("end").state == "ready"
     assert [item.task_ref for item in record.branch("end").sources] == ["task_ok"]
     assert record.branch("end").missing == ["draft"]
+    assert record.branch("end").required_missing
+
+
+@pytest.mark.parametrize("required", [False, True])
+def test_inherited_missing_uses_original_step_identity(required: bool) -> None:
+    """同名角色经中间步骤传递缺项，能否交付取决于缺失步骤原有的必需标志。"""
+    record = _group(required)
+    record.step("other").needs = ["draft"]
+    record.step("end").needs = ["other"]
+    record.node("draft").state = "skipped"
+    other = record.node("other")
+    other.state, other.task_ref, other.round_number, other.task_revision = "completed", "task_ok", 2, 7
+    other.missing = ["draft"]
+    branch = record.branch("end")
+    assert branch.missing == ["draft"] and branch.required_missing == required
+    receipt = BranchReceipt(branch=branch, adopted=[], lineage=[])
+    saved = receipt.model_dump(mode="json")
+    if not required:
+        assert "required_missing" not in saved["branch"]
+    restored = BranchExecution.from_receipt(BranchReceipt.model_validate(saved))
+    assert restored and restored.required_missing == required
 
 
 def test_optional_failure_skips_but_revocation_does_not() -> None:

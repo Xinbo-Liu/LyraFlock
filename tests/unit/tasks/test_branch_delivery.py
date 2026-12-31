@@ -1,15 +1,18 @@
 """协作交付不能默默丢失缺项说明，也不能继续采用相冲突的日历断言。"""
 
 import asyncio
+from dataclasses import asdict
 
 import pytest
 
 from agent_contracts.tasks.models import TaskFinish
-from agent_contracts.tasks.outputs import DocumentPlan, DocumentReference
+from agent_contracts.tasks.outputs import DocumentPlan, DocumentReference, OutputAddress
 from app.application.collaboration.delivery import calendar_issue
 from app.application.tasks.answer_validation import validate_task_answer
 from app.application.tasks.exports import export_output
+from app.application.tasks.models import TaskState
 from app.schemas.collaboration import BranchSummary
+from tests.unit.tasks.support import ScriptModel, native_assistant_turn, native_tool_turn, setup_run
 
 pytestmark = pytest.mark.unit
 BRANCH = BranchSummary(group_ref="group_" + "0" * 32, key="end", attempt=1, omissions=["步骤 1 · 写作助手"])
@@ -48,3 +51,35 @@ def test_partial_limits_are_saved_with_the_published_file(document: bool) -> Non
     assert not isinstance(output, DocumentReference)
     text = export_output(output, answer, "md").content.decode()
     assert "部分交付" in text and "步骤 1 · 写作助手" in text and text.startswith(body)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("follow_up", [False, True])
+async def test_required_gap_prevents_document_reuse_and_stage_download(follow_up: bool) -> None:
+    """缺必需依据时不能改交原文档。追问只发布问题，结束时保留受限结果。"""
+    original = OutputAddress(task_ref="task_previous", round_number=2, output_ref="out_report")
+    document = DocumentReference(kind="document_reference", title="原通知",
+                                 output_ref=original.output_ref, source=original)
+    question = "请补充场地安排。"
+    model = ScriptModel(
+        native_tool_turn(("task.prepare_document", {"reuse_document": asdict(original)})),
+        native_tool_turn(("task.prepare_document", {
+            "document": {"title": "活动通知", "counts": [], "headings": []},
+            "follow_up": question if follow_up else None,
+        })),
+        native_assistant_turn("# 活动通知\n\n活动日期为本周六。"),
+    )
+    runner, store, _, _, run = await setup_run(model)
+    metadata = {
+        **run.metadata, "history": [{"role": "assistant", "text": "原通知。", "documents": [asdict(document)]}],
+        "collaboration": {"branch": {"group_ref": BRANCH.group_ref, "key": BRANCH.key, "attempt": 1,
+                                     "missing": ["venue"], "required_missing": True},
+                          "adopted": [], "lineage": [], "omissions": BRANCH.omissions},
+    }
+    admitted = run.model_copy(update={"metadata": metadata, "goal": "请将本周六的活动通知保存为文件。"})
+    done = await runner.run(store._save_run(admitted))
+    assert any("partial_document_required" in item.content_text for item in model.requests[1].messages)
+    if follow_up:
+        assert done.state == TaskState.WAITING_INPUT and done.question == question and done.result is None
+    else:
+        assert done.state == TaskState.FAILED and done.result and done.result.partial_reason == "evidence_incomplete"

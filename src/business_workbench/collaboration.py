@@ -7,6 +7,7 @@ from app.application.collaboration.service import CollaborationService
 from app.schemas.collaboration import (
     CollaborationControl,
     CollaborationCreate,
+    CollaborationDetail,
     CollaborationPage,
     CollaborationView,
     GroupKey,
@@ -63,7 +64,7 @@ def register_collaboration_routes(
     @app.get(entry, operation_id="businessWorkbenchCollaboration")
     async def get(
         conversation_id: WireSafeRef, group_ref: GroupKey, request: Request,
-    ) -> ResponseEnvelope[CollaborationView]:
+    ) -> ResponseEnvelope[CollaborationDetail]:
         """读取指定协作组版本与分支结果来源。"""
         return success_envelope(request.state.trace_id, await service().get(user(request), conversation_id, group_ref))
 
