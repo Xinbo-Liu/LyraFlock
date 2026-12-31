@@ -23,6 +23,8 @@ from agent_contracts.tasks.outputs import (
     markdown_output,
     normalize_markdown,
 )
+from app.application.answers import definitions as domain_definitions
+from app.application.answers import semantics
 from app.application.answers.attachment_claims import unread_attachment_reference
 from app.application.answers.attachment_coverage import attachment_disclosures, unavailable_visual_binding
 from app.application.answers.checks import check_gap, verify_checks
@@ -35,7 +37,6 @@ from app.application.answers.citations import (
     parse_cited_body,
     without_cited_quotes,
 )
-from app.application.answers.definitions import DefinitionReader
 from app.application.answers.document_requirements import document_count_issue
 from app.application.answers.evidence import (
     INSUFFICIENT_EVIDENCE,
@@ -46,7 +47,6 @@ from app.application.answers.evidence import (
 )
 from app.application.answers.policy import AnswerReview
 from app.application.answers.quantities import quantity_issue
-from app.application.answers.semantics import review_semantics
 from app.application.answers.table_evidence import read_rows, review_table
 from app.application.answers.visual_evidence import visual_issue, visual_readings
 from app.application.collaboration.delivery import calendar_issue, delivery_limits
@@ -163,7 +163,7 @@ async def validate_task_answer(
     decision: TaskAnswerDeclaration | TaskFinish, *,
     observations: tuple[TaskObservation, ...],
     is_root: bool, validator: TaskAnswerValidatorPort | None = None,
-    definitions: DefinitionReader | None = None,
+    definitions: domain_definitions.DefinitionReader | None = None,
     clarifications: list[str] | None = None,
     knowledge_unavailable: bool = False, knowledge_scope_selected: bool = False, knowledge_required: bool = False,
     knowledge_citation_ids: frozenset[str] = frozenset(),
@@ -383,7 +383,12 @@ async def validate_task_answer(
         return None, (issue,)
     if any(q.citation_id in rows for q in decision.direct_quotes):
         disclosures = (*disclosures, "由智能体选列。地址和原值取自原表，有同列参照时一并列出。")
-    meaning = await review_semantics(
+    if plan and (issue := document_count_issue(plan, statements,
+                                             normalize_markdown(answer_text) if complete else None)):
+        return None, (issue,)
+    if issue := verify_checks(decision, statements, citations):
+        return None, (issue,)
+    meaning = await semantics.review_semantics(
         decision, rows, statements, observations, definitions, requirements.settings if requirements else (),
     )
     if meaning.issue:
@@ -392,11 +397,6 @@ async def validate_task_answer(
         disclosures = (*disclosures, meaning.note)
     if meaning.gap:
         table_gap = " ".join(filter(None, (table_gap, meaning.gap)))
-    if plan and (issue := document_count_issue(plan, statements,
-                                             normalize_markdown(answer_text) if complete else None)):
-        return None, (issue,)
-    if issue := verify_checks(decision, statements, citations):
-        return None, (issue,)
     if not complete:
         return None, ()
     if (not (decision.follow_up or selected or decision.calculations)
@@ -447,8 +447,6 @@ async def validate_task_answer(
                                          "若实际不采用这些来源，请重新声明所用依据，并如实说明材料未用于结论。"),)
     partial_reason = _delivery_gap(decision, observations, selected, missing_check=bool(gap),
                                    knowledge_missing=missing_knowledge)
-    if meaning.gap and not partial_reason:
-        partial_reason = "evidence_incomplete"
     if not (selected or adopted_calculations or gap) and partial_reason:
         # 只有状态、没有事实时，不让自由正文夹带一个未核结论或伪造的文档。
         if plan and (missing_knowledge or partial_reason == "visual_incomplete"):
@@ -459,6 +457,8 @@ async def validate_task_answer(
                            else VISUAL_INCONCLUSIVE)
         elif not plan:
             answer_text = INSUFFICIENT_EVIDENCE
+    if meaning.gap and not partial_reason:
+        partial_reason = "evidence_incomplete"
     body = normalize_markdown(answer_text)
     if message_gap and body != message_gap:
         body = f"{body}\n\n{message_gap}"

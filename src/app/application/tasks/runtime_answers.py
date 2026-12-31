@@ -740,6 +740,7 @@ class RuntimeAnswers:
             branch = self.evidence.branch if root else None
             clarifications: list[str] = []
             validate = partial(validate_task_answer, observations=observations,
+                definitions=self.definitions, clarifications=clarifications,
                 branch=branch.summary if branch is not None else None,
                 is_root=job.parent_ref is None, validator=self.validator, knowledge_unavailable=knowledge_unavailable,
                 knowledge_required=(root and not name_only
@@ -747,7 +748,7 @@ class RuntimeAnswers:
                 knowledge_scope_selected=self.journal.run.knowledge.enabled,
                 knowledge_citation_ids=knowledge_citation_ids, attachment_labels=attachment_labels,
                 attachment_refs=attachment_refs,
-                review=review, definitions=self.definitions, clarifications=clarifications)
+                review=review)
             answer, issues = await validate(decision)
             if answer is None or issues:
                 if (root and available and not review.observed.citations and issues
