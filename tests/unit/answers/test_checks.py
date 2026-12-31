@@ -51,6 +51,7 @@ async def test_user_item_must_bind_its_own_whole_sentence(subject: str, filler: 
 @pytest.mark.anyio
 @pytest.mark.parametrize("refs", [(0, 1), (1, 0), (0, 0)])
 async def test_each_requested_measure_requires_its_own_sentence(refs: tuple[int, int]) -> None:
+    """分别核实距离和湿度，拒绝对调或重复使用其他字段的引文。"""
     goal = ("北岸大学的距离是多少米？湿度呢？",)
     decision = declaration({"北岸大学的距离": (refs[0],), "湿度": (refs[1],)},
                            "北岸大学的距离为25米。", "北岸大学的湿度为60%。")
@@ -83,6 +84,7 @@ async def test_distance_quote_cannot_resolve_an_omitted_measurement(text: str) -
 
 @pytest.mark.anyio
 async def test_all_unverified_items_share_one_visible_gap() -> None:
+    """仅有缺项时合并本稿与改稿漏列的事项，避免重复提示。"""
     goal = ("核查距离和湿度。",)
     draft = checked_answer(declaration({"距离": ()}), goal)
     assert isinstance(draft, TaskFinish)

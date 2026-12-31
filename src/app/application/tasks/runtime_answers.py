@@ -265,6 +265,12 @@ class RuntimeAnswers:
             return self.reject(job, call.tool_ref, {}, category="parameters",
                 issues=[{"code": "document_not_available", "field": "document"}],
                 message="此步骤只提交聊天正文。请按本步要求交付可供后续使用的内容。")
+        if preparation.checks and set(self.evidence.check_scope(job, withdrawn=True)).intersection(
+            item.name for item in preparation.checks
+        ):
+            return self.reject(job, call.tool_ref, {}, category="answer_declaration",
+                issues=[{"code": "check_withdrawn", "field": "checks"}],
+                message="请移除用户已确认撤回的事项，并仅关联仍需核查的原句。")
         if revision := preparation.scope_revision:
             removed = omitted_checks(self.evidence.check_scope(job), preparation.checks)
             question = "是否从本次核查中撤回以下事项？\n" + "\n".join("· " + name for name in removed)

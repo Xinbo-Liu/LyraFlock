@@ -135,9 +135,11 @@ async def test_model_cannot_offer_a_host_withdrawal_option() -> None:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("change", ["withdraw", "ordinal", "supplement", "invented", "keep", "free", "replay"])
+@pytest.mark.parametrize("change", [
+    "withdraw", "ordinal", "supplement", "invented", "keep", "free", "replay", "readd", "restore",
+])
 async def test_accepted_user_revision_can_withdraw_one_requested_item(change: str) -> None:
-    """初次登记和普通补充不需确认。只有选定本次缩减提议，才能移除已登记事项。"""
+    """只有选择本次撤回选项才能缩减范围。收到新的业务补答前，智能体不得自行恢复已撤回项。"""
     fact = "北岸大学的距离为25米。"
 
     async def read(_: TaskToolContext) -> TaskObservation:
@@ -155,6 +157,11 @@ async def test_accepted_user_revision_can_withdraw_one_requested_item(change: st
     if change != "supplement":
         turns.append(native_tool_turn(("task.prepare_answer", {
             **draft, "scope_revision": withdrawal if change == "invented" else revision})))
+    if change in ("readd", "restore"):
+        if change == "restore":
+            turns.append(task_ask_user_turn(TaskAskUser(question="还有哪些核查要求？")))
+        turns.append(native_tool_turn(("task.prepare_answer", {
+            **draft, "checks": [required, {"name": "湿度", "quotes": []}]})))
     if change == "replay":
         draft["document"] = {"title": "核查报告", "headings": [], "counts": []}
         draft["body_complete"] = True
@@ -165,7 +172,7 @@ async def test_accepted_user_revision_can_withdraw_one_requested_item(change: st
         ):
             turn = native_tool_turn(("task.prepare_document", args))
             turns.append(replace(turn, message=replace(turn.message, content_text=f"# {title}\n\n{fact}[^C1]")))
-    else:
+    elif change != "restore":
         turns.append(native_tool_turn(("task.prepare_answer", draft)))
     model = ScriptModel(native_tool_turn(("knowledge.search", {})),
                         native_tool_turn(("task.prepare_answer", {
@@ -192,11 +199,19 @@ async def test_accepted_user_revision_can_withdraw_one_requested_item(change: st
                 round_number=final.round.number, question_step_ref=final.question_step_ref,
                 answer=approve.label if change == "free" else "", selected_option_id=choice)
             final = await service.wait(OWNER, first.task_ref, timeout_seconds=10)
+        if change == "restore":
+            assert final.question_step_ref and final.question == "还有哪些核查要求？"
+            await service.answer_input(OWNER, first.task_ref, expected_revision=final.revision, request_key="restore",
+                round_number=final.round.number, question_step_ref=final.question_step_ref,
+                answer="重新加回第二个核查项目。")
+            final = await service.wait(OWNER, first.task_ref, timeout_seconds=10)
         assert final.result and final.result.citations and fact in final.result.text
         assert not final.question and len(model.requests) == 2 + len(turns)
         if change in ("invented", "replay"):
             assert "scope_revision_invalid" in model.requests[-1].messages[-1].content_text
-        if change in ("withdraw", "ordinal", "replay"):
+        if change == "readd":
+            assert "check_withdrawn" in model.requests[-1].messages[-1].content_text
+        if change in ("withdraw", "ordinal", "replay", "readd"):
             assert final.state is TaskState.COMPLETED and "湿度" not in final.result.text
             assert not final.result.limitations
         else:

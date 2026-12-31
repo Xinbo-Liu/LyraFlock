@@ -184,7 +184,7 @@ def uses_check_layout(declaration: TaskAnswerDeclaration | None) -> bool:
 
 
 def prior_preparation(step: TaskStep, receipt: TaskObservation) -> TaskAnswerPreparation:
-    """回读已受理的原始选择。未能绑定任何引文的自动稿被退回后，普通转述仍可沿用已选来源。"""
+    """回读与本次回执对应的声明。无原句的逐项稿退回后，普通转述仍可沿用已选来源。"""
     call = TASK_CALL.validate_json(step.input_json)
     if call.tool_ref != receipt.tool_ref:
         raise ValueError("task_answer_preparation_invalid")
@@ -342,19 +342,23 @@ class RuntimeEvidence:
 
     @cached_property
     def answers(self) -> AnswerPolicy:
-        """将原问及受理的补答按原顺序交给智能体判断当前要求。"""
+        """按原问、业务补答和最近的阶段报告构造核验依据。"""
         run = self.record.run
         statements = (run.goal, *(reply.answer for reply in self._user_replies))
         previous = next((q.report for _, q, _ in reversed(self.answered) if q.report is not None), None)
         return AnswerPolicy.from_statements(statements, history=run.metadata.get("history"), previous_report=previous)
 
-    def check_scope(self, job: RuntimeJob) -> tuple[str, ...]:
-        """按受理顺序汇集同一成员的事项。只有已核对的用户修订能缩小范围，补读不带回原引文。"""
+    def check_scope(self, job: RuntimeJob, *, withdrawn: bool = False) -> tuple[str, ...]:
+        """按受理顺序恢复本成员的核查范围。withdrawn 仅取上次业务补答后明确撤回的事项。"""
         names: dict[str, None] = {}
+        removed: dict[str, None] = {}
+        latest = self._user_replies[-1].round_number if self._user_replies else 0
         parent = delegation_anchor_ref(job)
         choices = {(reply.round_number, reply.selected_option_id) for reply in self.record.run.user_inputs
                    if reply.selected_option_id and reply.selected_option_id.startswith(CHECK_DECISION)}
-        # 附件范围重置后，业务回执不再可用。这里只从准备步骤保留已核对过的用户原话。
+        if withdrawn and not choices:
+            return ()
+        # 附件范围重置后，只从准备步骤恢复事项名，不复用前一轮的原文。
         for step in self.record.steps:
             if (step.parent_step_ref != parent or step.kind != "tool"
                     or step.state != "completed" or step.result_json is None):
@@ -368,8 +372,10 @@ class RuntimeEvidence:
                   and (step.round_number, withdrawal_option(step.step_ref)) in choices):
                 # 受理补答时已核对选项属于原问题。提议本身不登记引文，也不增加事项。
                 retained = {item.name for item in prior_preparation(step, receipt).checks}
+                if withdrawn and step.round_number > latest:
+                    removed.update((name, None) for name in names if name not in retained)
                 names = {name: None for name in names if name in retained}
-        return tuple(names)
+        return tuple(removed if withdrawn else names)
 
     def scope_revision(self, job: RuntimeJob) -> str | None:
         """根任务仅可在补答后的首次声明提议调整范围，补答本身不代表用户同意撤回。"""
