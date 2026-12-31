@@ -1,5 +1,5 @@
 {
-  "definition_hash": "3679cafe440c7d2812344faaeb8fdb9d1f1fce4a692375b5784772e4b0f389df",
+  "definition_hash": "b7a8d121baaaed34570ceaf7dfb489bd212e3a55953e0da9d3192d621e71eb95",
   "result_schemas": {
     "runtime_result": {
       "$defs": {
@@ -2359,7 +2359,7 @@
     },
     {
       "category": "task_control",
-      "contract_version": 5,
+      "contract_version": 6,
       "description": "交付可下载的 Markdown 文档。新建时 document 内填 title、headings、counts 和可选的 message。附加依据和正文状态按当前工具的顶层字段填写。headings 按序列出约定的标题，可带层级。",
       "lifecycle": "active",
       "operations": [
@@ -2506,6 +2506,14 @@
           }
         ],
         "properties": {
+          "background_counts": {
+            "default": [],
+            "description": "仅新文档可填。若用户提及的节数或段数描述背景而非输出要求，逐字列出相应完整分句，不含句末标点。",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "body_complete": {
             "default": false,
             "description": "同次助手正文已独立回答原问题时为true；否则为false，已有正文作为答复开头保留并续写",

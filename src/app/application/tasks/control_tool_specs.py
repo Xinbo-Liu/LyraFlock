@@ -159,7 +159,7 @@ def control_tool[T](reference: str, description: str, adapter: TypeAdapter[T]) -
         operations=(ToolOperation("execute", effect="runtime_control", recovery="safe_retry"),))
     if reference == "task.prepare_answer":
         return replace(tool, contract_version=9)
-    return replace(tool, contract_version=5) if reference == "task.prepare_document" else tool
+    return replace(tool, contract_version=6) if reference == "task.prepare_document" else tool
 
 
 # 恢复时沿用原轮用途说明并核对执行合同。当前任务状态决定模型可见的控制工具。
