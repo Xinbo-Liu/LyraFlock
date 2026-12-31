@@ -549,6 +549,14 @@ async def test_attachment_receipt_claim_preserves_other_materials_and_read_resul
     report, issues = await validate_task_answer(original, observations=(cited,), is_root=True, review=review)
     assert report and not issues and history in report.text
 
+    status = "《鉴定书.docx》已随附，尚未核验。"
+    for line, allowed in ((status, True), (status + "《鉴定书.docx》认定为合格。", False),
+                          ("《鉴定书.docx》未送达。", False)):
+        draft = TaskFinish(answer="# 核查报告\n\n" + line, document=original.document)
+        report, issues = await validate_task_answer(draft, observations=(cited,), is_root=True, review=review)
+        assert bool(report) is allowed
+        assert bool(issues) is not allowed
+
 
 def test_markdown_file_identifies_the_pages_its_document_cites() -> None:
     first = SourceCitation(citation_id="C1", source_ref="attachment", source_version_ref="version",

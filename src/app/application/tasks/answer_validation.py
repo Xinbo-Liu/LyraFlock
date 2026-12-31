@@ -23,7 +23,7 @@ from agent_contracts.tasks.outputs import (
     markdown_output,
     normalize_markdown,
 )
-from app.application.answers.attachment_claims import unread_attachment_reference
+from app.application.answers.attachment_claims import unread_attachment_reference, unread_attachment_status
 from app.application.answers.attachment_coverage import attachment_disclosures, unavailable_visual_binding
 from app.application.answers.checks import check_gap, verify_checks
 from app.application.answers.citations import (
@@ -311,10 +311,11 @@ async def validate_task_answer(
                   *(("limitations", i, value) for i, value in enumerate(declared_limits)))
         for field, field_index, text in fields:
             if ref := unread_attachment_reference(text, review.unread_attachments):
+                name = next(label for label, key in review.unread_attachments.items() if key == ref)
                 issues.append(TaskValidationIssue(code="selected_attachment_reported_missing",
                     field=field, index=field_index,
                     message=f"本轮已随附该文件，尚无读取回执。请用 attachment.read 读取 attachment_ref={ref}，"
-                            "或如实说明文件已随附但内容尚未核验。"))
+                            f"或只在独立一行沿用系统回执『{unread_attachment_status(name)}』。"))
     checked_sources: set[str] = set()
     for index, reference in enumerate(decision.citation_ids):
         source = citations.get(reference)
