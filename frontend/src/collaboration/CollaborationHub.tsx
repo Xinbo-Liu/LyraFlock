@@ -4,7 +4,7 @@ import { HelpPopover } from '../shared/HelpPopover';
 import { createPortal } from 'react-dom';
 import { prepareAttachmentSelection } from '../api/attachmentFiles';
 import { newMessageKey, type AgentCard, type AgentCatalog, type AgentChoice, type BusinessWorkbenchApiClient,
-  type CollaborationControl, type CollaborationNode, type CollaborationView } from '../api/client';
+  type CollaborationControl, type CollaborationNode, type CollaborationPlan, type CollaborationView } from '../api/client';
 import { requestFailureMessage } from '../api/responseErrors';
 import type { StagedFile } from '../chat/ChatAttachments';
 import { Icon } from '../shared/Icon';
@@ -41,6 +41,7 @@ export function CollaborationHub(props: Props) {
   const [editing, setEditing] = useState<Action>();
   const [goal, setGoal] = useState<string>();
   const [draft, setDraft] = useState<DraftStep[]>();
+  const [autoPreview, setAutoPreview] = useState<string>();
   const [added, setAdded] = useState<StagedFile[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -61,6 +62,10 @@ export function CollaborationHub(props: Props) {
   const canPlan = !paused && props.mode !== 'manual';
   const section = paused ? 'history' : tab === 'auto' && !canPlan ? 'plan'
     : tab ?? (chosen || !history.ready && !history.error ? 'history' : 'plan');
+  const auto = !editing && section === 'auto';
+  const objective = auto || options.inPlan ? autoGoal(title, options) : title.trim();
+  // 在上传、去重前比较完整草稿，附件、来源版本和依赖的变化也属于手动调整。
+  const unchangedPreview = section === 'plan' && autoPreview !== undefined && autoPreview === JSON.stringify([objective, steps]);
   const all = { ...resources, files: [...resources.files, ...added] };
   const waiting = history.groups.some(needsAttention);
   const needsAnswer = Boolean(!editing && (section === 'auto' || options.inPlan) && options.question && !options.answer?.trim());
@@ -111,13 +116,11 @@ export function CollaborationHub(props: Props) {
   }
   async function submit() {
     if (write.current) return;
-    const auto = !editing && section === 'auto';
-    const withPlanning = auto || options.inPlan;
-    const objective = withPlanning ? autoGoal(title, options) : title.trim();
     const issue = editing ? '' : !title.trim() ? '请输入希望交付的成果。'
       : needsAnswer ? '请先回答规划问题。'
       : objective.length > 2400 ? '请将目标和补充内容精简到 2400 字以内。'
-      : !auto ? validPlan(title, steps, available)
+      : unchangedPreview && !canPlan ? '自动协作已停用，请调整分工后按手动方式提交。'
+      : !auto ? validPlan(title, steps, unchangedPreview ? automatic : available)
       : options.fixed ? validPlan(title, steps, automatic) : '';
     if (issue) { setError(issue); return; }
     const request = new AbortController();
@@ -155,6 +158,8 @@ export function CollaborationHub(props: Props) {
         const result = await client.planCollaboration(id, { ...command, operation_id: planning.current.id }, signal);
         if (!valid()) return;
         planning.current = null;
+        setAutoPreview(result.status === 'planned' && result.plan?.mode === 'auto'
+          ? JSON.stringify([result.plan.goal, result.plan.steps]) : undefined);
         if (result.status === 'clarification' && result.question) {
           setGoal(objective); setOptions({ ...options, question: result.question, answer: '', inPlan: false });
           host.current?.querySelector('.coop-content')?.scrollTo?.(0, 0);
@@ -174,14 +179,14 @@ export function CollaborationHub(props: Props) {
       } else {
         const ready = await prepareSteps(client, id, steps, all.files, files.current, signal);
         if (!valid()) return;
-        const command = { goal: objective, steps: ready };
+        const command: CollaborationPlan = { mode: unchangedPreview ? 'auto' : 'manual', goal: objective, steps: ready };
         const body = JSON.stringify(command);
         if (operation.current?.body !== body) operation.current = { id: operationId(), body };
         next = await client.startCollaboration(id, { ...command, operation_id: operation.current.id }, signal);
       }
       if (!valid() || next.conversation_id !== id) return;
       if (!editing) {
-        operation.current = null; setOptions(initialOptions); setAdded([]); setDraft(undefined); setGoal('');
+        operation.current = null; setAutoPreview(undefined); setOptions(initialOptions); setAdded([]); setDraft(undefined); setGoal('');
       }
       history.accept(next);
       select('history'); setFocus(next.group_ref);
@@ -207,7 +212,7 @@ export function CollaborationHub(props: Props) {
             <p>不指定参与者时按能力匹配。指定后仅由选中的智能体参与，一次最多规划 6 步。</p>
             <p>规划时根据文件名分工，执行时按权限读取原件。使用外部工具需在手动步骤中明确选择。</p>
             <p>取消直接执行后，可以先查看和调整计划。</p>
-          </> : <p>协作目标用来识别这组任务。每一步单独说明要求，选择附件和前置步骤。未选前置步骤时可以并行开始。</p>}
+          </> : <p>手动编排时，协作目标用来识别这组任务。每一步单独说明要求，选择附件和前置步骤。未选前置步骤时可以并行开始。</p>}
           <p>协作不会改动普通对话的草稿。</p>
         </HelpPopover>}
       </div>
@@ -253,6 +258,8 @@ export function CollaborationHub(props: Props) {
         setOptions={setOptions} agents={automatic} sources={history.sources} more={() => void history.more('sources')}
         busy={busy} fixedCount={draft?.length ?? 0} resources={all} addFiles={addPlanningFiles}/>
         : <fieldset className="coop-form" disabled={busy}>
+        {autoPreview && <small>{unchangedPreview ? '原样开始将按协作目标自动执行。修改计划后将按手动分工执行。'
+          : '已改为手动分工。请在各步任务中写明要求，包括最终交付方式。'}</small>}
         <label>协作目标<textarea className="field-control" aria-label="协作目标" rows={2} maxLength={2400} value={title}
           placeholder="例如，汇总三份材料，给团队写一份对比报告" onChange={event => {
             setGoal(event.target.value); setDraft(steps); setTab('plan');
