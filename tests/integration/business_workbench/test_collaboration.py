@@ -181,6 +181,45 @@ def test_waiting_branch_survives_restart(
         assert calls == {"ask": 1, "prepare": 1, "answer": 1, "summary": 1}
 
 
+@pytest.mark.parametrize("restore_first", [False, True])
+def test_role_withdrawal_preserves_the_original_question_until_stop(
+    tmp_path: Path, postgres_test_databases: dict[str, PostgresDatabase], monkeypatch: pytest.MonkeyPatch,
+    restore_first: bool,
+) -> None:
+    """失权期间可停止原分支。先恢复则继续原问题，后恢复不能重新激活已停止的问题。"""
+    model = isolate_task_dependencies(monkeypatch)
+    model.generate_turn.side_effect = lambda request: task_ask_user_turn(TaskAskUser(question="请确认截止日期。"))
+    with WorkbenchRuntime(tmp_path, postgres_test_databases).start() as client:
+        conversation = client.create()
+        path = f"/conversations/{conversation}/collaborations"
+        group = path + "/" + client.post(path, **_plan("one"))["group_ref"]
+        waiting = _await(client, group, _done)
+        ref = waiting["nodes"][0]["task_ref"]
+        assert client.get("/tasks/" + ref)["state"] == "waiting_input"
+        role = ROOT + "/agents/writing"
+        assert client.http.put(role, headers=client.headers,
+                               json={"action": "disable", "expected_revision": 1}).status_code == 200
+        denied = _await(client, group, lambda v: v["nodes"][0].get("reason") == "authorization_revoked")
+        assert denied["nodes"][0]["state"] == "waiting"
+
+        def restore() -> None:
+            assert client.http.put(role, headers=client.headers,
+                                   json={"action": "publish", "expected_revision": 2}).status_code == 200
+
+        current = denied
+        if restore_first:
+            restore()
+            current = _await(client, group, lambda v: v["nodes"][0].get("reason") == "user_input")
+            assert current["nodes"][0]["task_ref"] == ref and current["nodes"][0]["round_number"] == 1
+        client.post(group + "/control", expected_revision=current["revision"], action="stop")
+        _await(client, group, lambda v: v["state"] == "cancelled")
+        assert not client.get(f"/tasks?conversation_id={conversation}&active_only=true")["items"]
+        if not restore_first:
+            restore()
+        assert client.get("/tasks/" + ref)["state"] == "cancelled"
+        assert model.generate_turn.await_count == 1
+
+
 def test_explicit_sources_scope_version_and_live_revocation(
     tmp_path: Path, postgres_test_databases: dict[str, PostgresDatabase], monkeypatch: pytest.MonkeyPatch,
 ) -> None:

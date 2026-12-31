@@ -56,6 +56,8 @@ export function GroupBoard({ group, detail, busy, onControl, onOpen }: Props) {
       {group.nodes.map((node, position) => {
         const step = group.plan.steps[position];
         const note = explain(node);
+        const unavailable = node.reason === 'authorization_revoked' || node.reason === 'collaboration_input_unavailable';
+        const waitingLabel = node.reason === 'authorization_revoked' ? '等待权限恢复' : '等待资料恢复';
         const actions = node.actions ?? [];
         const primary = node.state === 'failed' && actions.includes('revise') ? 'revise'
           : actions.includes('resume') ? 'resume' : undefined;
@@ -66,7 +68,9 @@ export function GroupBoard({ group, detail, busy, onControl, onOpen }: Props) {
         return <li className="coop-step" key={node.key}>
           <header><span className="coop-number">{position + 1}</span>
             <strong>{node.agent.name}</strong><small>v{node.agent.version}{(node.attempt ?? 0) > 1 && ` · 第 ${node.attempt} 次`}</small>
-            <span className={'coop-status ' + node.state}>{stepLabels[node.state ?? 'pending']}</span>
+            <span className={'coop-status ' + node.state}>
+              {unavailable && node.state === 'waiting' ? waitingLabel : stepLabels[node.state ?? 'pending']}
+            </span>
           </header>
           <p>{step.goal}</p>
           <small>{step.required === false ? '可选' : '必须完成'}{step.needs?.length ? ' · 前置为' + missing(step.needs) : ' · 可独立开始'}</small>
@@ -84,7 +88,7 @@ export function GroupBoard({ group, detail, busy, onControl, onOpen }: Props) {
           </details>}
           <div className="coop-line coop-actions">
             {primary && option(primary)}
-            {node.task_ref && <button type="button" className={!group.interruption && (node.state === 'waiting' || (node.state === 'failed' && !primary))
+            {node.task_ref && !unavailable && <button type="button" className={!group.interruption && (node.state === 'waiting' || (node.state === 'failed' && !primary))
               ? 'control control--primary' : 'control'}
               onClick={() => onOpen(node.task_ref!, node.round_number ?? 1, node.state === 'waiting')}>
               {node.state === 'waiting' ? '前往补答' : node.state === 'completed' ? '查看结果' : '查看任务'}

@@ -19,7 +19,7 @@ from app.application.collaboration.service import CollaborationService
 from app.application.collaboration.state import control, evaluate, next_delay
 from app.application.conversation.idempotency import message_idempotency_request_hash
 from app.application.storage_errors import StorageCommitOutcomeUnknown
-from app.application.tasks.errors import TaskDependencyUnavailable
+from app.application.tasks.errors import TaskAuthorizationDenied, TaskDependencyUnavailable, TaskNotFound
 from app.application.tasks.history import TaskHistoryEntry
 from app.application.tasks.models import TaskOwner, TaskState
 from app.application.tasks.policy import DEFAULT_RUNTIME_CONFIGURATION
@@ -325,7 +325,8 @@ def test_failure_progress_must_be_checked_before_publishing_terminal_state() -> 
     )
     tasks.progress.side_effect = [
         TaskDependencyUnavailable("模拟派发查询中断"),
-        (SimpleNamespace(round_number=1, revision=9, events_truncated=False), [SimpleNamespace(state="unknown")]),
+        (SimpleNamespace(round_number=1, revision=9, events_truncated=False, reason=None),
+         [SimpleNamespace(state="unknown")]),
     ]
     conversations = Mock()
     scheduler = CollaborationScheduler(Mock(), conversations, Mock(), Mock(), tasks=tasks)
@@ -338,6 +339,53 @@ def test_failure_progress_must_be_checked_before_publishing_terminal_state() -> 
     evaluate(record)
     assert record.node("draft").reason == "operation_unknown" and record.node("draft").actions == ["resume"]
     assert tasks.progress.await_count == 2 and record.node("end").state == "blocked"
+
+
+def test_missing_source_does_not_mean_the_waiting_task_disappeared() -> None:
+    """原任务仍在等待时，来源记录缺失不能释放分支。本人进度也不存在时才结束观察。"""
+    record = _group()
+    node = record.node("draft")
+    node.state, node.task_ref = "waiting", "task_waiting"
+    tasks = AsyncMock()
+    tasks.get.side_effect = TaskNotFound("tool_result_not_found")
+    tasks.progress.side_effect = [
+        (SimpleNamespace(state=TaskState.WAITING_INPUT, revision=7, round_number=1), ()),
+        TaskNotFound("task_not_found"),
+    ]
+    scheduler = CollaborationScheduler(Mock(), Mock(), Mock(), Mock(), tasks=tasks)
+    actor = TaskOwner(source="workbench", namespace="tests", principal_id="subject")
+    asyncio.run(scheduler._observe(record, actor))
+    evaluate(record)
+    assert record.node("draft").state == "waiting" and record.node("draft").actions == ["stop_step"]
+    assert record.node("draft").reason == "collaboration_input_unavailable"
+    asyncio.run(scheduler._observe(record, actor))
+    assert record.node("draft").state == "failed" and tasks.progress.await_count == 2
+    tasks.cancel.assert_not_awaited()
+
+
+@pytest.mark.parametrize("event", ["unknown", "dispatched", "completed", None])
+def test_denied_read_does_not_lose_unresolved_dispatches(event: str | None) -> None:
+    """正文撤权后只能用同轮安全进度确认派发，不能把待核实的外呼当作普通拒绝。"""
+    record = _group(required=False)
+    node = record.node("draft")
+    node.state, node.task_ref = "running", "task_revoked"
+    tasks = AsyncMock()
+    tasks.get.side_effect = TaskAuthorizationDenied("task_revoked")
+    tasks.progress.return_value = (SimpleNamespace(
+        state=TaskState.REVOKED, reason="authorization_revoked" if event else "tool_result_unknown",
+        revision=8, round_number=1, events_truncated=False,
+    ), [SimpleNamespace(state=event)] if event else [])
+    scheduler = CollaborationScheduler(Mock(), Mock(), Mock(), Mock(), tasks=tasks)
+    actor = TaskOwner(source="workbench", namespace="tests", principal_id="subject")
+    asyncio.run(scheduler._observe(record, actor))
+    evaluate(record)
+    node = record.node("draft")
+    assert node.state == "failed" and node.task_revision == 8 and node.round_number == 1
+    if event == "completed":
+        assert node.reason == "authorization_revoked" and "retry" not in node.actions
+    else:
+        assert node.reason == "operation_unknown" and node.actions == ["resume"]
+    tasks.cancel.assert_not_awaited()
 
 
 def test_capacity_check_outage_backs_off_before_dispatch() -> None:

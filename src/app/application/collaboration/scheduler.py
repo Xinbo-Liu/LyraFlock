@@ -173,28 +173,57 @@ class CollaborationScheduler:
 
     async def _observe(self, record: GroupRecord, owner: TaskOwner) -> None:
         """只观察本组实际绑定的未完任务。用户点停止仅对指定任务和修订生效。"""
-        tasks = self._tasks
         for index, current in enumerate(record.view.nodes):
             # 在核对派发结果前不能先发布终态。进度查询中断时，应继续观察原任务。
             node = current.model_copy()
             if node.state not in {"running", "waiting"} or node.task_ref is None:
                 continue
             try:
-                run = await tasks.get(owner, node.task_ref)
-                if (not run.state.terminal
-                        and (node.key in record.stopping or record.view.state == "stopping")):
-                    run = await tasks.cancel(owner, node.task_ref, expected_revision=run.revision)
-                observe(node, run)
-                if run.state in {TaskState.FAILED, TaskState.CANCELLED} and node.reason not in UNKNOWN:
-                    # 取消、超时或预算耗尽仍可能有未确认的外呼。只看无正文的原轮派发状态。
-                    progress, events = await tasks.progress(owner, node.task_ref, include_events=True)
-                    if progress.round_number != run.round.number or progress.revision != run.revision:
-                        raise TaskConflict("collaboration_progress_changed")
-                    if progress.events_truncated or any(step.state == "unknown" for step in events):
-                        node.reason = "operation_unknown"
-            except (TaskAuthorizationDenied, TaskNotFound):
-                node.state, node.reason = "failed", "authorization_revoked"
+                await self._observe_task(record, owner, node, node.task_ref)
+            except TaskNotFound:
+                node.state, node.reason = "failed", "collaboration_input_unavailable"
             record.view.nodes[index] = node
+
+    async def _observe_task(
+        self, record: GroupRecord, owner: TaskOwner, node: CollaborationNode, task_ref: str,
+    ) -> None:
+        """正文失权时仍按本人任务进度收束。确认终态、轮次和派发结果后再释放分支。"""
+        tasks = self._tasks
+        stopping = node.key in record.stopping or record.view.state == "stopping"
+        try:
+            run = await tasks.get(owner, task_ref)
+        except (TaskAuthorizationDenied, TaskNotFound) as error:
+            # 读取正文还要核对来源。找不到来源记录时，原任务可能仍在等待用户。
+            progress, events = await tasks.progress(owner, task_ref, include_events=True)
+            node.reason = ("authorization_revoked" if isinstance(error, TaskAuthorizationDenied)
+                           else "collaboration_input_unavailable")
+            node.round_number, node.task_revision = progress.round_number, progress.revision
+            if not progress.state.terminal:
+                if not stopping:
+                    node.state = "waiting" if progress.state is TaskState.WAITING_INPUT else "running"
+                    return
+                branch = progress.branch
+                if (not branch or branch.group_ref != record.view.group_ref
+                        or branch.key != node.key or branch.attempt != node.attempt):
+                    raise TaskConflict("collaboration_branch_changed") from None
+                cancelled = await tasks.cancel(owner, task_ref, expected_revision=progress.revision)
+                node.state, node.task_revision = "cancelled", cancelled.revision
+                progress, events = await tasks.progress(owner, task_ref, include_events=True)
+            else:
+                node.state = "cancelled" if progress.state is TaskState.CANCELLED else "failed"
+        else:
+            if not run.state.terminal and stopping:
+                run = await tasks.cancel(owner, task_ref, expected_revision=run.revision)
+            observe(node, run)
+            if run.state not in {TaskState.FAILED, TaskState.CANCELLED, TaskState.REVOKED} or node.reason in UNKNOWN:
+                return
+            progress, events = await tasks.progress(owner, task_ref, include_events=True)
+        if progress.round_number != node.round_number or progress.revision != node.task_revision:
+            raise TaskConflict("collaboration_progress_changed")
+        # 撤权清除正文后，原派发也可能仍无回执。不能仅凭失败或取消允许重新派发。
+        if (progress.reason in UNKNOWN or progress.events_truncated
+                or any(step.state in {"unknown", "dispatched"} for step in events)):
+            node.reason = "operation_unknown"
 
     async def _dispatch(self, record: GroupRecord, claim: str, context: TrustedContext,
                         node: CollaborationNode) -> None:

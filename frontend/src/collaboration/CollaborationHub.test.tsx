@@ -8,6 +8,7 @@ import { BusinessWorkbenchApiClient, type AgentCard, type CollaborationCreate, t
 import { mockBroadcastChannels, mockDialogMethods } from '../shared/browser.test-support';
 import { planIssue } from './AutoPlanForm';
 import { CollaborationHub } from './CollaborationHub';
+import { GroupBoard } from './GroupBoard';
 import { newStep, prepareSteps, validPlan } from './plan';
 
 const profile = { name: '整理助手', description: '整理资料' };
@@ -335,6 +336,26 @@ it('按服务器协作策略收起自动入口，暂停时只保留记录和原�
     const paused = await render('paused');
     expect(paused).toContain('新协作已暂停');
     expect(paused).not.toMatch(/手动编排|自动协作|开始协作|新建协作/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+it.each([
+  ['authorization_revoked', '等待权限恢复'], ['collaboration_input_unavailable', '等待资料恢复']
+])('原任务暂不可读时不引导补答，仍可停止原分支 %s', async (reason, label) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const view: CollaborationView = {
+    conversation_id: 'conv', group_ref: 'group_test', state: 'waiting', revision: 4,
+    created_at: '2026-12-01', updated_at: '2026-12-01', plan: { goal: step.goal, steps: [step] },
+    nodes: [{ key: step.key, agent: { ...step.agent, name: profile.name, icon: 1 }, task_ref: 'task_previous',
+      state: 'waiting', reason, actions: ['stop_step'] }]
+  };
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<GroupBoard group={view} busy={false} onControl={vi.fn()} onOpen={vi.fn()}/>));
+    expect(container.textContent).toContain(label);
+    expect(container.textContent).toContain('停止此项');
+    expect(container.textContent).not.toMatch(/前往补答|查看任务/);
   } finally { await act(async () => root.unmount()); }
 });
 
