@@ -148,6 +148,7 @@ def test_workbench_session_boundary_and_existing_conversation_flow(
         assert bootstrap_response.status_code == 200
         bootstrap = bootstrap_response.json()["data"]
         assert bootstrap["display_timezone"] == "Asia/Shanghai"
+        assert bootstrap["web"] is None
         assert bootstrap["readiness"]["checks"] == [check.model_dump(mode="json") for check in checks]
         reasons = bootstrap["limited_reasons"]
         assert all(isinstance(reason, str) and reason.strip() for reason in reasons)
@@ -183,6 +184,17 @@ def test_workbench_session_boundary_and_existing_conversation_flow(
         assert created.status_code == 200, created.json()
         conversation_id = created.json()["data"]["conversation_id"]
         message_path = f"/business-workbench-api/v1/conversations/{conversation_id}/messages"
+        # 未部署网页插件时，旧页面提交的联网选择也不能降级成普通任务。
+        unavailable_web = client.post(message_path, headers=headers, json={
+            "message_text": "请核对公开规格。",
+            "idempotency_key_ref": "idem_web_unavailable",
+            "interaction": {"kind": "new_task", "expected_control_version": "empty"},
+            "web": {"mode": "review", "policy_ref": "wp_example"},
+        })
+        assert unavailable_web.status_code == 409, unavailable_web.json()
+        assert unavailable_web.json()["error"]["code"] == "TASK_CONFLICT"
+        tasks = client.get("/business-workbench-api/v1/tasks", params={"conversation_id": conversation_id})
+        assert tasks.status_code == 200 and tasks.json()["data"]["items"] == []
         originals = f"/business-workbench-api/v1/conversations/{conversation_id}/attachments"
         image = png()
         registration = client.post(

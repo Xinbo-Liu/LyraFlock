@@ -116,12 +116,12 @@ def test_builtin_catalog_and_plugin_contribution_have_distinct_origins() -> None
     builtins = builtin_tool_specs()
     supported = supported_tool_catalog()
     builtin_refs = {spec.tool_ref for spec in builtins}
-    assert {spec.tool_ref for spec in supported.specs} - builtin_refs == {
-        item.spec.tool_ref for item in installed_user_tools() if item.plugin_id and item.model_callable
-    }
+    callable_plugins = {item.spec.tool_ref for item in installed_user_tools()
+                        if item.plugin_id and item.model_callable}
+    assert callable_plugins == {"web.search"} and callable_plugins.isdisjoint(builtin_refs)
     assert all(not item.model_callable for item in installed_user_tools() if item.plugin_id == "ocr")
     assert {item.tool_ref for item in supported.specs} == builtin_refs
-    assert {item.plugin_id for item in installed_user_tools() if item.plugin_id} == {"ocr"}
+    assert {item.plugin_id for item in installed_user_tools() if item.plugin_id} == {"ocr", "lyra_web"}
     assert all(supported.get(spec.tool_ref) == spec for spec in builtins)
     attachment = AttachmentTool(Mock(), Mock())
     spec = attachment.definition

@@ -91,6 +91,8 @@ npm test -- src/knowledge/sourceLocation.test.ts src/materials/AttachmentPreview
     - [messageSubmissionRecovery.ts](src/chat/messageSubmissionRecovery.ts) — 当前标签页仅保存未知 Chat 交接的账户、会话和幂等身份，不保存正文或服务端内容。
     - [useConversationHistory.ts](src/chat/useConversationHistory.ts) — 会话目录与选中会话的取消、分页、窗口恢复及跨标签页变更。
     - [useMessageSubmission.ts](src/chat/useMessageSubmission.ts) — 按会话管理输入草稿和资料选择，跟踪附件回执并按原请求键核对未确认的提交。
+    - [WebSelection.test.tsx](src/chat/WebSelection.test.tsx) — 每次授权只覆盖原主体、资料和前台目标，站点变化不能提升授权范围。
+    - [WebSelection.tsx](src/chat/WebSelection.tsx) — 联网选择只在当前输入区有效，不存为个人偏好，也不跟随会话或预填草稿。
     - [WorkspaceHome.css](src/chat/WorkspaceHome.css) — 首页与目录共用智能体标志。输入与导航的交互由各自组件管理。
     - [WorkspaceHome.tsx](src/chat/WorkspaceHome.tsx) — 空白对话首页。导航切换和身份失效时丢弃尚未返回的任务列表。
   - **[collaboration/](src/collaboration)**
@@ -262,6 +264,8 @@ npm test -- src/knowledge/sourceLocation.test.ts src/materials/AttachmentPreview
     - [taskRoundReads.ts](src/tasks/taskRoundReads.ts) — 在同一客户端和登录代次内共享进度、授权轮次及正文流，统一管理静默续验、展示截止和订阅失效。
     - [taskStatus.ts](src/tasks/taskStatus.ts) — 状态枚举表达生命周期；安全原因区分待答、恢复与技术暂停，未登记原因使用统一提示。
     - [taskView.test-support.ts](src/tasks/taskView.test-support.ts) — 从任务概览进入执行明细或返回概览，提供当前可读区供页面与路由用例断言。
+    - [TaskWebCard.test.tsx](src/tasks/TaskWebCard.test.tsx) — 验证检索词只在内存中编辑，受理与停止分别核账，失效授权只能用原任务继续。
+    - [TaskWebCard.tsx](src/tasks/TaskWebCard.tsx) — 任务授权的操作面板。会话存储只保存待核对的请求键，检索词随当前读权撤下。
     - [useQuestionAnswer.ts](src/tasks/useQuestionAnswer.ts) — 会话卡片与任务详情共用补答受理；未知结果只核对原幂等身份，不自动重发。
     - [useTask.ts](src/tasks/useTask.ts) — 当前进度与选中轮正文分别读取；同一客户端与登录代次共享进度轮询及授权正文读取。
     - [useTaskHistory.ts](src/tasks/useTaskHistory.ts) — 轮次目录与指定轮步骤分别分页；查看更早步骤时保留阅读窗口，明确刷新才回到最新页。

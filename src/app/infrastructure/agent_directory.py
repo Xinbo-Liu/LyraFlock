@@ -141,6 +141,9 @@ async def resolve_agent(
 
 def _within_authority(previous: AgentConfiguration, current: AgentConfiguration) -> bool:
     """指令更新不改变旧任务；授权缩小时原上限不能继续使用，空列表始终表示禁用。"""
+    modes = ("off", "review", "auto")
+    if modes.index(previous.web_access) > modes.index(current.web_access):
+        return False
     if current.knowledge is not None:
         allowed = {item.space_ref: item.source_refs for item in current.knowledge}
         if previous.knowledge is None:

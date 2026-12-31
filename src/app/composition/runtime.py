@@ -68,6 +68,7 @@ from app.composition.upstream import (
     build_optional_upstream_readiness,
     load_runtime_upstream_profiles,
 )
+from app.composition.web import active_web_policy
 from app.infrastructure.async_io import BoundedBlockingIoRunner
 from app.infrastructure.plugins.policies import PostgresPluginPolicyStore
 from app.infrastructure.tools.instance_snapshot import ToolSnapshotPublisher
@@ -91,6 +92,7 @@ from app.schemas.conversation import (
 from app.schemas.feedback import FeedbackReference
 from app.schemas.health import ReadinessData
 from app.schemas.material_readiness import MaterialReadinessRegistry
+from app.schemas.web import WebCapabilities
 from app.schemas.window import ConversationCreateRequest
 from model_gateway.runtime import MODEL_GATEWAY_REQUIRED_MATERIALS
 
@@ -191,6 +193,10 @@ class LazyConversationService(_LazyRuntimeDelegate[ConversationServices]):
     def collaboration(self) -> CollaborationService | None:
         """运行容器提供独立工作台的协作入口。"""
         return self._require_delegate().collaboration
+
+    async def web_capabilities(self, context: TrustedContext) -> WebCapabilities | None:
+        """只从已装配的工作台实例读取当前检索选择。"""
+        return await self._require_delegate().conversation.web_capabilities(context)
 
     def parallel_limits(self) -> tuple[int, int]:
         """仅工作台向已认证会话公开并行任务限制。"""
@@ -869,7 +875,8 @@ class RuntimeApplicationContainer:
                 authorization: TaskKnowledgeAuthorization,
             ) -> TaskToolBundle:
                 """复用同一插件管理器，任务只保存合同并在调用时申请短租约。"""
-                return TaskToolBundle(plugin_runtime.manager, plugin_runtime.task_factory(authorization))
+                return TaskToolBundle(plugin_runtime.manager, plugin_runtime.task_factory(authorization),
+                                      partial(active_web_policy, plugin_runtime))
 
             injected_artifact_purgers = (
                 await self._await_startup_operation(

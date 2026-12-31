@@ -107,6 +107,7 @@ class TaskProgressSnapshot(TaskModel):
     requires_input: bool
     reason: str | None = None
     trace_id: str | None = None
+    web_enabled: bool = False
     events_truncated: bool = False
     latest_event: TaskProgressEvent | None = None
     agent: AgentIdentity | None = None
@@ -319,7 +320,8 @@ class TaskRun(TaskModel):
         """依据本轮明确请求校验工具能力，不按问题措辞或历史附件推断。"""
         if self.model_binding is None or self.model_binding.tools:
             return
-        if self.knowledge.requires_tools or self.attachments.selected or self.plugin_ids:
+        if (self.knowledge.requires_tools or self.attachments.selected or self.plugin_ids
+                or "web_selection_v1" in self.metadata):
             raise TaskToolsRequired("model_tools_required")
 
     @model_validator(mode="after")

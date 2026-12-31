@@ -14,6 +14,7 @@ from pydantic import Field
 
 from agent_contracts.foundation.strict_json import canonical_json_bytes, dumps_canonical_json
 from agent_contracts.plugins.models import PluginConfiguration, PluginDeploymentBinding
+from agent_contracts.plugins.web import WEB_AUTHORIZATION_REF, WEB_PLUGIN_ID, WEB_TOOL_REF
 from agent_contracts.runtime.native_model import read_json_object
 from app.schemas.mcp_configuration import (
     McpAdmission,
@@ -183,6 +184,8 @@ def _deployment_with_dependencies(
     """校验部署档案，返回同一份配置中每项权限的全部前置授权。"""
     if binding.implementation_ref != MCP_IMPLEMENTATION_REF:
         raise ValueError("MCP 实现引用不匹配")
+    if binding.plugin_id == WEB_PLUGIN_ID:
+        raise ValueError("MCP 实例不能使用网页检索的保留身份")
     if len(binding.configuration_json.encode("utf-8")) > 65536:
         raise ValueError("MCP 部署记录超过上限")
     document = read_json_object(binding.configuration_json)
@@ -213,6 +216,8 @@ def _deployment_with_dependencies(
         if not set(authentication.credential_slots.values()) <= set(refs):
             raise ValueError("MCP 认证档案引用未知凭据槽")
     for reference, permission in admission.permissions.items():
+        if reference == WEB_AUTHORIZATION_REF:
+            raise ValueError("MCP 权限不能使用网页检索的保留权限")
         _unique(permission.required_authorization_refs, "依赖权限")
         if (reference in permission.required_authorization_refs
                 or not set(permission.required_authorization_refs) <= admission.permissions.keys()):
@@ -311,6 +316,8 @@ def _merge_constraints(
 
 def _local_ref(plugin_id: str, remote: str, selected: str | None) -> str:
     """保留现有短引用；长名字以有边界的规范输入生成稳定摘要。"""
+    if selected == WEB_TOOL_REF:
+        raise McpPolicyInvalid("tools", "本地工具名已保留给网页检索，请使用其他名称。")
     if selected is not None:
         return selected
     original = f"plugin.{plugin_id}.{remote}"

@@ -2905,6 +2905,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/business-workbench-api/v1/tasks/{task_ref}/web": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Web Status
+         * @description 只读本任务检索授权及回执。
+         */
+        get: operations["businessWorkbenchTaskWeb"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/business-workbench-api/v1/tasks/{task_ref}/web/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Web Decision
+         * @description 按原审批卡批准最终词单或跳过，均恢复原轮。
+         */
+        post: operations["businessWorkbenchTaskWebDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/business-workbench-api/v1/tasks/{task_ref}/web/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Web Stop
+         * @description 停止后续放行及采用，不唤醒等待任务。
+         */
+        post: operations["businessWorkbenchTaskWebStop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3249,6 +3309,12 @@ export interface components {
             /** Tool Refs */
             tool_refs?: components["schemas"]["AgentToolRef"][] | null;
             /**
+             * Web Access
+             * @default off
+             * @enum {string}
+             */
+            web_access?: "off" | "review" | "auto";
+            /**
              * Welcome
              * @default
              */
@@ -3364,6 +3430,12 @@ export interface components {
              * @enum {string}
              */
             knowledge: "inherit" | "restricted" | "disabled";
+            /**
+             * Web Access
+             * @default off
+             * @enum {string}
+             */
+            web_access?: "off" | "review" | "auto";
         };
         AgentVersion: number;
         /**
@@ -3810,6 +3882,7 @@ export interface components {
             status: "ready" | "limited";
             /** Username */
             username: string;
+            web?: components["schemas"]["WebCapabilities"] | null;
         };
         /**
          * BusinessWorkbenchConversationDetail
@@ -9797,6 +9870,29 @@ export interface components {
              */
             trace_id: string;
         };
+        /** ResponseEnvelope[TaskWeb] */
+        ResponseEnvelope_TaskWeb_: {
+            /** @description 成功响应数据 */
+            data: components["schemas"]["TaskWeb"];
+            /**
+             * Error
+             * @description 成功响应不包含错误对象
+             */
+            error: null;
+            /**
+             * Success
+             * @description 成功标志
+             * @constant
+             */
+            success: true;
+            /** @description 响应生成时间 */
+            timestamp: components["schemas"]["WireDateTime"];
+            /**
+             * Trace Id
+             * @description 格式已验证的请求关联标识
+             */
+            trace_id: string;
+        };
         /** ResponseEnvelope[TextModelCheck] */
         ResponseEnvelope_TextModelCheck_: {
             /** @description 成功响应数据 */
@@ -11085,6 +11181,7 @@ export interface components {
             idempotency_key_ref: components["schemas"]["WireIdempotencyRef"];
             /** Round Number */
             round_number: number;
+            web_local_only?: components["schemas"]["WebLocalOnly"] | null;
         };
         /**
          * TaskControl
@@ -11300,6 +11397,11 @@ export interface components {
             tool_calls: number;
             trace_id?: components["schemas"]["WireSafeRef"] | null;
             updated_at: components["schemas"]["WireDateTime"];
+            /**
+             * Web Enabled
+             * @default false
+             */
+            web_enabled?: boolean;
         };
         /**
          * TaskModelConfigurationData
@@ -11451,6 +11553,63 @@ export interface components {
              * @default 0
              */
             output_tokens?: number;
+        };
+        /**
+         * TaskWeb
+         * @description 本人的授权回执，失去资料读权后只保留控制所需字段。
+         */
+        TaskWeb: {
+            /** Approval Ref */
+            approval_ref?: string | null;
+            /** Can Approve */
+            can_approve: boolean;
+            /** Can Continue Local */
+            can_continue_local: boolean;
+            /** Can Skip */
+            can_skip: boolean;
+            /** Can Stop */
+            can_stop: boolean;
+            /** Decision Key */
+            decision_key?: string | null;
+            expires_at?: components["schemas"]["WireDateTime"] | null;
+            grant_ref: components["schemas"]["WireSafeRef"];
+            /** Host */
+            host?: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "review" | "auto";
+            /** Pages */
+            pages: number;
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "ready" | "review" | "approved" | "claimed" | "closed";
+            /** Policy Ref */
+            policy_ref: string;
+            /** Provider */
+            provider: string;
+            /** Queries */
+            queries: string[];
+            /** Reason */
+            reason?: string | null;
+            /** Requests */
+            requests: number;
+            /** Revision */
+            revision: number;
+            /** Round Number */
+            round_number: number;
+            /** Sent Queries */
+            sent_queries: string[];
+            /** Site Ref */
+            site_ref?: string | null;
+            /** Stop Key */
+            stop_key?: string | null;
+            task_ref: components["schemas"]["WireSafeRef"];
+            /** Web Revision */
+            web_revision: number;
         };
         /**
          * TextCheckResult
@@ -11805,6 +11964,86 @@ export interface components {
             /** Subject */
             subject: string;
         };
+        /**
+         * WebCapabilities
+         * @description 只公开可选范围，不公开部署凭据或出口配置。
+         */
+        WebCapabilities: {
+            /** Auto */
+            auto: boolean;
+            /** Notice */
+            notice: string;
+            policy_ref: components["schemas"]["WireSafeRef"];
+            /** Provider */
+            provider: string;
+            /** Review */
+            review: boolean;
+            /** Sites */
+            sites: components["schemas"]["WebSite"][];
+        };
+        /**
+         * WebChoice
+         * @description 一次前台新任务的用户选择。
+         */
+        WebChoice: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "review" | "auto";
+            policy_ref: components["schemas"]["WireSafeRef"];
+            site_ref?: components["schemas"]["WireSafeRef"] | null;
+        };
+        /**
+         * WebDecision
+         * @description 一次审批只允许在卡片内编辑、删减和跳过。
+         */
+        WebDecision: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "approve" | "skip";
+            approval_ref: components["schemas"]["WireSafeRef"];
+            /** Expected Revision */
+            expected_revision: number;
+            /** Expected Web Revision */
+            expected_web_revision: number;
+            grant_ref: components["schemas"]["WireSafeRef"];
+            idempotency_key_ref: components["schemas"]["WireIdempotencyRef"];
+            policy_ref: components["schemas"]["WireSafeRef"];
+            /** Queries */
+            queries?: string[] | null;
+            /** Round Number */
+            round_number: number;
+            site_ref?: components["schemas"]["WireSafeRef"] | null;
+        };
+        /**
+         * WebLocalOnly
+         * @description 确认失效后明确关闭外发，使用资料继续本地任务。
+         */
+        WebLocalOnly: {
+            /** Expected Web Revision */
+            expected_web_revision: number;
+            grant_ref: components["schemas"]["WireSafeRef"];
+        };
+        /**
+         * WebSite
+         * @description 在服务端部署清单内选择，不接收浏览器提交的主机名。
+         */
+        WebSite: {
+            /** Host */
+            host: string;
+            site_ref: components["schemas"]["WireSafeRef"];
+        };
+        /**
+         * WebStop
+         * @description 停止只依赖原授权引用，不能因外发进展而失效。
+         */
+        WebStop: {
+            grant_ref: components["schemas"]["WireSafeRef"];
+            idempotency_key_ref: components["schemas"]["WireIdempotencyRef"];
+        };
         /** Format: date-time */
         WireDateTime: string;
         WireIdempotencyRef: string;
@@ -11859,6 +12098,7 @@ export interface components {
              */
             parallel?: boolean;
             upload_question?: components["schemas"]["WorkbenchUploadSelection"] | null;
+            web?: components["schemas"]["WebChoice"] | null;
         };
         /**
          * WorkbenchSourceCatalogRow
@@ -12013,6 +12253,11 @@ export interface components {
             tool_calls: number;
             trace_id?: components["schemas"]["WireSafeRef"] | null;
             updated_at: components["schemas"]["WireDateTime"];
+            /**
+             * Web Enabled
+             * @default false
+             */
+            web_enabled?: boolean;
         };
         /**
          * WorkbenchUploadSelection
@@ -17711,6 +17956,107 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": components["schemas"]["TaskAnswerStreamEvent"] | components["schemas"]["TaskAnswerStreamError"];
+                };
+            };
+            /** @description HTTP 错误返回 ErrorEnvelope 封套或包含 reason 的错误对象。 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessWorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
+    businessWorkbenchTaskWeb: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_TaskWeb_"];
+                };
+            };
+            /** @description HTTP 错误返回 ErrorEnvelope 封套或包含 reason 的错误对象。 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessWorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
+    businessWorkbenchTaskWebDecision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_TaskWeb_"];
+                };
+            };
+            /** @description HTTP 错误返回 ErrorEnvelope 封套或包含 reason 的错误对象。 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessWorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
+    businessWorkbenchTaskWebStop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebStop"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResponseEnvelope_TaskWeb_"];
                 };
             };
             /** @description HTTP 错误返回 ErrorEnvelope 封套或包含 reason 的错误对象。 */

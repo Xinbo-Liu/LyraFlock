@@ -287,6 +287,12 @@ POSTGRES_DDL: tuple[str, ...] = (
         "FOREIGN KEY(task_ref, round_number)\n            REFERENCES "
         "app_core.agent_task_rounds(task_ref, round_number) ON DELETE CASCADE\n    )"
     ),
+    """CREATE TABLE app_core.task_web_authorizations (
+        task_ref TEXT COLLATE "C" PRIMARY KEY REFERENCES app_core.agent_tasks(task_ref) ON DELETE CASCADE,
+        grant_ref TEXT COLLATE "C" NOT NULL UNIQUE,
+        ledger_json TEXT COLLATE "C" NOT NULL
+            CHECK(ledger_json IS JSON OBJECT WITH UNIQUE KEYS AND octet_length(ledger_json) <= 65536)
+    )""",
     (
         'CREATE TABLE app_core.agent_task_input_receipts (\n        task_ref TEXT COLLATE "C" NOT '
         'NULL,\n        request_key TEXT COLLATE "C" NOT NULL,\n        receipt_json TEXT COLLATE "C" NOT NULL '

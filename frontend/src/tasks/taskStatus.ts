@@ -12,6 +12,7 @@ const stateNames: Record<TaskSummary['state'], string> = {
 };
 const reasonNames: Record<string, string> = {
   user_input: '等待补充信息',
+  web_review_required: '等待处理网页检索授权',
   evidence_incomplete: '资料不足，尚有内容未核实',
   visual_incomplete: '图像信息未能完整核实',
   round_amended: '已收到补充，原任务进入下一轮',

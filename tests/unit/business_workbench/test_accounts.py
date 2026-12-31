@@ -675,15 +675,17 @@ async def test_concurrent_username_creation_preserves_unique_identity(
 def test_default_scopes_do_not_grow_with_the_operation_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     """新增操作不得改变现有三类账号的授权，成员不获得管理权限。"""
     from agent_contracts.plugins.ocr import OCR_SCOPE
+    from agent_contracts.plugins.web import WEB_AUTO_SCOPE, WEB_SCOPE
     from agent_contracts.workbench_operations import WORKBENCH_OPERATION_SCOPES
     from app.application.agents.directory import ORGANIZATION_SCOPE, PLATFORM_SCOPE
     from business_workbench.account_contracts import AccountRole
 
     baseline = {role: workbench_scope_refs(role) for role in AccountRole}
     assert baseline[AccountRole.MEMBER] == {
-        "ai.capabilities.read", "ai.conversations.read", "ai.conversations.write", OCR_SCOPE,
+        "ai.capabilities.read", "ai.conversations.read", "ai.conversations.write", OCR_SCOPE, WEB_SCOPE,
     }
-    assert ORGANIZATION_SCOPE in baseline[AccountRole.ORGANIZATION_ADMIN]
+    assert {ORGANIZATION_SCOPE, WEB_SCOPE, WEB_AUTO_SCOPE} <= baseline[AccountRole.ORGANIZATION_ADMIN]
+    assert {WEB_SCOPE, WEB_AUTO_SCOPE} <= baseline[AccountRole.PLATFORM_ADMIN]
     assert PLATFORM_SCOPE not in baseline[AccountRole.ORGANIZATION_ADMIN]
     assert {PLATFORM_SCOPE, ORGANIZATION_SCOPE} <= baseline[AccountRole.PLATFORM_ADMIN]
     monkeypatch.setattr("business_workbench.context.WORKBENCH_OPERATION_SCOPES", {

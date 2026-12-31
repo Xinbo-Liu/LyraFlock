@@ -23,11 +23,12 @@ from agent_runtime.state import CallRecord, JobStatus, RuntimeEvent, RuntimeJob,
 from app.application.tasks.answer_stream import AnswerStreamObservation
 from app.application.tasks.control_tool_specs import TASK_CONTROL_SPECS
 from app.application.tasks.delegation import delegation_anchor_ref
-from app.application.tasks.models import TaskConsumption, TaskRun, TaskStep
+from app.application.tasks.models import QUESTION_OUTCOME, TaskConsumption, TaskRun, TaskStep
 from app.application.tasks.observation_references import read_task_observation
 from app.application.tasks.policy import TASK_POLICY
 from app.application.tasks.ports import TaskStorePort
 from app.application.tasks.runtime_snapshot import read_runtime_snapshot, write_runtime_snapshot
+from app.application.tasks.web_delivery import verify_stored_web_outcome
 from app.observability.diagnostics import emit_diagnostic
 from app.observability.events import try_monotonic_start_ns
 
@@ -216,6 +217,8 @@ class ApplicationRuntimeJournal:
     async def _write_answer_stream_locked(self, draft_ref: str, action: str, text: str,
                                           end_reason: str, waiting: int | None) -> None:
         """调用方持有 claim 锁，已确定没有持久草稿的尝试只结束观测。"""
+        if "web_selection_v1" in self.run.metadata:
+            return
         if self.claim is None:
             raise ValueError("answer_stream_claim_required")
         if action == "reset" and self._unpublished_model_step == draft_ref:
@@ -366,13 +369,21 @@ class ApplicationRuntimeJournal:
             step = next((item for item in reversed(self.steps) if item.round_number == self.run.round.number
                          and item.parent_step_ref is None), None)
             if step is None or step.kind != "validation" or step.result_json != root.outcome_json:
-                step = self._completed_validation(root, root.outcome_json)
+                step = await self._completed_validation(root, root.outcome_json)
                 await self._update_locked(step=step)
             if root.status is JobStatus.WAITING_INPUT:
                 self.question_step = step
 
-    def _completed_validation(self, job: RuntimeJob, payload: str | None) -> TaskStep:
+    async def _completed_validation(self, job: RuntimeJob, payload: str | None) -> TaskStep:
         """闭合当前任务成员的核验；没有开始阶段的控制结果直接保存完成事实。"""
+        if "web_selection_v1" in self.run.metadata and payload is not None and payload == job.outcome_json:
+            if job.status == JobStatus.WAITING_INPUT:
+                question = QUESTION_OUTCOME.validate_json(payload, strict=True)
+                await verify_stored_web_outcome(self.store, self.run, question.report, (), question=True)
+            elif job.status in {JobStatus.COMPLETED, JobStatus.BLOCKED}:
+                await verify_stored_web_outcome(
+                    self.store, self.run, _ANSWER.validate_json(payload, strict=True), self.observations(),
+                )
         step = self._active_validation(job)
         if step is None:
             step = self._new_step(job, kind="validation", reference="step_" + uuid4().hex, payload="{}")
@@ -497,7 +508,7 @@ class ApplicationRuntimeJournal:
                     )
         return observation
 
-    def _project_step(self, snapshot: RuntimeSnapshot, job: RuntimeJob, event: RuntimeEvent) -> TaskStep | None:
+    async def _project_step(self, snapshot: RuntimeSnapshot, job: RuntimeJob, event: RuntimeEvent) -> TaskStep | None:
         """在日志锁内把执行事件投影为单个业务步骤。这里不执行数据库写入。"""
         step: TaskStep | None = None
         if event.kind == "model_started":
@@ -580,9 +591,9 @@ class ApplicationRuntimeJournal:
             )
         elif (event.kind == "answer_feedback" or (event.kind == "job_finished" and job.status is JobStatus.BLOCKED)
               ) and event.payload_json != "{}":
-            step = self._completed_validation(job, event.payload_json)
+            step = await self._completed_validation(job, event.payload_json)
         elif event.kind == "job_finished" and job.job_ref == snapshot.root_ref:
-            step = self._completed_validation(job, job.outcome_json)
+            step = await self._completed_validation(job, job.outcome_json)
             if job.status is JobStatus.WAITING_INPUT:
                 self.question_step = step
         return step
@@ -599,7 +610,7 @@ class ApplicationRuntimeJournal:
                 if end_reason is not None:
                     # 先撤回旧稿，再持久保存使其作废的进展。中途重启仍可恢复原步骤。
                     await self._write_answer_stream_locked(active_model, "reset", "", end_reason, waiting)
-            step = self._project_step(snapshot, job, event)
+            step = await self._project_step(snapshot, job, event)
             await self._update_locked(
                 step=step,
                 runtime_state=write_runtime_snapshot(snapshot),

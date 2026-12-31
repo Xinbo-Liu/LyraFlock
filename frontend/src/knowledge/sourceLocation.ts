@@ -19,6 +19,13 @@ export function isResultSource(locator: string): boolean {
   return sourceKind(locator) === 'plugin_result';
 }
 
+export function isWebSource(locator: string): boolean {
+  try {
+    const location = object(JSON.parse(locator));
+    return location?.locator_kind === 'plugin_result' && location.plugin_id === 'lyra_web';
+  } catch { return false; }
+}
+
 /** 查询标题不能指定快照；结果、版本和路径均取已保存的引用身份。 */
 export function resultCitationTarget(citation: Citation): ResultCitationTarget | null {
   try {
@@ -61,6 +68,9 @@ export function resultSourceUrl(locator: string): string | null {
     const location = JSON.parse(locator) as Record<string, unknown>;
     if (location.locator_kind !== 'plugin_result' || typeof location.source_url !== 'string') return null;
     const url = new URL(location.source_url);
+    if (location.plugin_id === 'lyra_web' && (url.protocol !== 'https:' || url.port
+      || /(?:[?&#;])[^?&#;=]*(?:token|secret|password|credential|api[-_]?key|signature|auth|session|access_key)/iu
+        .test(decodeURIComponent(location.source_url)))) return null;
     return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password
       && ![...url.searchParams.keys()].some(key => /token|secret|password|credential|api[-_]?key|signature|authorization/iu.test(key))
       ? url.href : null;
@@ -268,6 +278,11 @@ export function sourceLocation(locator: string): string {
         location.method === 'author_caption' && '作者说明'].filter(Boolean).join(' · ') || '会话附件';
     }
     case 'plugin_result': {
+      if (location.plugin_id === 'lyra_web') {
+        const url = resultSourceUrl(locator);
+        return (location.content_kind === 'original' ? '网页正文快照' : '网页摘要（非正文）')
+          + (url ? ' · ' + new URL(url).hostname : '') + (location.truncated === true ? ' · 截取部分正文' : '');
+      }
       const kind = location.content_kind === 'summary' ? '供应商摘要（非原文）'
         : location.content_kind === 'table' ? '查询表格' : '供应商原文切片';
       return `${kind} · 结果快照`;

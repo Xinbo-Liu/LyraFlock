@@ -71,6 +71,7 @@ class AgentProfile(StrictSchema):
 class AgentConfiguration(AgentProfile):
     """智能体附加约束。空白名单禁用，未设置时沿用使用者的权限和本轮选择。"""
 
+    web_access: Literal["off", "review", "auto"] = "off"
     instructions: str = Field(min_length=1, max_length=6000)
     responsibilities: str = Field(default="", max_length=1500)
     style: str = Field(default="", max_length=500)
@@ -137,6 +138,7 @@ class AgentChange(StrictSchema):
 class AgentUsage(StrictSchema):
     """输入区提示不含知识空间、来源及账号标识，外部服务只保留使用者可见的部分。"""
 
+    web_access: Literal["off", "review", "auto"] = "off"
     allow_attachments: bool
     knowledge: Literal["inherit", "restricted", "disabled"]
     allowed_mcp: list[str] | None
@@ -145,6 +147,7 @@ class AgentUsage(StrictSchema):
     def from_configuration(cls, config: AgentConfiguration, services: frozenset[str]) -> Self:
         """管理者预览和正常使用分别由对应版本投影。"""
         return cls(
+            web_access=config.web_access,
             allow_attachments=config.tool_refs is None or "attachment.read" in config.tool_refs,
             knowledge="inherit" if config.knowledge is None else "restricted" if config.knowledge else "disabled",
             allowed_mcp=None if config.mcp_ids is None else sorted(services.intersection(config.mcp_ids)),

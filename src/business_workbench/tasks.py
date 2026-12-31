@@ -45,6 +45,7 @@ from app.schemas.tasks import (
     ToolResultRead,
     WorkbenchTaskSummaryData,
 )
+from app.schemas.web import TaskWeb, WebDecision, WebStop
 from business_workbench.citations import WorkbenchTaskResult, WorkbenchTaskRound, present_task_result
 from business_workbench.context import require_workbench_operation
 from business_workbench.transport import BUSINESS_WORKBENCH_CONVERSATIONS_PATH, BUSINESS_WORKBENCH_TASKS_PATH
@@ -253,6 +254,24 @@ def register_task_routes(app: FastAPI, service: TaskApplicationPort,
         async def probe(cursor: str | None) -> AnswerStreamHead:
             return await service.tasks.probe_answer_stream(trusted, task_ref, round_number, cursor)
         return await answer_stream_response(request, task_ref, round_number, last_event_id, read, probe)
+
+    @app.get(BUSINESS_WORKBENCH_TASKS_PATH + "/{task_ref}/web",
+             response_model=ResponseEnvelope[TaskWeb], operation_id="businessWorkbenchTaskWeb")
+    async def web_status(request: Request, task_ref: str) -> ResponseEnvelope[TaskWeb]:
+        """只读本任务检索授权及回执。"""
+        return success_envelope(request.state.trace_id, await service.tasks.web(context(request), task_ref))
+
+    @app.post(BUSINESS_WORKBENCH_TASKS_PATH + "/{task_ref}/web/decision",
+              response_model=ResponseEnvelope[TaskWeb], operation_id="businessWorkbenchTaskWebDecision")
+    async def web_decision(request: Request, task_ref: str, payload: WebDecision) -> ResponseEnvelope[TaskWeb]:
+        """按原审批卡批准最终词单或跳过，均恢复原轮。"""
+        return success_envelope(request.state.trace_id, await service.tasks.web(context(request), task_ref, payload))
+
+    @app.post(BUSINESS_WORKBENCH_TASKS_PATH + "/{task_ref}/web/stop",
+              response_model=ResponseEnvelope[TaskWeb], operation_id="businessWorkbenchTaskWebStop")
+    async def web_stop(request: Request, task_ref: str, payload: WebStop) -> ResponseEnvelope[TaskWeb]:
+        """停止后续放行及采用，不唤醒等待任务。"""
+        return success_envelope(request.state.trace_id, await service.tasks.web(context(request), task_ref, payload))
 
     @app.post(BUSINESS_WORKBENCH_TASKS_PATH + "/{task_ref}/cancel",
               response_model=ResponseEnvelope[WorkbenchTaskSummaryData],

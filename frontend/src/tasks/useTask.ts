@@ -1,12 +1,13 @@
 /** 当前进度与选中轮正文分别读取；同一客户端与登录代次共享进度轮询及授权正文读取。 */
 import { useEffect, useRef, useState } from 'react';
-import type { BusinessWorkbenchApiClient, TaskSummary, TaskResult, TaskRound, TaskProgress } from '../api/client';
+import { BusinessWorkbenchApiError, type BusinessWorkbenchApiClient, type TaskSummary,
+  type TaskResult, type TaskRound, type TaskProgress } from '../api/client';
 import { subscribeTaskRoundReads, TASK_RESULT_DISPLAY_MS, type AnswerPresentationObservation } from './taskRoundReads';
 import { hasPartialResult, taskError, taskNeedsPolling } from './taskStatus';
 
 type View = { task: TaskSummary | null; progress: TaskProgress | null; selectedRound: TaskRound | null;
   result: TaskResult | null; draft: string; draftObservation: AnswerPresentationObservation | null;
-  generating: boolean; error: string; resultPending: boolean };
+  generating: boolean; error: string; resultPending: boolean; progressDenied?: boolean };
 const empty = (): View => ({ task: null, progress: null, selectedRound: null, result: null,
   draft: '', draftObservation: null, generating: false, error: '', resultPending: false });
 
@@ -41,7 +42,12 @@ export function useTask(client: BusinessWorkbenchApiClient, taskRef: string, ena
     };
     const receive = (progress: TaskProgress | null, reason?: unknown) => {
       if (!valid()) return;
-      if (!progress) { clear(); publish(() => ({ ...empty(), error: taskError(reason) })); return; }
+      if (!progress) {
+        clear();
+        publish(() => ({ ...empty(), error: taskError(reason),
+          progressDenied: reason instanceof BusinessWorkbenchApiError && reason.status === 403 }));
+        return;
+      }
       conversationId = progress.conversation_id;
       const follows = messageId !== undefined && progress.latest_message_id === messageId;
       const selected = follows ? progress.round_number : roundNumber ?? progress.round_number;
@@ -53,7 +59,7 @@ export function useTask(client: BusinessWorkbenchApiClient, taskRef: string, ena
         round_number: progress.round_number, model_calls: progress.model_calls, tool_calls: progress.tool_calls,
         question: null, question_step_ref: null, question_options: [],
         reason_code: progress.reason_code ?? (progress.requires_input ? 'user_input' : null), trace_id: progress.trace_id,
-        agent: progress.agent, parallel: progress.parallel, branch: progress.branch,
+        agent: progress.agent, parallel: progress.parallel, branch: progress.branch, web_enabled: progress.web_enabled,
         model_profile: progress.model_profile, mcp: progress.mcp, control_decision: progress.control_decision
       };
       const key = JSON.stringify([selected, revoked, isCurrent ? progress.revision : 'historical']);
@@ -74,7 +80,8 @@ export function useTask(client: BusinessWorkbenchApiClient, taskRef: string, ena
       } : null;
       const needsBody = !revoked && (!isCurrent || hasPartialResult(progress)
         || ['completed', 'waiting_input', 'cancelled'].includes(progress.state));
-      const needsStream = isCurrent && taskNeedsPolling(progress.state);
+      // 联网回答在来源核验后一次性交付，不向工作台展示尚未核验的模型草稿。
+      const needsStream = isCurrent && !progress.web_enabled && taskNeedsPolling(progress.state);
       const handoff = isCurrent && progress.state === 'completed';
       if (handoff) beginHandoff(selected);
       else if (!needsStream) endHandoff();

@@ -108,6 +108,7 @@ from app.application.tasks.upload_questions import (
     only_unmatched_names,
     selected_question_context,
 )
+from app.application.tasks.web_authorization import require_web_store
 from app.observability.events import try_monotonic_start_ns
 from app.policies.assistant_output import PublicAssistantOutputError
 from app.policies.task_output import validate_task_question_content
@@ -256,6 +257,10 @@ class RuntimeAnswers:
         fields: Callable[[], SchemaFields],
     ) -> ToolResult:
         """先核可提前判定的依据；同次响应的完整正文或逐项核查稿进入校验，其余进入正文生成。"""
+        if isinstance(preparation, TaskDocumentPreparation) and "web_selection_v1" in self.journal.run.metadata:
+            return self.reject(job, call.tool_ref, {}, category="answer_declaration",
+                issues=[{"code": "web_document_unsupported", "field": "document"}],
+                message="网页查证请用 task.prepare_answer 选择已读原句，不能用历史文档替代本次查证。")
         if isinstance(preparation, TaskDocumentPreparation) and not permits_document(
             self.evidence.branch, root=job.parent_ref is None,
         ):
@@ -388,7 +393,7 @@ class RuntimeAnswers:
             # 事先选定依据不等于最终陈述已核验。受保护内容、文件及改稿只通过已持久化的结果交付。
             declaration = (read_task_answer_declaration(job.response_context_json)
                            if job.response_context_json is not None else None)
-            protected = (requires_answer_declaration(observations)
+            protected = ("web_selection_v1" in run.metadata or requires_answer_declaration(observations)
                          or any(o.tool_ref in {"agent.read", "agent.wait"} for o in observations)
                          or run.inherited_bindings or run.knowledge.mode == "required"
                          or run.attachments.approved or run.knowledge.explicit
@@ -698,7 +703,8 @@ class RuntimeAnswers:
         repeated = self._reject_clarification_replay(job, decision.answer, call, field="answer")
         if repeated is not None:
             return repeated
-        if not declared and self.evidence.requires_selection(job, observations):
+        if (not declared and self.evidence.requires_selection(job, observations)
+                and "web_selection_v1" not in self.journal.run.metadata):
             if only_unmatched_names(observations):
                 return self.reject(job, "assistant.text", {}, category="completion_protocol",
                     issues=[{"code": "catalog_name_only", "field": "answer"}], message=NAME_FILTER_GUIDANCE)
@@ -735,6 +741,11 @@ class RuntimeAnswers:
         started = try_monotonic_start_ns()
         try:
             branch = self.evidence.branch if root else None
+            web = None
+            run = self.journal.run
+            if root and "web_selection_v1" in run.metadata:
+                grant = await require_web_store(self.journal.store).web_status(run.owner, run.task_ref)
+                web = self.evidence.web_delivery(grant, observations)
             validate = partial(validate_task_answer, observations=observations,
                 branch=branch.summary if branch is not None else None,
                 is_root=job.parent_ref is None, validator=self.validator, knowledge_unavailable=knowledge_unavailable,
@@ -743,7 +754,7 @@ class RuntimeAnswers:
                 knowledge_scope_selected=self.journal.run.knowledge.enabled,
                 knowledge_citation_ids=knowledge_citation_ids, attachment_labels=attachment_labels,
                 attachment_refs=attachment_refs,
-                review=review)
+                review=review, web=web)
             answer, issues = await validate(decision)
             if answer is None or issues:
                 if (root and available and not review.observed.citations and issues
@@ -768,7 +779,8 @@ class RuntimeAnswers:
                     message=("可在原稿上修正所列问题。更换来源、引文或计算须重新声明。" if can_edit else
                              "请按字段修正。更换来源、引文或计算须重新声明。"))
             if decision.follow_up:
-                return self.ask_user(job, call, TaskAskUser(question=decision.follow_up), report=answer)
+                return self.ask_user(job, call, TaskAskUser(question=decision.follow_up),
+                                     report=answer if web is None else None)
             if answer.partial_reason:
                 return ToolResult("已保留可核部分，本轮仍有缺项。", outcome=JobStatus.BLOCKED,
                                   reason=answer.partial_reason, outcome_json=_ANSWER.dump_json(answer).decode())
@@ -827,6 +839,8 @@ class RuntimeAnswers:
 
     def wait_for_input(self, job: RuntimeJob, call: ToolCall, question: TaskQuestionOutcome) -> ToolResult:
         """保留原问题与同轮已核报告，供公开读取和补答恢复。"""
+        if "web_selection_v1" in self.journal.run.metadata and question.report is not None:
+            raise ValueError("web_question_report_forbidden")
         report = question.report
         validate_task_question_content(question=question.question, options=question.options,
                                        report_body=report.text if report else None,

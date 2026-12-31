@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from agent_contracts.foundation.context import PrincipalType
 from agent_contracts.knowledge.context import CurrentUserAccessSnapshotV1
 from agent_contracts.plugins.ocr import OCR_SCOPE
+from agent_contracts.plugins.web import WEB_AUTO_SCOPE, WEB_SCOPE
 from agent_contracts.workbench_operations import MEMBER_CONVERSATION_SCOPES, WORKBENCH_OPERATION_SCOPES
 from app.application.agents.directory import ORGANIZATION_SCOPE, PLATFORM_SCOPE
 from app.application.auth.catalog import AuthorizationCatalogSnapshot, AuthorizationCatalogState
@@ -40,10 +41,10 @@ def workbench_scope_refs(role: ManagementRoleV1 = ManagementRoleV1.MEMBER) -> fr
         raise SessionAuthorizationError(ErrorCode.SCOPE_DENIED)
     agents: set[str] = set()
     if role in {ManagementRoleV1.ORGANIZATION_ADMIN, ManagementRoleV1.PLATFORM_ADMIN}:
-        agents.add(ORGANIZATION_SCOPE)
+        agents.update((ORGANIZATION_SCOPE, WEB_AUTO_SCOPE))
     if role is ManagementRoleV1.PLATFORM_ADMIN:
         agents.add(PLATFORM_SCOPE)
-    return MEMBER_CONVERSATION_SCOPES | management_scope_refs_v1(role) | {OCR_SCOPE} | agents
+    return MEMBER_CONVERSATION_SCOPES | management_scope_refs_v1(role) | {OCR_SCOPE, WEB_SCOPE} | agents
 
 
 def require_workbench_operation(context: TrustedContext, operation_id: str) -> None:

@@ -5,15 +5,18 @@ import { BusinessWorkbenchApiError, newMessageKey, type BusinessWorkbenchApiClie
 import { publishWorkbenchChange } from '../shared/workbenchChanges';
 import { Icon } from '../shared/Icon';
 import { taskError, taskIsActive, taskNeedsPolling } from './taskStatus';
+import { TaskWebCard } from './TaskWebCard';
 
 export type TaskControlTarget = Pick<TaskSummary, 'task_ref' | 'conversation_id' | 'goal' | 'state'
-  | 'revision' | 'round_number' | 'reason_code' | 'mcp' | 'branch'>;
+  | 'revision' | 'round_number' | 'reason_code' | 'mcp' | 'branch' | 'web_enabled'>;
 
 function readRetry(key: string): TaskContinue | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(key) ?? 'null') as TaskContinue | null;
     return value && Number.isSafeInteger(value.round_number) && value.round_number > 0
       && (value.confirm_checked === undefined || typeof value.confirm_checked === 'boolean')
+      && (!value.web_local_only || (!value.confirm_checked && typeof value.web_local_only.grant_ref === 'string'
+        && Number.isSafeInteger(value.web_local_only.expected_web_revision)))
       && Number.isSafeInteger(value.expected_revision) && value.expected_revision > 0
       && /^idem_business_workbench_[0-9a-f]{32}$/u.test(value.idempotency_key_ref) ? value : null;
   } catch { return null; }
@@ -64,7 +67,7 @@ export function useTaskActions({ client, conversationId, visible, canRetry = tru
     document.addEventListener('visibilitychange', visibility);
     return () => { stop(); document.removeEventListener('visibilitychange', visibility); };
   }, [client, generation, key, visible]);
-  async function control(action: 'cancel' | 'continue', verified = false) {
+  async function control(action: 'cancel' | 'continue', verified = false, local?: TaskContinue['web_local_only']) {
     if (!task || !owned || !visible || document.hidden || request.current || state.busy) return;
     const controller = new AbortController(); request.current = controller;
     const valid = () => !controller.signal.aborted && request.current === controller
@@ -77,7 +80,7 @@ export function useTaskActions({ client, conversationId, visible, canRetry = tru
     try {
       if (action === 'continue') {
         retry ??= { expected_revision: task.revision, round_number: task.round_number,
-          idempotency_key_ref: newMessageKey(), ...(verified && { confirm_checked: true }) };
+          idempotency_key_ref: newMessageKey(), ...(local ? { web_local_only: local } : verified && { confirm_checked: true }) };
         try { sessionStorage.setItem(key, JSON.stringify(retry)); }
         catch {
           if (valid()) setState(value => ({ ...value,
@@ -123,15 +126,18 @@ export function useTaskActions({ client, conversationId, visible, canRetry = tru
   }
   const active = task && taskIsActive(task.state);
   const showRetry = task && !task.branch && owned && (state.pending || (canRetry && task.state === 'waiting_input'
-    && task.reason_code !== 'user_input' && task.reason_code !== 'task_foreground_unresolved'));
+    && task.reason_code !== 'user_input' && task.reason_code !== 'task_foreground_unresolved' && task.reason_code !== 'web_review_required'));
   const utilityClass = detail ? 'control control--quiet' : 'control';
   return {
+    web: visible && owned && task && (task.web_enabled || task.reason_code === 'web_review_required')
+      && <TaskWebCard key={JSON.stringify([key, generation, task.round_number])} client={client} task={task}
+        busy={state.busy || Boolean(state.pending)} onContinue={local => void control('continue', false, local)} />,
     retry: showRetry && (task.reason_code === 'tool_result_unknown' && !state.pending
       ? visible && <VerifyRetry key={[key, generation, task.round_number, task.revision].join(':')}
           busy={state.busy} task={task} detail={detail} onVerified={() => void control('continue', true)} />
       : <button className={detail ? 'control control--primary' : 'control'} type="button"
           disabled={state.busy} onClick={() => void control('continue')}>
-          {detail && <Icon name="refresh" />}{state.pending ? '核对原重试' : '重试此任务'}</button>),
+          {detail && <Icon name="refresh" />}{state.pending?.web_local_only ? '核对原本地继续请求' : state.pending ? '核对原重试' : '重试此任务'}</button>),
     cancel: owned && active && <button className="control control--quiet control--danger" type="button" disabled={state.busy} onClick={() => void control('cancel')}>
       {detail && <Icon name="close" />}{task.state === 'waiting_input' ? '结束此任务' : '停止任务'}</button>,
     again: owned && task && !task.branch && onAgain && !active && task.state !== 'revoked' &&
@@ -147,7 +153,7 @@ export function useTaskActions({ client, conversationId, visible, canRetry = tru
 }
 
 export function TaskControls(props: ControlProps & { task: TaskControlTarget }) {
-  const { retry, cancel, again, notice } = useTaskActions({ ...props, taskRef: props.task.task_ref });
-  if (!retry && !cancel && !again && !notice) return null;
-  return <div className="task-controls"><div className="action-row">{retry}{cancel}{again}</div>{notice}</div>;
+  const { retry, cancel, again, notice, web } = useTaskActions({ ...props, taskRef: props.task.task_ref });
+  if (!retry && !cancel && !again && !notice && !web) return null;
+  return <div className="task-controls">{web}<div className="action-row">{retry}{cancel}{again}</div>{notice}</div>;
 }

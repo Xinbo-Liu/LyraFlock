@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { BusinessWorkbenchApiClient, CitationPresentation } from '../api/client';
 import { citationTarget, materialViewerHref } from '../materials/viewerRoute';
 import { AttachmentPreview, type AttachmentPreviewSource } from '../materials/AttachmentPreview';
-import { citationEvidenceLabel, isResultSource, resultCitationTarget, resultSourceUrl, sourceKind, sourceLocation,
+import { citationEvidenceLabel, isResultSource, isWebSource, resultCitationTarget, resultSourceUrl, sourceKind, sourceLocation,
   type Citation } from './sourceLocation';
 import { MarkdownText } from '../shared/MarkdownText';
 import { Icon } from '../shared/Icon';
@@ -122,8 +122,7 @@ export function SourceCitations({ citations, presentations = [], attachmentUrl, 
                   onClick={() => select(citation.citation_id)}>查看引用原文 [{number}]</button>}
             {active === citation && !activeSource && <button type="button" className="control"
               onClick={() => select(null)}>关闭引用核对</button>}
-            {resultSourceUrl(citation.locator) && <a className="text-link" href={resultSourceUrl(citation.locator)!}
-              target="_blank" rel="noopener noreferrer">打开供应商来源地址</a>}
+            <SourceLink citation={citation} />
           </li>)}</ol>
         </section>;
       })}
@@ -143,6 +142,12 @@ export function SourceCitations({ citations, presentations = [], attachmentUrl, 
   </>;
 }
 
+export function SourceLink({ citation }: { citation: Citation }) {
+  const href = resultSourceUrl(citation.locator);
+  return href && <a className="text-link" href={href} target="_blank" rel="noopener noreferrer">
+    {isWebSource(citation.locator) ? '打开原网页（将访问外部网站）' : '打开供应商来源地址'}</a>;
+}
+
 export function CitationReading({ citation }: { citation: Citation }) {
   const interpretation = citation.interpretation;
   const excerpt = citation.quote;
@@ -151,7 +156,7 @@ export function CitationReading({ citation }: { citation: Citation }) {
     {interpretation && <><p className="muted">模型解读</p><blockquote>{interpretation}</blockquote></>}
     {excerpt && <>
       <p className="muted">{interpretation && label === '模型解读' ? '原文摘录' : label}</p>
-      <blockquote>{isResultSource(citation.locator) ? <MarkdownText text={excerpt} /> : excerpt}</blockquote>
+      <blockquote>{isResultSource(citation.locator) && !isWebSource(citation.locator) ? <MarkdownText text={excerpt} /> : excerpt}</blockquote>
     </>}
   </>;
 }

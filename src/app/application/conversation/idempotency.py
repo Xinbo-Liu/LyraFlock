@@ -330,6 +330,8 @@ def message_idempotency_request_hash(
         if isinstance(request, CollaborationMessage):
             # 阶段由已保存的计划推导，重启后沿用原有分支幂等键。
             payload["collaboration"] = request.branch.model_dump(mode="json", exclude={"stage"})
+        if request.web is not None:
+            payload["web"] = request.web.model_dump(mode="json", exclude_none=True)
         if request.parallel:
             payload["parallel"] = True
         if request.agent is not None:

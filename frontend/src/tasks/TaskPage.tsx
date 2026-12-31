@@ -8,6 +8,7 @@ import { formatProjectClock, formatProjectTime, projectTimeKey, toProjectDateTim
 import { WORKBENCH_CHANGES_CHANNEL, type WorkbenchChange } from '../shared/workbenchChanges';
 import { useTask } from './useTask';
 import { TaskDetail, type TaskNavigation } from './TaskDetail';
+import { TaskWebCard } from './TaskWebCard';
 import { taskError, taskNeedsPolling, taskStatusParts } from './taskStatus';
 import { clearConversationTaskInputRecoveries } from './taskInputRecovery';
 
@@ -286,6 +287,9 @@ export function TaskPage({ client, visible, taskRef, roundNumber: selectedRound,
         {taskRef && selectionRemoved && <p className="notice" role="status">原会话已不存在，请选择其他任务。</p>}
         {taskRef && !selectionRemoved && !task && !error && <p role="status">正在读取任务详情…</p>}
         {!task && error && <p role="alert">{error}</p>}
+        {visible && taskRef && sameInteraction && !selectionRemoved && !task && error
+          && (listItems?.find(item => item.task_ref === taskRef)?.web_enabled ?? read.progressDenied)
+          && <TaskWebCard key={JSON.stringify([sessionGeneration, taskRef])} client={client} task={{ task_ref: taskRef }} busy />}
         {taskRef && !selectionRemoved && sameInteraction && <TaskDetail client={client} taskRef={taskRef}
           selectedRound={selectedRound} visible={visible} refresh={refresh} read={read}
           conversationId={current.current.conversationId} lastRound={current.current.roundNumber}

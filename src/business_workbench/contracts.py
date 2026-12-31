@@ -11,6 +11,7 @@ from app.schemas.conversation import ConversationDetailData
 from app.schemas.health import ReadinessData
 from app.schemas.model_configuration import ModelProfileCatalog
 from app.schemas.response import ErrorEnvelope
+from app.schemas.web import WebCapabilities
 
 
 class BusinessWorkbenchConversationDetail(ConversationDetailData):
@@ -36,6 +37,7 @@ type BusinessWorkbenchErrorResponse = ErrorEnvelope | BusinessWorkbenchReasonRes
 class BusinessWorkbenchBootstrapData(StrictSchema):
     """返回当前账户会话保护值、就绪状态和能力目录。"""
 
+    web: WebCapabilities | None = None
     display_timezone: Literal["Asia/Shanghai"]
     username: str = Field(min_length=1, max_length=64)
     csrf_header: str

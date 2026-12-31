@@ -101,6 +101,9 @@ class PostgresPluginPolicyStore:
             modified_by=modified_by,
         )
         async with self.database.transaction() as tx:
+            if plugin_id == "lyra_web":
+                # 修改激活修订与任务派发、采用互斥，避免读到旧配置后仍能提交。
+                await tx.lock("plugin-configuration", plugin_id)
             await tx.execute("LOCK TABLE app_core.plugin_configuration_revisions IN SHARE ROW EXCLUSIVE MODE")
             row = await tx.fetch_one(
                 "SELECT * FROM app_core.plugin_configuration_revisions "

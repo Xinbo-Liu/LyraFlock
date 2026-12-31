@@ -159,6 +159,7 @@ async def test_bootstrap_separates_capability_limits_from_runtime_failures(
     services.readiness = Mock(check_readiness=probe)
     services.conversation = Mock(spec=WorkbenchConversationPort, model_configuration=None, agent_directory=None)
     services.conversation.parallel_limits.return_value = (0, 0)
+    services.conversation.web_capabilities.return_value = None
     services.capabilities = CapabilityCatalogService()
     services.knowledge_ready = Mock(return_value=False)
     app = _http_application(tmp_path, accounts, services)
@@ -172,7 +173,7 @@ async def test_bootstrap_separates_capability_limits_from_runtime_failures(
         baseline = response.json()["data"]
         assert baseline["username"] == session.username and baseline["csrf_token"] == session.csrf_token
         assert baseline["status"] == "ready" and baseline["limited_reasons"] == []
-        assert baseline["agents_enabled"] is False
+        assert baseline["agents_enabled"] is False and baseline["web"] is None
         assert baseline["parallel_task_limit"] == baseline["account_task_limit"] == 0
         assert baseline["readiness"]["checks"] == [transport.model_dump(mode="json")]
         assert not any(item["plugin_id"] for item in baseline["capabilities"]["items"])

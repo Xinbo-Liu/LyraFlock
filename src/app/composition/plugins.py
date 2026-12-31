@@ -28,6 +28,7 @@ from agent_contracts.plugins.models import (
 from agent_contracts.plugins.ocr_capabilities import RecognitionCapabilities
 from agent_contracts.plugins.paths import plugin_control_root, plugin_instance_id
 from agent_contracts.plugins.runtime_catalog import PluginRuntimeCatalogSnapshot
+from agent_contracts.plugins.web import WEB_IMPLEMENTATION_REF, WEB_PLUGIN_ID
 from agent_contracts.runtime.tool_catalog import ToolCatalogError
 from agent_runtime.state import RuntimeLimits
 from app.application.auth.catalog import AuthorizationCatalogState
@@ -61,11 +62,12 @@ from app.infrastructure.plugins.mcp.configuration import (
 from app.infrastructure.plugins.mcp.runtime import McpPluginProvider
 from app.observability.diagnostics import emit_diagnostic
 from app.schemas.mcp_configuration import McpAdmission, McpPluginConfiguration, McpPolicyInvalid
+from app.schemas.plugin_configuration import PluginActivationConfiguration, PluginConfigurationRevision
 from app.schemas.plugin_configuration import (
     PluginConfiguration as PluginPolicy,
 )
-from app.schemas.plugin_configuration import PluginConfigurationRevision
 from app.schemas.time_calibration import TIME_CALIBRATION_PLUGIN_ID
+from internal_plugins.lyra_web.provider import WebProvider
 from internal_plugins.ocr.models import OcrPluginConfiguration
 from internal_plugins.ocr.provider import IMPLEMENTATION_REF as OCR_IMPLEMENTATION_REF
 from internal_plugins.ocr.provider import OcrProvider, deployment_configuration, validate_ocr_policy
@@ -77,10 +79,10 @@ def registered_plugin_providers(
     credential_resolver: Callable[[str], str], *,
     admission_factory: Callable[[str], ModelResourceAdmission] | None = None,
 ) -> tuple[PluginProviderPort, ...]:
-    """宿主只登记 OCR 和通用 MCP，外部工具由各实例显式授权。"""
+    """登记官方专项能力和通用 MCP 实现。每个实例仍须单独部署和授权。"""
     mcp = McpPluginProvider(credential_resolver)
     ocr = OcrProvider(credential_resolver, admission_factory=admission_factory, diagnostic_emitter=emit_diagnostic)
-    return ocr, mcp
+    return ocr, mcp, WebProvider(credential_resolver)
 
 
 class ApplicationPluginRuntime:
@@ -119,7 +121,7 @@ class ApplicationPluginRuntime:
             admission_factory=admission,
         )
         self.manager = PluginManager(providers, builtin_specs=builtin_tool_specs(),
-            reserved_plugin_ids={"ocr": OCR_IMPLEMENTATION_REF},
+            reserved_plugin_ids={"ocr": OCR_IMPLEMENTATION_REF, WEB_PLUGIN_ID: WEB_IMPLEMENTATION_REF},
             operation_sink=None if self.operations is None else self.operations.save,
             configuration_changed=self._publish_permissions,
             contribution_validator=lambda contribution: authorization_catalog.require_plugin_permissions(
@@ -229,6 +231,8 @@ class ApplicationPluginRuntime:
         """MCP 运行配置取部署准入与实例策略交集，其他插件使用各自的启用策略。"""
         if self.store is None:
             raise PluginUnavailable("plugin_configuration_missing")
+        if plugin_id == WEB_PLUGIN_ID and not isinstance(policy, PluginActivationConfiguration):
+            raise PluginConfigurationInvalid("网页检索只接受启用策略")
         binding = (
             self._mcp.binding(plugin_id, policy.admission_profile_ref)
             if isinstance(policy, McpPluginConfiguration) and self._mcp is not None

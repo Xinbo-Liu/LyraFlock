@@ -70,7 +70,8 @@ export function ConversationTaskNotices({ client, conversationId, control, messa
         canRetry={Boolean(canRetry)} onAccepted={onAccepted} />
     </>}
     {retryRequested && <p role="status">{task
-      ? canRetry ? '请核对任务状态，再选择“重试此任务”。'
+      ? task.reason_code === 'web_review_required' ? '请在原任务中处理网页检索授权，或结束任务。'
+        : canRetry ? '请核对任务状态，再选择“重试此任务”。'
         : task.reason_code === 'user_input' ? '请在原追问中补充回答，或另问一个问题。'
         : taskIsActive(task.state) ? '任务正在处理，可以等待完成或先停止任务。' : '可以从原消息选择“编辑后重新发送”。'
       : original ? '任务状态核对后可继续操作。' : control?.unresolved_tasks?.length ? '请先选择要处理的任务。'

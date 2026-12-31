@@ -143,7 +143,7 @@ async def reset_answer(connection: PostgresTransaction, run: TaskRun, now: datet
     )
 
 
-async def settle_answer(connection: PostgresTransaction, run: TaskRun) -> None:
+async def settle_answer(connection: PostgresTransaction, run: TaskRun, *, finish_review: bool = False) -> None:
     """轮次状态变化和草稿回收在任务同一事务提交，最终正文只留正式结果。"""
     if run.state is TaskState.RUNNING:
         return
@@ -151,7 +151,9 @@ async def settle_answer(connection: PostgresTransaction, run: TaskRun) -> None:
         "SELECT * FROM agent_task_answer_streams WHERE task_ref=%s AND round_number=%s",
         (run.task_ref, run.round.number),
     )
-    if run.state is TaskState.QUEUED:
+    if run.state is TaskState.QUEUED or (
+        run.state is TaskState.WAITING_INPUT and run.reason == "web_review_required" and not finish_review
+    ):
         if head is not None and head["draft_ref"] is not None:
             await reset_answer(connection, run, run.updated_at)
         return

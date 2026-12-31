@@ -5,7 +5,7 @@
 使用 `show --store conversation <完整身份>` 查询下列对象。连接实例的参数和权限见
 [现场检查和同步](README.md#现场检查和同步)。
 
-说明摘要：`sha256:4fd39b9d74e9010bb4050bd52517494d382e670b7b5c13a2ee66b7bc99146057`。已登记对象：319。
+说明摘要：`sha256:e0ebb00be318e784a478c7f9b293f1634415d8d8fd0b0827137ddaafc75e48bc`。已登记对象：324。
 
 展开表下的安装定义可查看字段类型、可空性、默认值、约束和索引。未限定名称使用本域命名空间。摘录仅用于查阅，不能单独执行。
 
@@ -639,11 +639,31 @@ CREATE TABLE app_core.storage_metadata (
 
 </details>
 
+### `task_web_authorizations`
+
+每个选择网页检索的根任务保存一条授权。任务受理时建立，派发与采用随步骤提交，撤权时擦除，还原备份时关闭。
+
+定义与读写实现：[app_core_ddl.py](../../src/app/infrastructure/app_core_ddl.py)；[web.py](../../src/app/infrastructure/task_store/web.py)。
+
+<details>
+<summary>查看安装定义与关联约束</summary>
+
+```sql
+CREATE TABLE app_core.task_web_authorizations (
+        task_ref TEXT COLLATE "C" PRIMARY KEY REFERENCES app_core.agent_tasks(task_ref) ON DELETE CASCADE,
+        grant_ref TEXT COLLATE "C" NOT NULL UNIQUE,
+        ledger_json TEXT COLLATE "C" NOT NULL
+            CHECK(ledger_json IS JSON OBJECT WITH UNIQUE KEYS AND octet_length(ledger_json) <= 65536)
+    );
+```
+
+</details>
+
 ### `workspace_agent_audit`
 
 按修订顺序保留智能体管理动作，不复制配置正文。
 
-定义与读写实现：[agent_directory_ddl.py](../../src/app/infrastructure/agent_directory_ddl.py)；[agent_directory.py · _editor](../../src/app/infrastructure/agent_directory.py#L172)；[agent_directory.py · _append](../../src/app/infrastructure/agent_directory.py#L156)。
+定义与读写实现：[agent_directory_ddl.py](../../src/app/infrastructure/agent_directory_ddl.py)；[agent_directory.py · _editor](../../src/app/infrastructure/agent_directory.py#L175)；[agent_directory.py · _append](../../src/app/infrastructure/agent_directory.py#L159)。
 
 <details>
 <summary>查看安装定义与关联约束</summary>
@@ -663,7 +683,7 @@ CREATE TABLE app_core.workspace_agent_audit (
 
 按账号分区保存收藏和最近使用，不提供任何授权。
 
-定义与读写实现：[agent_directory_ddl.py](../../src/app/infrastructure/agent_directory_ddl.py)；[agent_directory.py · _SELECT](../../src/app/infrastructure/agent_directory.py#L32)；[agent_directory.py · PostgresAgentDirectory](../../src/app/infrastructure/agent_directory.py#L199)；[agent_directory.py · admit_agent](../../src/app/infrastructure/agent_directory.py#L343)。
+定义与读写实现：[agent_directory_ddl.py](../../src/app/infrastructure/agent_directory_ddl.py)；[agent_directory.py · _SELECT](../../src/app/infrastructure/agent_directory.py#L32)；[agent_directory.py · PostgresAgentDirectory](../../src/app/infrastructure/agent_directory.py#L202)；[agent_directory.py · admit_agent](../../src/app/infrastructure/agent_directory.py#L346)。
 
 <details>
 <summary>查看安装定义与关联约束</summary>
@@ -682,7 +702,7 @@ CREATE TABLE app_core.workspace_agent_preferences (
 
 会话下一条消息的默认选择，随会话彻底删除而清理。
 
-定义与读写实现：[agent_directory_ddl.py](../../src/app/infrastructure/agent_directory_ddl.py)；[agent_directory.py · PostgresAgentDirectory](../../src/app/infrastructure/agent_directory.py#L199)；[agent_directory.py · admit_agent](../../src/app/infrastructure/agent_directory.py#L343)。
+定义与读写实现：[agent_directory_ddl.py](../../src/app/infrastructure/agent_directory_ddl.py)；[agent_directory.py · PostgresAgentDirectory](../../src/app/infrastructure/agent_directory.py#L202)；[agent_directory.py · admit_agent](../../src/app/infrastructure/agent_directory.py#L346)。
 
 <details>
 <summary>查看安装定义与关联约束</summary>
@@ -706,7 +726,7 @@ CREATE TABLE app_core.workspace_agent_selections (
 
 只追加的配置历史，恢复旧配置会产生新的版本。
 
-定义与读写实现：[agent_directory_ddl.py](../../src/app/infrastructure/agent_directory_ddl.py)；[agent_directory.py · _editor](../../src/app/infrastructure/agent_directory.py#L172)；[agent_directory.py · _append](../../src/app/infrastructure/agent_directory.py#L156)。
+定义与读写实现：[agent_directory_ddl.py](../../src/app/infrastructure/agent_directory_ddl.py)；[agent_directory.py · _editor](../../src/app/infrastructure/agent_directory.py#L175)；[agent_directory.py · _append](../../src/app/infrastructure/agent_directory.py#L159)。
 
 <details>
 <summary>查看安装定义与关联约束</summary>
@@ -726,7 +746,7 @@ CREATE TABLE app_core.workspace_agent_versions (
 
 智能体的稳定身份和当前版本指针。编辑草稿不会替换已发布版本。
 
-定义与读写实现：[agent_directory_ddl.py](../../src/app/infrastructure/agent_directory_ddl.py)；[agent_directory.py · PostgresAgentDirectory](../../src/app/infrastructure/agent_directory.py#L199)。
+定义与读写实现：[agent_directory_ddl.py](../../src/app/infrastructure/agent_directory_ddl.py)；[agent_directory.py · PostgresAgentDirectory](../../src/app/infrastructure/agent_directory.py#L202)。
 
 <details>
 <summary>查看安装定义与关联约束</summary>
@@ -1836,6 +1856,24 @@ PostgreSQL 自动分配的窗口事件行号；只用于该限流事件表，不
 
 定义与读写实现：[app_core_ddl.py](../../src/app/infrastructure/app_core_ddl.py)；[app_schema.py](../../src/app/infrastructure/app_schema.py)。
 
+### `task_web_authorizations.grant_ref`
+
+与原任务选择配对的唯一授权引用。停止时仍须核验原主体及此引用。
+
+定义与读写实现：[app_core_ddl.py](../../src/app/infrastructure/app_core_ddl.py)；[web_authorization.py](../../src/app/application/tasks/web_authorization.py)。
+
+### `task_web_authorizations.ledger_json`
+
+记录授权阶段、独立修订、审核期限、词单、决定与停止回执，以及逐词调用号、传输结果、计量和正文指纹。已登记未结算的调用在失去租约时按结果未知封闭。
+
+定义与读写实现：[app_core_ddl.py](../../src/app/infrastructure/app_core_ddl.py)；[web.py](../../src/app/infrastructure/task_store/web.py)。
+
+### `task_web_authorizations.task_ref`
+
+原任务引用兼主键，同一根任务的所有轮次共用检索额度。
+
+定义与读写实现：[app_core_ddl.py](../../src/app/infrastructure/app_core_ddl.py)；[web.py](../../src/app/infrastructure/task_store/web.py)。
+
 ### `workspace_agent_audit.action`
 
 创建、保存、恢复、发布或停用动作。
@@ -2470,13 +2508,13 @@ PostgreSQL 自动分配的窗口事件行号；只用于该限流事件表，不
 
 原件块以 attachment_ref 引用 app_core.conversation_attachments(attachment_ref)，分块必须属于已登记附件；附件登记物理删除时级联删除全部原件块。
 
-定义与读写实现：[app_core_ddl.py · ATTACHMENT_DDL](../../src/app/infrastructure/app_core_ddl.py#L401)。
+定义与读写实现：[app_core_ddl.py · ATTACHMENT_DDL](../../src/app/infrastructure/app_core_ddl.py#L407)。
 
 ### `conversation_attachments.conversation_attachments_authorization_space_ref_conversat_fkey`
 
 附件登记以 (authorization_space_ref, conversation_id) 引用 app_core.conversations 的同一组键，附件归属指定授权空间中的会话；会话物理删除时级联删除附件登记，再由分块外键清理原件。
 
-定义与读写实现：[app_core_ddl.py · ATTACHMENT_DDL](../../src/app/infrastructure/app_core_ddl.py#L401)。
+定义与读写实现：[app_core_ddl.py · ATTACHMENT_DDL](../../src/app/infrastructure/app_core_ddl.py#L407)。
 
 ### `conversation_operation_admissions.conversation_operation_admiss_authorization_space_ref_conv_fkey`
 
@@ -2517,6 +2555,12 @@ PostgreSQL 自动分配的窗口事件行号；只用于该限流事件表，不
 ### `session_facts.session_facts_authorization_space_ref_conversation_id_fkey`
 
 会话事实以 (authorization_space_ref, conversation_id) 引用 app_core.conversations 的同一组键，事实只能归属该授权空间中的会话；会话物理删除时级联删除其事实。
+
+定义与读写实现：[app_core_ddl.py · POSTGRES_DDL](../../src/app/infrastructure/app_core_ddl.py#L16)。
+
+### `task_web_authorizations.task_web_authorizations_task_ref_fkey`
+
+网页授权以 task_ref 引用 app_core.agent_tasks(task_ref)，任务物理删除时级联删除本次授权和检索词。
 
 定义与读写实现：[app_core_ddl.py · POSTGRES_DDL](../../src/app/infrastructure/app_core_ddl.py#L16)。
 

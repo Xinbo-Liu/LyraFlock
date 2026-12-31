@@ -113,7 +113,8 @@ def _result_reading_data(observation: TaskObservation) -> dict[str, JsonValue]:
     is_text = isinstance(data["value"], str)
     return {**data, "result_page": {**page, "unit": "characters" if is_text else "items", "has_more": end < total,
         "next": result_read_arguments(binding.step_ref, page.get("data_path"), start=end,
-            limit=RESULT_TEXT_READ_LIMIT if is_text else limit) if end < total else None}}
+            limit=RESULT_TEXT_READ_LIMIT if is_text and binding.plugin_id != "lyra_web" else limit)
+            if end < total else None}}
 
 
 def pending_result_reads(

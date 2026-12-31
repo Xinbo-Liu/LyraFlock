@@ -57,6 +57,7 @@ from app.application.tasks.ports import TaskReadGuard
 from app.application.tasks.reasons import TASK_RECOVERY_REASONS
 from app.application.tasks.tool_results import ToolResultLocation
 from app.application.tasks.upload_questions import UPLOAD_WAIT_REASONS, UploadQuestionState
+from app.application.tasks.web_authorization import WebBatch, WebGrant, WebOutcome, web_selection
 from app.infrastructure.agent_directory import admit_agent
 from app.infrastructure.app_schema import validate_current_schema
 from app.infrastructure.attachment_claims import claim_attachments
@@ -77,6 +78,7 @@ from app.infrastructure.task_metadata_sql import (
     TASK_USER_MESSAGE_SQL,
     USER_MESSAGE_SQL,
 )
+from app.infrastructure.task_store import web
 from app.infrastructure.task_store.answer_stream import (
     append_answer,
     begin_answer,
@@ -329,7 +331,7 @@ async def revocation_metadata(connection: PostgresTransaction, run: TaskRun) -> 
     """擦除步骤前把规范来源身份并入既有继承绑定，保留后续治理定位而不保留观察正文。"""
     inherited = run.inherited_bindings
     bindings = unique_task_source_bindings((*inherited, *await _bindings(connection, run.owner, run.task_ref)))
-    metadata = {key: value for key, value in run.metadata.items() if key != "history"}
+    metadata = {key: value for key, value in run.metadata.items() if key not in {"history", "web_selection_v1"}}
     metadata["inherited_bindings"] = [_BINDING.dump_python(value, mode="json") for value in bindings]
     return metadata
 
@@ -435,6 +437,10 @@ async def _replace(connection: PostgresTransaction, run: TaskRun, expected_revis
         ),
         (updated.task_ref, updated.round.number, round_payload(updated.round), outcome_payload(updated)),
     )
+    if updated.state in _TERMINAL or (
+        updated.state is TaskState.WAITING_INPUT and updated.reason not in {"user_input", web.REVIEW}
+    ):
+        await web.close(connection, updated)
     await settle_answer(connection, updated)
     return updated
 
@@ -559,6 +565,7 @@ async def _settle_execution_state(
         (dumps_canonical_json(updated.state.value), dumps_canonical_json(updated.revision),
          reason_json, instant_json, current.task_ref, current.round.number),
     )
+    await web.close(connection, updated, "web_interrupted", recovering=updated.state is TaskState.QUEUED)
     await settle_answer(connection, updated)
     return await _get(connection, current.owner, current.task_ref, metadata_only=True)
 
@@ -594,7 +601,8 @@ def _check_same_round(current: TaskRun, changed: TaskRun) -> None:
         raise TaskConflict("task_lease_exceeds_deadline")
 
 
-async def _save_step(connection: PostgresTransaction, run: TaskRun, step: TaskStep) -> None:
+async def _save_step(connection: PostgresTransaction, run: TaskRun, step: TaskStep,
+                     *, now: datetime | None = None) -> None:
     """执行步骤记录开始及结果，核验类控制结果可直接完成；原身份和终态不可改写。"""
     step = TaskStep.model_validate_json(dumps_canonical_json(step.model_dump(mode="json")))
     observation = validate_task_step_result(step)
@@ -602,7 +610,10 @@ async def _save_step(connection: PostgresTransaction, run: TaskRun, step: TaskSt
     result_original = await validate_plugin_sources(connection, run, step, observation, run.round, inherited)
     if observation is not None:
         await require_current_knowledge_bindings(connection, observation.source_bindings)
-    load_task_json_object(step.input_json, field_name="task_step.input", canonical=False)
+    payload = load_task_json_object(step.input_json, field_name="task_step.input", canonical=False)
+    is_web = step.kind == "tool" and payload.get("tool_ref") == "web.search"
+    if not is_web and observation is not None and observation.tool_ref == "web.search" and not observation.reread_of:
+        raise TaskConflict("web_plan_invalid")
     if step.task_ref != run.task_ref or step.round_number != run.round.number:
         raise TaskConflict("task_step_scope_mismatch")
     known_steps: dict[str, TaskStep | None] = {}
@@ -655,6 +666,8 @@ async def _save_step(connection: PostgresTransaction, run: TaskRun, step: TaskSt
         return
     original = step_from_row(previous)
     if original == step:
+        if is_web and step.state == "dispatched" and step.dispatches:
+            raise TaskConflict("web_dispatch_duplicate")
         return
     fixed = ("task_ref", "round_number", "sequence", "step_ref", "kind", "created_at", "parent_step_ref", "input_json")
     if any(getattr(original, name) != getattr(step, name) for name in fixed):
@@ -688,6 +701,8 @@ async def _save_step(connection: PostgresTransaction, run: TaskRun, step: TaskSt
             raise TaskConflict("task_dispatch_reference_duplicate")
     if step.updated_at < original.updated_at:
         raise TaskConflict("task_step_time_reversed")
+    if is_web:
+        await web.save_step(connection, run, step, original, observation, now or run.updated_at)
     await connection.execute(
         "UPDATE agent_task_steps SET step_json=%s WHERE task_ref=%s AND sequence=%s",
         (step_payload(step), run.task_ref, step.sequence),
@@ -729,7 +744,10 @@ class PostgresTaskStore:
         """同一归属与请求键只受理一次；重传先核原输入身份，不重置执行期限。"""
         run = TaskRun.model_validate_json(dumps_canonical_json(run.model_dump(mode="json")))
         validate_task_run(run)
+        selection = web_selection(run)
         async with self._connect() as connection:
+            if selection:
+                await web.lock_policy(connection)
             await lock_knowledge_projection(connection, shared=True)
             await lock_task_admission(connection, run)
             existing = await connection.fetch_one(
@@ -846,7 +864,78 @@ class PostgresTaskStore:
                 ),
                 (run.task_ref, run.round.number, round_payload(run.round), outcome_payload(run)),
             )
+            if selection:
+                if message is None:
+                    raise TaskConflict("web_selection_invalid")
+                await web.admit(connection, run, selection)
             return run
+
+    async def web_status(self, owner: TaskOwner, task_ref: str) -> WebGrant | None:
+        """读同一快照中的原选择和授权回执，不创建授权或刷新有效期。"""
+        async with self._connect(read_only=True) as connection:
+            run = await _get(connection, owner, task_ref, metadata_only=True, visible_conversation_only=True)
+            if web_selection(run) is None or run.state is TaskState.REVOKED:
+                return None
+            selection, ledger = await web.load(connection, run)
+            invalid = await web.invalid_reason(connection, run, selection, ledger, self._clock())
+            return ledger.projection(selection, run, invalid)
+
+    async def web_decide(
+        self, owner: TaskOwner, task_ref: str, *, request_key: str, grant_ref: str,
+        review_ref: str, expected_web_revision: int, round_number: int, policy_ref: str,
+        site_ref: str | None, queries: tuple[str, ...] | None, expected_revision: int | None = None,
+    ) -> TaskRun | None:
+        """原键优先。新决定与前台复核、同轮恢复和控制版本变更一起提交。"""
+        async with self._connect() as connection:
+            if queries is not None:
+                await web.lock_policy(connection)
+            await lock_knowledge_projection(connection, shared=True)
+            await lock_task_context(connection, owner, task_ref)
+            current = await _get(connection, owner, task_ref, visible_conversation_only=True)
+            changed = await web.decide(
+                connection, current, max(current.updated_at, self._clock()), request_key=request_key,
+                grant_ref=grant_ref, review_ref=review_ref, expected_web_revision=expected_web_revision,
+                round_number=round_number, policy_ref=policy_ref, site_ref=site_ref,
+                queries=queries, expected_revision=expected_revision,
+            )
+            if changed is None:
+                return None
+            await _require_foreground(connection, current)
+            await require_current_knowledge_bindings(connection, current.inherited_bindings)
+            return await _replace(connection, changed, current.revision)
+
+    async def web_stop(self, owner: TaskOwner, task_ref: str, *, request_key: str, grant_ref: str) -> WebGrant:
+        """停止只核原归属和许可号，不读取任务正文，不与心跳争用任务修订。"""
+        async with self._connect() as connection:
+            await lock_task_context(connection, owner, task_ref)
+            current = await _get(connection, owner, task_ref, metadata_only=True, visible_conversation_only=True)
+            return await web.stop(connection, current, request_key, grant_ref)
+
+    async def web_claim(self, run: TaskRun, step_ref: str) -> WebBatch | None:
+        """核对已提交的首次尝试，冻结一批，尚未获得发送资格。"""
+        async with self._connect() as connection:
+            await web.lock_policy(connection)
+            await lock_knowledge_projection(connection, shared=True)
+            await lock_task_context(connection, run.owner, run.task_ref)
+            current = await _get(connection, run.owner, run.task_ref, visible_conversation_only=True)
+            await _require_foreground(connection, current)
+            now = self._clock()
+            web.check_lease(current, run, now)
+            return await web.claim(connection, current, step_ref, now)
+
+    async def web_settle(
+        self, run: TaskRun, step_ref: str, *, invocation_ref: str, outcome: WebOutcome, success: bool,
+        pages: tuple[str, ...], elapsed_ms: int, credits: float | None = None, status: str | None = None,
+        response_bytes: int | None = None,
+    ) -> None:
+        """只记录指定外呼的事实，不传递正文、不采用结果。"""
+        async with self._connect() as connection:
+            await lock_task_context(connection, run.owner, run.task_ref)
+            current = await _get(connection, run.owner, run.task_ref, metadata_only=True)
+            web.check_lease(current, run, self._clock())
+            await web.settle(connection, current, step_ref=step_ref, invocation_ref=invocation_ref, outcome=outcome,
+                             success=success, pages=pages, elapsed_ms=elapsed_ms, credits=credits, status=status,
+                             response_bytes=response_bytes)
 
     async def foreground(self, owner: TaskOwner, conversation_id: str) -> TaskForeground:
         """按原消息序号收束已被取代的旧待答；当前目标与未知顺序保持原状态。"""
@@ -1011,6 +1100,10 @@ class PostgresTaskStore:
             metadata = input_materials(decision_metadata(
                 current, "answer_task" if question_step_ref else "amend_task", accepted_at), attachment_refs,
                 run=current, selected=selected_option_id, answer=answer, now=now)
+            await web.change_round(
+                connection, current, now=max(self._clock(), accepted_at), additions=bool(attachment_refs),
+                choice=selected_option_id, answer=answer, identity=new_round.execution_identity,
+            )
             if attachment_refs:
                 if message is None or message.conversation_id != conversation_id:
                     raise TaskConflict("attachment_selection_invalid")
@@ -1170,7 +1263,8 @@ class PostgresTaskStore:
                     "goal,((t.payload_json)::json #>> '{created_at}') AS "
                     "created_at,((t.payload_json)::json #>> '{updated_at}') AS "
                     "updated_at,((t.payload_json)::json #>> '{reason}') AS "
-                    "reason,((t.payload_json)::json #>> '{metadata,trace_id}') AS trace_id,CASE "
+                    "reason,((t.payload_json)::json #> '{metadata,web_selection_v1}') IS NOT NULL AS web_enabled,"
+                    "((t.payload_json)::json #>> '{metadata,trace_id}') AS trace_id,CASE "
                     "WHEN t.state='waiting_input' AND ((t.payload_json)::json #>> "
                     "'{reason}')='user_input' AND json_typeof((t.payload_json)::json #> "
                     "'{question}')='string' AND length(((t.payload_json)::json #>> "
@@ -1258,6 +1352,7 @@ class PostgresTaskStore:
                     latest_event=events[-1] if events else None,
                     model_binding=model_binding,
                     parallel=row["parallel"] == "true",
+                    web_enabled=row["web_enabled"],
                     branch=None if row["branch_summary"] is None else BranchSummary.model_validate_json(
                         row["branch_summary"],
                     ),
@@ -1633,6 +1728,8 @@ class PostgresTaskStore:
         """在 claim/CAS 事务中核对步骤来源的持久撤权边界并采用进度；外部授权与外呼在事务外。"""
         run = TaskRun.model_validate_json(dumps_canonical_json(run.model_dump(mode="json")))
         async with self._connect() as connection:
+            if web_selection(run) and (run.reason == web.REVIEW or step is not None and step.kind == "tool"):
+                await web.lock_policy(connection)
             await lock_knowledge_projection(connection, shared=True)
             await lock_task_context(connection, run.owner, run.task_ref)
             current = await _get(connection, run.owner, run.task_ref)
@@ -1660,7 +1757,9 @@ class PostgresTaskStore:
                 raise TaskConflict("task_finished_claim_retained")
             updated = await _replace(connection, run, expected_revision)
             if step is not None:
-                await _save_step(connection, updated, step)
+                await _save_step(connection, updated, step, now=observed_now)
+            if updated.state is TaskState.WAITING_INPUT and updated.reason == web.REVIEW:
+                await web.pause(connection, updated, observed_now)
             if updated.state is not TaskState.RUNNING:
                 await close_unadopted_steps(connection, updated, updated.updated_at)
             elif updated.runtime_state is not None:
@@ -1815,12 +1914,17 @@ class PostgresTaskStore:
         new_round: ExecutionRound | None = None,
         reason: str | None = None,
         continuation_receipt: TaskContinuationReceipt | None = None,
+        web_local_only: tuple[str, int] | None = None,
     ) -> TaskRun:
         """用户取消与完成竞争同一 revision；明确继续才建立新轮，撤权还清理派生正文。"""
         utc_microseconds(now)
-        if action not in {"cancel", "revoke", "continue", "wait"}:
+        if (action not in {"cancel", "revoke", "continue", "wait"}
+                or web_local_only is not None and action != "continue"
+                or action == "wait" and reason == web.REVIEW):
             raise TaskConflict("task_control_invalid")
         async with self._connect() as connection:
+            if web_local_only is not None:
+                await web.lock_policy(connection)
             await lock_knowledge_projection(connection, shared=True)
             await lock_task_context(connection, owner, task_ref)
             current = await _get(connection, owner, task_ref, metadata_only=action == "wait")
@@ -1848,6 +1952,9 @@ class PostgresTaskStore:
                     if continuation_receipt is not None:
                         raise TaskContinuationNotAdmitted("task_foreground_changed") from error
                     raise
+                await web.continue_local(connection, current, web_local_only, max(now, self._clock()))
+                if current.reason == web.REVIEW:
+                    await settle_answer(connection, current, finish_review=True)
             if action == "cancel":
                 if current.state in _TERMINAL:
                     raise TaskConflict("task_already_terminal")
@@ -1993,6 +2100,7 @@ class PostgresTaskStore:
 
 async def redact_round_outcomes(connection: PostgresTransaction, task_ref: str, *, now: datetime) -> None:
     """撤权与资料永久清理共享历史轮正文擦除，不能只清理当前任务结果。"""
+    await connection.execute("DELETE FROM task_web_authorizations WHERE task_ref=%s", (task_ref,))
     await connection.execute("DELETE FROM agent_task_answer_events WHERE task_ref=%s", (task_ref,))
     await connection.execute(
         (

@@ -33,6 +33,7 @@ from app.infrastructure.task_store.rows import (
     task_from_row,
     validate_step_result_presence,
 )
+from app.infrastructure.task_store.web import validate_records as validate_web_records
 
 _NATIVE_TURN = TypeAdapter(ModelTurn)
 
@@ -151,10 +152,13 @@ async def validate_task_records(connection: PostgresTransaction) -> None:
         "SELECT 1 FROM agent_task_rounds r LEFT JOIN agent_tasks t ON "
         "t.task_ref=r.task_ref WHERE t.task_ref IS NULL UNION ALL SELECT 1 FROM "
         "agent_task_steps s LEFT JOIN agent_task_rounds r ON r.task_ref=s.task_ref "
-        "AND r.round_number=s.round_number WHERE r.task_ref IS NULL LIMIT 1"
+        "AND r.round_number=s.round_number WHERE r.task_ref IS NULL UNION ALL SELECT 1 FROM "
+        "task_web_authorizations w LEFT JOIN agent_tasks t ON t.task_ref=w.task_ref "
+        "WHERE t.task_ref IS NULL OR t.state='revoked' OR "
+        "t.payload_json::json #>> '{metadata,web_selection_v1,grant_ref}' IS DISTINCT FROM w.grant_ref LIMIT 1"
     )
     if orphan is not None:
-        raise ValueError("任务执行轮或步骤引用不存在的父记录")
+        raise ValueError("任务执行轮、步骤或网页授权缺少匹配的父记录")
     for row in await connection.fetch_all(
         "SELECT t.*,r.round_json FROM agent_tasks t LEFT JOIN agent_task_rounds r ON "
         "r.task_ref=t.task_ref AND r.round_number=t.current_round"
@@ -219,6 +223,7 @@ async def validate_task_records(connection: PostgresTransaction) -> None:
             previous[step.step_ref] = step
             if step.kind in {"model", "tool", "delegation"}:
                 counts[step.round_number]["model" if step.kind == "model" else "tool"] += 1
+        await validate_web_records(connection, run, previous, observations)
         for number, outcome in outcomes.items():
             if outcome.question is not None:
                 question_step = previous.get(outcome.question_step_ref or "")

@@ -68,6 +68,8 @@ from app.application.tasks.runner import TaskRunner, utc_now
 from app.application.tasks.tool_results import ToolResultLocation
 from app.application.tasks.tools import TaskToolBindings
 from app.application.tasks.upload_questions import UPLOAD_WAIT_REASONS
+from app.application.tasks.web import WebControl, WebPolicyReader
+from app.application.tasks.web_delivery import verify_stored_web_outcome
 from app.observability.diagnostics import emit_internal_failure
 from app.observability.tracing import create_trace_id
 from app.policies.task_output import stage_report_text
@@ -111,10 +113,12 @@ class TaskService:
         model_configuration: TaskModelConfiguration | None = None,
         time_configuration: Callable[[], Awaitable[TimeCalibrationSnapshot]] | None = None,
         source_titles: dict[str, str] | None = None,
+        web_policy: WebPolicyReader | None = None,
     ) -> None:
         """注入持久存储和唯一执行器；本机 worker 只负责唤醒，不保存权威执行状态。"""
         self._store, self._runner, self._authorization, self._clock = store, runner, authorization, clock
         self._round_admission = round_admission
+        self.web = WebControl(store, web_policy, self.get, self._schedule)
         self._upload_observation = upload_observation
         self._runtime_configuration = runtime_configuration
         self.model_configuration = model_configuration
@@ -203,6 +207,8 @@ class TaskService:
         original = await self.replay_submission(owner, request_key, digest)
         if original is not None:
             return original
+        metadata = metadata.copy()
+        await self.web.freeze(metadata)
         metadata = self._runner.tools.admit_mcp_selection(metadata).copy()
         metadata.pop("request_span_id", None)
         trace, span = current_http_request.get()
@@ -217,7 +223,11 @@ class TaskService:
                            created_at=now, updated_at=now,
                            round=await self._new_round(1, now, metadata),
                            metadata=metadata, source_scope=source_scope, model_binding=model_binding)
-        await self._authorization.authorize(proposed)
+        access = await self._authorization.authorize(proposed)
+        if "web_selection_v1" in metadata and (access is None or not self._runner.tools.definitions_for(
+            metadata, current=access, tool_ref="web.search"
+        )):
+            raise TaskConflict("web_selection_unavailable")
         proposed.require_model_capabilities()
         if self._round_admission is not None:
             proposed = proposed.model_copy(update={"round": await self._round_admission.prepare_round(proposed)})
@@ -248,6 +258,8 @@ class TaskService:
         policy = agent_policy(metadata)
         if policy is not None:
             config = policy.limit(config)
+        if "web_selection_v1" in metadata:
+            config = replace(config, limits=replace(config.limits, delegations=0))
         if (branch := BranchExecution.from_receipt(branch_receipt(metadata))) is not None:
             config = branch.limited(config)
         deadline = now + timedelta(seconds=config.timeout_seconds)
@@ -275,6 +287,8 @@ class TaskService:
         key = (run.task_ref, run.round.number)
         for (task_ref, number), worker in self._workers.items():
             if task_ref == run.task_ref and not worker.done():
+                if number == run.round.number and run.state == TaskState.QUEUED and "web_selection_v1" in run.metadata:
+                    worker.add_done_callback(lambda _: self._recovery_wake.set())
                 if number >= run.round.number:
                     return
                 worker.cancel()
@@ -629,6 +643,18 @@ class TaskService:
         ) -> tuple[TaskRoundSnapshot, TaskRoundSnapshot, MessageOutput | DocumentOutput]:
             _, snapshot, _ = await self._store.read_round_authorized(guard, address.round_number)
             output = _published_output(snapshot, address.output_ref)
+            if "web_selection_v1" in guard.inspected.metadata:
+                # 读取历史轮的下载也只认可该轮及此前、同一任务的已授权根步骤。
+                steps = await self._store.steps_authorized(guard)
+                observations = tuple(read_task_observation(step.result_json) for step in steps
+                    if step.task_ref == address.task_ref and step.parent_step_ref is None and step.kind == "tool"
+                    and step.state == "completed" and step.result_json is not None
+                    and guard.inspected.attachments.reset_round <= step.round_number <= address.round_number)
+                try:
+                    await verify_stored_web_outcome(self._store, guard.inspected, snapshot.result, observations,
+                                                    question=snapshot.question is not None)
+                except ValueError as error:
+                    raise TaskConflict("output_unpublished") from error
             if isinstance(output, DocumentReference):
                 origins = await self._document_origins(guard, (output,))
                 origin, document = origins[output.output_ref]
@@ -708,7 +734,8 @@ class TaskService:
 
     async def continue_task(self, owner: TaskOwner, task_ref: str, *, expected_revision: int,
                             round_number: int, request_key: str,
-                            confirm_checked: bool = False) -> TaskContinuationReceipt:
+                            confirm_checked: bool = False,
+                            web_local_only: tuple[str, int] | None = None) -> TaskContinuationReceipt:
         """重试按原任务、轮次与请求键受理，回放先于版本判断并返回固定新轮。"""
         current = await self.get(owner, task_ref)
         identity = {"task_ref": task_ref, "round_number": round_number, "expected_revision": expected_revision,
@@ -716,6 +743,10 @@ class TaskService:
         # 既有普通重试回执保留原摘要。核实后的决定不能与未核实的请求共享同一键。
         if confirm_checked:
             identity["confirm_checked"] = True
+        if web_local_only is not None:
+            if confirm_checked:
+                raise TaskConflict("web_local_only_invalid")
+            identity["grant_ref"], identity["expected_web_revision"] = web_local_only
         digest = sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         original = await self._store.input_receipt(owner, task_ref, request_key)
         if original is not None:
@@ -742,7 +773,8 @@ class TaskService:
             previous_round_number=round_number, accepted_round_number=round_number + 1,
             accepted_revision=expected_revision + 1)
         run = await self._store.control(owner, task_ref, expected_revision=expected_revision, action="continue",
-                                        now=now, new_round=new_round, continuation_receipt=receipt)
+                                        now=now, new_round=new_round, continuation_receipt=receipt,
+                                        web_local_only=web_local_only)
         self._schedule(run)
         return receipt
 

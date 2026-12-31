@@ -44,10 +44,13 @@ def builtin_tool_specs() -> tuple[ToolSpec, ...]:
 @cache
 def installed_user_tools() -> tuple[UserToolDefinition, ...]:
     """用户目录还提供工作台专用 OCR 入口，实际可用性由实例状态确定。"""
+    from internal_plugins.lyra_web.provider import web_tool_spec
     from internal_plugins.ocr.provider import ocr_tool_spec
 
     return (
         *builtin_user_tools(),
+        UserToolDefinition(web_tool_spec(), "网页检索", "按本任务许可检索公开网页并核对原文。",
+                           plugin_id="lyra_web"),
         UserToolDefinition(ocr_tool_spec(), "图片 OCR", "识别图片中的文字和表格，保存原图和识别历史。",
                            plugin_id="ocr", entrypoint="ocr", model_callable=False),
     )

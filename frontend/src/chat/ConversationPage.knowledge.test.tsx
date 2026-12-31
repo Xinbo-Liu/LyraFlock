@@ -200,6 +200,62 @@ it('首页选择已发布版，范围仅收紧本条选件，同会话后续切�
   } finally { await act(async () => root.unmount()); }
 });
 
+function prepareWeb() {
+  const setup = setupWorkbench('chat');
+  const { client, bootstrap, host } = setup;
+  bootstrap.parallel_task_limit = 3;
+  bootstrap.web = { policy_ref: 'policy_a', provider: 'Tavily', review: true, auto: true,
+    sites: [{ site_ref: 'site_a', host: 'docs.example.com' }], notice: '服务商可能留存检索词。' };
+  vi.spyOn(client, 'tasks').mockResolvedValue({ items: [] });
+  vi.spyOn(client, 'createConversation').mockResolvedValue({ conversation_id: 'conversation-A',
+    context_snapshot_ref: 'context', context_snapshot_hash: 'hash', audit_ref: 'audit' });
+  const select = (value: string, index = 0) => act(async () => {
+    const field = host.querySelectorAll<HTMLSelectElement>('[aria-label="本条网页检索"] select')[index];
+    field.value = value; field.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const type = () => act(async () => {
+    const field = host.querySelector<HTMLTextAreaElement>('.composer-text')!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, '核实公开文档');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  return { ...setup, type, select };
+}
+
+it.each(['review', 'auto'] as const)('网页检索 %s 关闭本次并行并跳过未就绪的 MCP，保留知识库和普通附件', async mode => {
+  const { client, root, host, render, type, select, click, send } = prepareWeb();
+  vi.mocked(client.mcpPreferences).mockImplementation(() => new Promise(() => {}));
+  vi.spyOn(client, 'uploadAttachment').mockResolvedValue('private-image');
+  try {
+    await render(); await type();
+    expect(host.querySelector<HTMLSelectElement>('[aria-label="本条网页检索"] select')!.value).toBe('off');
+    if (mode === 'auto') await act(async () => {
+      const picker = host.querySelector<HTMLInputElement>('[aria-label="添加会话附件"]')!;
+      Object.defineProperty(picker, 'files', { value: [pngFile('设备.png')] });
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await select(mode); await select('site_a', 1);
+    expect(host.querySelector('.composer-scope')?.textContent).toContain('docs.example.com');
+    await click('.send-button');
+    expect(send).toHaveBeenCalledExactlyOnceWith('conversation-A', '核实公开文档', expect.any(String), { mode: 'auto' },
+      { kind: 'new_task', expected_control_version: 'empty' }, undefined, undefined, undefined,
+      mode === 'auto' ? ['private-image'] : undefined, { parallel: false }, { mode, policy_ref: 'policy_a', site_ref: 'site_a' });
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('选定网站消失时禁止发送，不把原授权降为不限站，明确关闭后恢复原有并行和 MCP', async () => {
+  const { bootstrap, host, root, render, type, select, click, send } = prepareWeb();
+  try {
+    await render(); await type(); await select('auto'); await select('site_a', 1);
+    bootstrap.web!.sites = []; await render();
+    expect(host.querySelector<HTMLButtonElement>('.send-button')?.disabled).toBe(true);
+    await click('.send-button');
+    expect(send).not.toHaveBeenCalled();
+    await click('[aria-label="本条网页检索"] button'); await click('.send-button');
+    expect(send).toHaveBeenCalledExactlyOnceWith('conversation-A', '核实公开文档', expect.any(String), { mode: 'auto' },
+      { kind: 'new_task' }, undefined, undefined, { plugin_ids: [] }, undefined, { parallel: true });
+  } finally { await act(async () => root.unmount()); }
+});
+
 function pngFile(name: string) {
   const pixels = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF00AAAAASUVORK5CYII='), c => c.charCodeAt(0));
   return new File([pixels], name, { type: 'image/png' });

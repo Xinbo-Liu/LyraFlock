@@ -21,7 +21,8 @@ function ActiveRow({ client, task, disabled, onShow, onAmend, onOpen, onAccepted
     visible: true, conversationId: task.conversation_id, onAccepted, canRetry: task.parallel === true });
   const more = useId();
   const question = task.reason_code === 'user_input';
-  const canAmend = task.parallel && !question && !['waiting_for_uploads', 'waiting_for_manual_publication'].includes(task.reason_code ?? '');
+  const reviewing = task.reason_code === 'web_review_required';
+  const canAmend = task.parallel && !question && !reviewing && !['waiting_for_uploads', 'waiting_for_manual_publication'].includes(task.reason_code ?? '');
   const amend = canAmend && <button className="control" disabled={disabled} onClick={() => onAmend(task)}>补充资料</button>;
   return <li>
     <button className="parallel-target" onClick={() => onShow(task)}>
@@ -30,6 +31,7 @@ function ActiveRow({ client, task, disabled, onShow, onAmend, onOpen, onAccepted
     </button>
     <div className="parallel-actions">
       {question && <button className="control control--primary" onClick={() => onShow(task)}>前往补答</button>}
+      {reviewing && <button className="control control--primary" onClick={() => onShow(task)}>处理网页检索</button>}
       {retry || amend}
       <button type="button" className="control control--quiet control--icon" popoverTarget={more}
         aria-label={'更多任务操作 · ' + task.goal} title="更多任务操作"><Icon name="more" /></button>

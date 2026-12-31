@@ -24,6 +24,7 @@ from app.application.tasks.result_authorization import ResultReadAuthorizationPo
 from app.application.tasks.runner import TaskRunner, utc_now
 from app.application.tasks.service import TaskService
 from app.application.tasks.tools import TaskToolBindings
+from app.application.tasks.web import WebPolicyReader
 from app.schemas.time_calibration import TimeCalibrationSnapshot
 
 
@@ -38,6 +39,7 @@ def build_application_task_runtime(
     upload_observation: TaskUploadObservationPort | None = None,
     contributed_tools: tuple[TaskToolPort, ...] = (),
     plugin_manager: PluginManager | None = None,
+    web_policy: WebPolicyReader | None = None,
     plugin_tool_factory: Callable[[PluginToolContribution], TaskToolPort] | None = None,
     result_authorization: ResultReadAuthorizationPort | None = None,
     clock: Callable[[], datetime] = utc_now,
@@ -61,7 +63,7 @@ def build_application_task_runtime(
         plugins=plugin_manager,
         plugin_tool_factory=plugin_tool_factory,
     )
-    runner = TaskRunner(store, model, tools, execution_authorization, clock=clock,
+    runner = TaskRunner(store, model, tools, execution_authorization, clock=clock, web_policy=web_policy,
                         result_authorization=result_authorization,
                         model_semaphore=model_semaphore, model_timeout_seconds=model_timeout_seconds,
                         diagnostic_emitter=diagnostic_emitter, model_configuration=model_configuration)
@@ -70,6 +72,7 @@ def build_application_task_runtime(
         runner,
         authorization,
         recovery_wake=recovery_wake,
+        web_policy=web_policy,
         clock=clock,
         round_admission=round_admission,
         upload_observation=upload_observation,

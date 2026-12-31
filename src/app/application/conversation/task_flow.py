@@ -132,6 +132,10 @@ class ConversationTaskFlow:
         options = context.knowledge_options
         metadata = (await self._task_context.build(context, **({"receiver": policy} if policy else {}))
                     if isinstance(request.interaction, NewTaskInteraction) else {})
+        if isinstance(request, WorkbenchMessageCreate) and request.web is not None:
+            if context.trusted_context.identity_source != "workbench":
+                raise AgentError("web_unavailable", 403)
+            metadata["web_choice"] = request.web.model_dump(mode="json")
         if isinstance(request, WorkbenchMessageCreate) and request.parallel:
             if self._directory is None or context.trusted_context.identity_source != "workbench":
                 raise AgentError("parallel_unavailable", 403)

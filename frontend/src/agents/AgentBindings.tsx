@@ -30,7 +30,7 @@ export function AgentBindings({ client, config, patch, toolRefs, openLibrary }: 
     patch({ knowledge: [...bindings.filter(item => item.space_ref !== space),
       { space_ref: space, source_refs: value.source_refs ?? [] }] });
   }
-  const tools = new Map(toolRefs.map(ref => [ref, ref]));
+  const tools = new Map(toolRefs.filter(ref => ref !== 'web.search').map(ref => [ref, ref]));
   const services = new Map<string, string>();
   for (const item of catalog?.items ?? []) {
     if (item.integration_kind === 'mcp' && item.plugin_id) services.set(item.plugin_id, item.title);
@@ -75,6 +75,15 @@ export function AgentBindings({ client, config, patch, toolRefs, openLibrary }: 
       <button className="control" onClick={() => setRetry(count => count + 1)}>重新读取</button></p>}
     <ToolBindings title="内部与业务工具" value={config.tool_refs} items={tools}
       onChange={tool_refs => patch({ tool_refs })} />
+    <label className="agent-field">网页检索上限
+      <select className="field-control" value={config.web_access ?? 'off'} onChange={event =>
+        patch({ web_access: event.target.value as AgentConfiguration['web_access'] })}>
+        <option value="off">关闭</option>
+        <option value="review">仅允许确认检索词后发送</option>
+        <option value="auto">允许确认检索词或本任务自主检索</option>
+      </select>
+      <small>还需部署启用、使用者具备权限并在新任务中主动选择。预览不联网。</small>
+    </label>
     <ToolBindings title="外部服务（MCP）" value={config.mcp_ids} items={services}
       onChange={mcp_ids => patch({ mcp_ids })} />
   </>;

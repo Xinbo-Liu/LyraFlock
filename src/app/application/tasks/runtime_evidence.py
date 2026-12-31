@@ -7,6 +7,7 @@ from itertools import dropwhile
 
 from pydantic import TypeAdapter
 
+from agent_contracts.plugins.web import WEB_TOOL_REF
 from agent_contracts.runtime.native_model import (
     MessageRole,
     ModelMessage,
@@ -50,6 +51,8 @@ from app.application.tasks.upload_questions import (
     lookup_preamble,
     only_unmatched_names,
 )
+from app.application.tasks.web_authorization import WebGrant, web_selection
+from app.application.tasks.web_delivery import WebDelivery
 
 NAME_FILTER_GUIDANCE = (
     "按文件名筛选没有匹配，尚未检索正文。查内容时，请用已获准的 knowledge.search 检索原问题，"
@@ -325,6 +328,36 @@ class RuntimeEvidence:
         """成员仅按自身目标选取核查事项，根任务沿用已受理的补答和更正。"""
         return self.answers if job.parent_ref is None else AnswerPolicy.from_statements((job.goal,))
 
+    def web_delivery(self, grant: WebGrant | None, observations: tuple[TaskObservation, ...]) -> WebDelivery:
+        """只许可一次补查反馈。已有网页优先本地补读，状态和负向结果均不能触发补发。"""
+        run = self.record.run
+        choice = web_selection(run)
+        if choice is None or grant is None or grant.selection != choice or grant.round_number != run.round.number:
+            raise ValueError("web_grant_mismatch")
+        searches = [item for item in observations if item.tool_ref == WEB_TOOL_REF]
+        originals = {o.observation_ref for o in searches if o.observation_ref}
+        read = any(item.reread_of in originals and item.citations
+                   for item in observations if item.tool_ref == "task.observe")
+        available = ((not searches and grant.phase == "ready" and not grant.requests)
+                     or (bool(grant.pages) and not read))
+        budget = (run.round.model_calls < run.round.limits.model_calls
+                  and run.round.tool_calls < run.round.limits.tool_calls)
+        corrected = False
+        for step in self.record.steps:
+            if (step.kind != "validation" or step.state != "completed" or not step.result_json
+                    or step.parent_step_ref is not None):
+                continue
+            receipt = read_json_object(step.result_json)
+            data = receipt.get("data")
+            rejection = data.get("output_rejection") if isinstance(data, dict) else None
+            issues = rejection.get("issues") if isinstance(rejection, dict) else None
+            if (receipt.get("status") == "rejected" and isinstance(issues, list)
+                    and any(isinstance(i, dict) and i.get("code") == "web_read_required" for i in issues)):
+                corrected = True
+                break
+        return WebDelivery(run.task_ref, choice.host, grant.reason,
+                           correctable=bool(available and budget and not grant.stop_key and not corrected))
+
     def _active_uploads(self) -> UploadQuestionSources | None:
         """只采用任务已获准的原上传绑定与本轮固定的来源范围。"""
         run = self.record.run
@@ -438,7 +471,7 @@ class RuntimeEvidence:
     @cached_property
     def documents(self) -> dict[OutputAddress, DocumentReference]:
         """仅索引受理时已按会话、选件和权限核验且留在短窗内的文档。"""
-        if self.confirmed_count_scope:
+        if self.confirmed_count_scope or "web_selection_v1" in self.record.run.metadata:
             return {}
         history = self.record.run.metadata.get("history")
         documents: dict[OutputAddress, DocumentReference] = {}

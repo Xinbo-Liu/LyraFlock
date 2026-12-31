@@ -52,6 +52,10 @@ class PluginTaskTool:
 
     async def execute(self, arguments: dict[str, JsonValue], context: TaskToolContext) -> TaskObservation:
         """采用完整结果前校验预算与授权；所有会话引用均由宿主生成。"""
+        if self.contribution.plugin_id == "lyra_web" and (
+            context.web is None or arguments != {"queries": list(context.web.queries)}
+        ):
+            return TaskObservation(tool_ref=self.definition.tool_ref, status="rejected", text="检索词未获授权。")
         try:
             prepared = self.prepare_input(arguments, context) if self.prepare_input is not None else arguments
         except ValueError:
@@ -78,7 +82,7 @@ class PluginTaskTool:
         try:
             result = await self.manager.invoke(self.contribution, dumps_canonical_json(prepared),
                 PluginCallContext(context.step_ref, trace if isinstance(trace, str) else context.task_ref,
-                                  monotonic() + remaining), authorize=authorize)
+                                  monotonic() + remaining, web=context.web), authorize=authorize)
             # 外呼期间可撤销具体操作权限；来源核权不会替代这里的工具与 Scope 交集。
             if not await authorize():
                 raise PluginUnavailable("plugin_authorization_denied")

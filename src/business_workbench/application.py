@@ -423,6 +423,7 @@ def register_business_workbench_routes(
         return success_envelope(
             trace_id,
             BusinessWorkbenchBootstrapData(
+                web=await services.conversation.web_capabilities(trusted),
                 display_timezone=PROJECT_DISPLAY_TIMEZONE,
                 agents_enabled=services.conversation.agent_directory is not None,
                 parallel_task_limit=parallel_limit,

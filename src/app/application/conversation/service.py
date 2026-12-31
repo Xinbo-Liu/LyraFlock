@@ -57,6 +57,7 @@ from app.schemas.limits import (
 )
 from app.schemas.response import ErrorCode
 from app.schemas.tasks import TaskCreate
+from app.schemas.web import WebCapabilities
 from app.schemas.window import ConversationCreateRequest
 
 
@@ -215,6 +216,10 @@ class ConversationService:
             return 0, 0
         return (self._active_limits.workbench_conversation_active_tasks,
                 self._active_limits.workbench_account_active_tasks)
+
+    async def web_capabilities(self, context: TrustedContext) -> WebCapabilities | None:
+        """未装配任务服务的实例继续正常启动。"""
+        return None if self._task_use_cases is None else await self.tasks.service.web.capabilities(context)
 
     def agent_tool_refs(self) -> set[str]:
         """当前已装配的宿主工具标识只供配置上限使用。"""

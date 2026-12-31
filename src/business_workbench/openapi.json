@@ -898,6 +898,16 @@
             ],
             "title": "Tool Refs"
           },
+          "web_access": {
+            "default": "off",
+            "enum": [
+              "off",
+              "review",
+              "auto"
+            ],
+            "title": "Web Access",
+            "type": "string"
+          },
           "welcome": {
             "default": "",
             "maxLength": 500,
@@ -1190,6 +1200,16 @@
               "disabled"
             ],
             "title": "Knowledge",
+            "type": "string"
+          },
+          "web_access": {
+            "default": "off",
+            "enum": [
+              "off",
+              "review",
+              "auto"
+            ],
+            "title": "Web Access",
             "type": "string"
           }
         },
@@ -2377,6 +2397,16 @@
             "minLength": 1,
             "title": "Username",
             "type": "string"
+          },
+          "web": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebCapabilities"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -16900,6 +16930,46 @@
         "title": "ResponseEnvelope[TaskRerunMaterialsData]",
         "type": "object"
       },
+      "ResponseEnvelope_TaskWeb_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TaskWeb",
+            "description": "成功响应数据"
+          },
+          "error": {
+            "description": "成功响应不包含错误对象",
+            "title": "Error",
+            "type": "null"
+          },
+          "success": {
+            "const": true,
+            "description": "成功标志",
+            "title": "Success",
+            "type": "boolean"
+          },
+          "timestamp": {
+            "$ref": "#/components/schemas/WireDateTime",
+            "description": "响应生成时间"
+          },
+          "trace_id": {
+            "description": "格式已验证的请求关联标识",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "success",
+          "trace_id",
+          "data",
+          "error",
+          "timestamp"
+        ],
+        "title": "ResponseEnvelope[TaskWeb]",
+        "type": "object"
+      },
       "ResponseEnvelope_TextModelCheck_": {
         "additionalProperties": false,
         "properties": {
@@ -20261,6 +20331,16 @@
             "minimum": 1.0,
             "title": "Round Number",
             "type": "integer"
+          },
+          "web_local_only": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebLocalOnly"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -20917,6 +20997,11 @@
           },
           "updated_at": {
             "$ref": "#/components/schemas/WireDateTime"
+          },
+          "web_enabled": {
+            "default": false,
+            "title": "Web Enabled",
+            "type": "boolean"
           }
         },
         "required": [
@@ -21321,6 +21406,192 @@
           }
         },
         "title": "TaskTokenUsage",
+        "type": "object"
+      },
+      "TaskWeb": {
+        "additionalProperties": false,
+        "description": "本人的授权回执，失去资料读权后只保留控制所需字段。",
+        "properties": {
+          "approval_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Ref"
+          },
+          "can_approve": {
+            "title": "Can Approve",
+            "type": "boolean"
+          },
+          "can_continue_local": {
+            "title": "Can Continue Local",
+            "type": "boolean"
+          },
+          "can_skip": {
+            "title": "Can Skip",
+            "type": "boolean"
+          },
+          "can_stop": {
+            "title": "Can Stop",
+            "type": "boolean"
+          },
+          "decision_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Key"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WireDateTime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grant_ref": {
+            "$ref": "#/components/schemas/WireSafeRef"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "mode": {
+            "enum": [
+              "review",
+              "auto"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "phase": {
+            "enum": [
+              "ready",
+              "review",
+              "approved",
+              "claimed",
+              "closed"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "policy_ref": {
+            "title": "Policy Ref",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "queries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Queries",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "round_number": {
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "sent_queries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sent Queries",
+            "type": "array"
+          },
+          "site_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site Ref"
+          },
+          "stop_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Key"
+          },
+          "task_ref": {
+            "$ref": "#/components/schemas/WireSafeRef"
+          },
+          "web_revision": {
+            "title": "Web Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_ref",
+          "revision",
+          "round_number",
+          "grant_ref",
+          "web_revision",
+          "policy_ref",
+          "provider",
+          "mode",
+          "phase",
+          "queries",
+          "sent_queries",
+          "requests",
+          "pages",
+          "can_approve",
+          "can_skip",
+          "can_stop",
+          "can_continue_local"
+        ],
+        "title": "TaskWeb",
         "type": "object"
       },
       "TextCheckResult": {
@@ -22271,6 +22542,217 @@
         "title": "VisualPosition",
         "type": "object"
       },
+      "WebCapabilities": {
+        "additionalProperties": false,
+        "description": "只公开可选范围，不公开部署凭据或出口配置。",
+        "properties": {
+          "auto": {
+            "title": "Auto",
+            "type": "boolean"
+          },
+          "notice": {
+            "title": "Notice",
+            "type": "string"
+          },
+          "policy_ref": {
+            "$ref": "#/components/schemas/WireSafeRef"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "review": {
+            "title": "Review",
+            "type": "boolean"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/WebSite"
+            },
+            "title": "Sites",
+            "type": "array"
+          }
+        },
+        "required": [
+          "policy_ref",
+          "provider",
+          "review",
+          "auto",
+          "sites",
+          "notice"
+        ],
+        "title": "WebCapabilities",
+        "type": "object"
+      },
+      "WebChoice": {
+        "additionalProperties": false,
+        "description": "一次前台新任务的用户选择。",
+        "properties": {
+          "mode": {
+            "enum": [
+              "review",
+              "auto"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "policy_ref": {
+            "$ref": "#/components/schemas/WireSafeRef"
+          },
+          "site_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WireSafeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "mode",
+          "policy_ref"
+        ],
+        "title": "WebChoice",
+        "type": "object"
+      },
+      "WebDecision": {
+        "additionalProperties": false,
+        "description": "一次审批只允许在卡片内编辑、删减和跳过。",
+        "properties": {
+          "action": {
+            "enum": [
+              "approve",
+              "skip"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "approval_ref": {
+            "$ref": "#/components/schemas/WireSafeRef"
+          },
+          "expected_revision": {
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "expected_web_revision": {
+            "minimum": 1.0,
+            "title": "Expected Web Revision",
+            "type": "integer"
+          },
+          "grant_ref": {
+            "$ref": "#/components/schemas/WireSafeRef"
+          },
+          "idempotency_key_ref": {
+            "$ref": "#/components/schemas/WireIdempotencyRef"
+          },
+          "policy_ref": {
+            "$ref": "#/components/schemas/WireSafeRef"
+          },
+          "queries": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 3,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queries"
+          },
+          "round_number": {
+            "minimum": 1.0,
+            "title": "Round Number",
+            "type": "integer"
+          },
+          "site_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WireSafeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "grant_ref",
+          "idempotency_key_ref",
+          "round_number",
+          "expected_web_revision",
+          "expected_revision",
+          "approval_ref",
+          "policy_ref",
+          "action"
+        ],
+        "title": "WebDecision",
+        "type": "object"
+      },
+      "WebLocalOnly": {
+        "additionalProperties": false,
+        "description": "确认失效后明确关闭外发，使用资料继续本地任务。",
+        "properties": {
+          "expected_web_revision": {
+            "minimum": 1.0,
+            "title": "Expected Web Revision",
+            "type": "integer"
+          },
+          "grant_ref": {
+            "$ref": "#/components/schemas/WireSafeRef"
+          }
+        },
+        "required": [
+          "grant_ref",
+          "expected_web_revision"
+        ],
+        "title": "WebLocalOnly",
+        "type": "object"
+      },
+      "WebSite": {
+        "additionalProperties": false,
+        "description": "在服务端部署清单内选择，不接收浏览器提交的主机名。",
+        "properties": {
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "site_ref": {
+            "$ref": "#/components/schemas/WireSafeRef"
+          }
+        },
+        "required": [
+          "site_ref",
+          "host"
+        ],
+        "title": "WebSite",
+        "type": "object"
+      },
+      "WebStop": {
+        "additionalProperties": false,
+        "description": "停止只依赖原授权引用，不能因外发进展而失效。",
+        "properties": {
+          "grant_ref": {
+            "$ref": "#/components/schemas/WireSafeRef"
+          },
+          "idempotency_key_ref": {
+            "$ref": "#/components/schemas/WireIdempotencyRef"
+          }
+        },
+        "required": [
+          "grant_ref",
+          "idempotency_key_ref"
+        ],
+        "title": "WebStop",
+        "type": "object"
+      },
       "WireDateTime": {
         "format": "date-time",
         "maxLength": 40,
@@ -22450,6 +22932,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/WorkbenchUploadSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "web": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebChoice"
               },
               {
                 "type": "null"
@@ -23034,6 +23526,11 @@
           },
           "updated_at": {
             "$ref": "#/components/schemas/WireDateTime"
+          },
+          "web_enabled": {
+            "default": false,
+            "title": "Web Enabled",
+            "type": "boolean"
           }
         },
         "required": [
@@ -32746,6 +33243,146 @@
           }
         },
         "summary": "Answer Stream"
+      }
+    },
+    "/business-workbench-api/v1/tasks/{task_ref}/web": {
+      "get": {
+        "description": "只读本任务检索授权及回执。",
+        "operationId": "businessWorkbenchTaskWeb",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_ref",
+            "required": true,
+            "schema": {
+              "title": "Task Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_TaskWeb_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessWorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "HTTP 错误返回 ErrorEnvelope 封套或包含 reason 的错误对象。"
+          }
+        },
+        "summary": "Web Status"
+      }
+    },
+    "/business-workbench-api/v1/tasks/{task_ref}/web/decision": {
+      "post": {
+        "description": "按原审批卡批准最终词单或跳过，均恢复原轮。",
+        "operationId": "businessWorkbenchTaskWebDecision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_ref",
+            "required": true,
+            "schema": {
+              "title": "Task Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_TaskWeb_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessWorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "HTTP 错误返回 ErrorEnvelope 封套或包含 reason 的错误对象。"
+          }
+        },
+        "summary": "Web Decision"
+      }
+    },
+    "/business-workbench-api/v1/tasks/{task_ref}/web/stop": {
+      "post": {
+        "description": "停止后续放行及采用，不唤醒等待任务。",
+        "operationId": "businessWorkbenchTaskWebStop",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_ref",
+            "required": true,
+            "schema": {
+              "title": "Task Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebStop"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseEnvelope_TaskWeb_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessWorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "HTTP 错误返回 ErrorEnvelope 封套或包含 reason 的错误对象。"
+          }
+        },
+        "summary": "Web Stop"
       }
     }
   }

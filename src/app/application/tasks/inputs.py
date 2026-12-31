@@ -18,7 +18,8 @@ def can_amend(run: TaskRun) -> bool:
     """仅当前台会话任务还可接收主动补充时向客户端提供该动作。"""
     return (is_chat_root(run) and run.question is None
             and run.state in {TaskState.QUEUED, TaskState.RUNNING, TaskState.WAITING_INPUT}
-            and run.reason not in {"waiting_for_uploads", "waiting_for_manual_publication", "tool_result_unknown"})
+            and run.reason not in {"waiting_for_uploads", "waiting_for_manual_publication", "tool_result_unknown",
+                                   "web_review_required"})
 
 
 def require_input_target(run: TaskRun, *, round_number: int, revision: int | None,

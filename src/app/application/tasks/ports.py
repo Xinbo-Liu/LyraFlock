@@ -6,6 +6,7 @@ from typing import Protocol
 
 from pydantic import JsonValue
 
+from agent_contracts.plugins.web import WebSearchBatch
 from agent_contracts.runtime.tool_catalog import ToolSpec
 from agent_contracts.tasks.models import TaskAnswer, TaskObservation, TaskQuestionResponse
 from agent_contracts.tasks.sources import TaskSourceBinding, unique_task_source_bindings
@@ -246,6 +247,7 @@ class TaskStorePort(Protocol):
         action: TaskControlAction, now: datetime, new_round: ExecutionRound | None = None,
         reason: str | None = None,
         continuation_receipt: TaskContinuationReceipt | None = None,
+        web_local_only: tuple[str, int] | None = None,
     ) -> TaskRun:
         """取消、撤权或等待均受 CAS 约束；只有显式继续在此创建新轮。"""
 
@@ -269,11 +271,13 @@ class TaskToolAccess:
 
     tool_refs: frozenset[str] = frozenset()
     scope_refs: frozenset[str] = frozenset()
+    permission_epoch: str | None = None
 
     @classmethod
     def from_context(cls, context: TrustedContext) -> "TaskToolAccess":
         """只保留本次可信身份核验返回的授权集合。"""
-        return cls(frozenset(context.visible_tool_refs), frozenset(context.effective_scope.scope_refs))
+        return cls(frozenset(context.visible_tool_refs), frozenset(context.effective_scope.scope_refs),
+                   context.permission_epoch)
 
     def covers(self, previous: "TaskToolAccess") -> bool:
         """判断当前工具叶权限与业务 Scope 是否都包含上次核验的集合。"""
@@ -332,6 +336,7 @@ class TaskToolContext:
     space_ref: str | None = None
     origin: TaskOrigin = TaskOrigin(None, None, None)
     plugin_tools: tuple[str, ...] = ()
+    web: WebSearchBatch | None = None
     execution_identity: TaskExecutionIdentity | None = None
 
 
