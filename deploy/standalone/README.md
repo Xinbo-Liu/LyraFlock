@@ -1,0 +1,89 @@
+# 单机工作台容器版
+
+面向全新 Linux amd64 实例。只需 Docker Engine 和 Compose 插件，无需克隆源码、安装 Python 或下载模型。实测版本为 Engine 29.1.3 和 Compose 5.1.4。需要命名卷子目录、健康依赖和本地文件锁。每个数据卷所在磁盘至少留出 2 GiB，另计镜像、数据增长及备份空间。
+
+## 首次安装
+
+使用独立空目录、未占用的 Compose 项目名和本地命名卷。不要复用原生单机、受管项目或其他 PostgreSQL 数据目录。选择一种交付方式准备文件。
+
+- **离线候选包**。先与交付记录核对整个 tar 文件的 SHA-256，再解包。在解包目录确认 `IMAGES` 中的本地标签没有被其他项目占用。执行 `sha256sum -c SHA256SUMS && docker load -i images.tar.gz`。候选包只用导入的本地镜像。
+- **正式发行后**。从同一个 GitHub Release 下载附件。按发行说明验证 `SHA256SUMS.jsonl` 对 `SHA256SUMS` 的来源证明，运行 `sha256sum -c SHA256SUMS`。保留 `compose.yaml`、`release-manifest.json` 和 `maintain.sh`。Compose 会按发行清单指定的摘要拉取镜像，也可提前执行 `docker compose --profile admin pull`。请勿混用两个批次的文件。
+
+在 `compose.yaml` 所在目录执行以下命令。默认端口为 8443。若端口已占用，先在该目录的 `.env` 中写入一行 `LYFK_PORT=28443`，以后始终使用这个端口。
+
+```sh
+docker compose run --rm setup && docker compose up -d --wait
+```
+
+按提示两次输入相同的 15 至 256 字符管理员口令。记下终端显示的地址和站点证书 SHA-256 指纹。在同机打开 [工作台](https://127.0.0.1:8443/)，核对自签证书指纹，以 `admin` 登录。远程使用时，先建立到宿主回环地址的同端口 SSH 转发，例如 `ssh -N -L 8443:127.0.0.1:8443 user@host`。自定义端口时同步调整转发和浏览器地址。
+
+自动化首装可将一行 UTF-8 口令从受保护的标准输入送入 `docker compose run --rm -T setup --password-stdin`，成功后再启动。不要把口令写入命令参数、环境变量、Compose 文件或日志。
+
+## 日常运行
+
+| 操作 | 命令 |
+| --- | --- |
+| 检查容器健康 | `docker compose ps -a` |
+| 查看安装版本、模型登记状态、证书期限及站点指纹 | `docker compose run --rm --no-deps setup status` |
+| 停止 | `docker compose stop` |
+| 启动或同版重建 | `docker compose up -d --wait` |
+| 复核现有安装 | `docker compose run --rm setup` |
+| 排查启动失败 | `docker compose logs --tail 50 prepare db web` |
+
+常驻服务只有 `web` 和 `db`。准备任务 `prepare` 成功后退出码为 0。Web 以 UID 10001 运行，通过实例专属 TLS 证书连接数据库。数据库端口不对宿主发布。安装记录不代表服务在线，健康状态以 `ps` 为准。
+
+保留原目录、项目名、发行文件和全部六个命名卷。重跑安装只复核已完成的实例，不重置管理员。若建库或创建账号期间中断，使用原口令和相同镜像重试。若数据库文件初始化中断、缺卷或实例身份不匹配，请停机保留现场，核对卷组和安装记录。不要执行 `down -v`、调换单个卷或直接替换镜像。当前不支持跨版本升级或团队知识库。
+
+## 可选接入首个文本模型
+
+无模型也能登录并管理会话。执行任务前，先准备一个容器可达且证书受信任的 HTTPS Ollama 或 vLLM 服务。容器的回环地址指向容器自身。确认没有运行中、排队或等待补答的任务后执行下列命令。
+
+```sh
+docker compose stop web
+docker compose run --rm --no-deps setup model
+docker compose up -d --wait
+docker compose run --rm --no-deps setup status
+```
+
+按提示输入服务地址、单个授权 IP 和模型名。vLLM 还需提供实际上下文窗口，凭据可隐藏输入。可用 `docker compose run --rm --no-deps setup model --help` 查看自动化参数。工具和结构化输出默认关闭，只有服务确实支持时才启用。
+
+启动时 Web 发送一条固定的短测试请求，不发送用户会话。显示 `active` 后，用普通成员账号发起任务。`failed` 时仍可登录，检查网络、证书和服务配置，停 Web 后用 `setup model --replace-pending` 显式重试，再启动验证。已生效的模型不能直接覆盖。
+
+## 停机维护
+
+先处理完所有任务，运行 `docker compose stop`。证书有效期一年，建议在到期前 30 天内续签。每次只做一项变更。
+
+- 运行 `docker compose run --rm --no-deps maintenance renew` 同时更新站点和数据库证书。重新连接时核对新的站点指纹。
+- 运行 `docker compose run --rm --no-deps maintenance port 18443` 修改端口。成功后将 `.env` 中的 `LYFK_PORT` 更新为 `18443`，并确认当前终端没有旧值覆盖它。可选范围为 1024 至 65535。
+
+若变更中断，保持停机，用原端口和同一条命令重试。变更完成后运行 `docker compose up -d --wait`。
+
+## 加密备份与同机迁移
+
+仅支持将**保持停机且未变化的原卷组**迁移到同一 Docker 引擎上的新项目。恢复时要用原容器定位源卷，并核对发行文件、数据库检查点、账本与各卷内容。原卷丢失或已发生后续写入时无法恢复，不能把此功能用于灾难恢复或历史回滚。
+
+在原发行目录、原项目和原端口下操作，先让数据库保持运行，处理完所有任务。为本次操作准备两个互不嵌套、由 root 持有且权限为 0700 的空目录，分别存放备份和密钥。以下示例假定有本地 Docker 和目录管理权限。备份目录需容纳临时副本、明文归档和密文，建议至少预留源数据三倍的空间，另计新项目的卷。明文归档必须小于 64 GiB。
+
+```sh
+install -d -m 0700 /srv/lyfk-backup-01 /srv/lyfk-keys-01
+bash maintain.sh backup /srv/lyfk-backup-01 /srv/lyfk-keys-01
+bash maintain.sh restore /srv/lyfk-backup-01 /srv/lyfk-keys-01 lyfk-restored
+docker compose -p lyfk-restored up -d --wait
+```
+
+备份会停止 Web、检查待处理任务、停止数据库，再离线加密。备份成功后分别保管 `snapshot.enc` 和 `manifest.json` 所在目录以及含 `snapshot.key` 的密钥目录。意外中断后保护好可能含明文的 `.snapshot-*` 目录，确认进程已退出并核对路径后再清理。
+
+恢复成功后只启动新项目。确认登录和数据正常，将后续命令固定到新项目，例如在 `.env` 中设置 `COMPOSE_PROJECT_NAME=lyfk-restored`。保留停机的原项目供核对，避免两个实例同时写入。若决定放弃迁移且目标尚未启动，可启动原实例，后续迁移需要重新备份。
+
+<!-- BEGIN GENERATED: scripts.docs.sync_repository_responsibilities -->
+<!-- GENERATED BODY: repository-responsibilities/v2; DO NOT EDIT -->
+> 目录与职责取自当前仓库文件，链接指向对应实现或说明。
+
+<details>
+<summary>展开目录与文件职责</summary>
+
+- [compose.template.yaml](compose.template.yaml) — 单机工作台候选。首次运行 docker compose run --rm setup &amp;&amp; docker compose up -d --wait
+- [maintain.sh](maintain.sh) — Linux 单机工作台的停机备份及同版迁移。数据库校验与归档逻辑均由离线安装工具执行。
+
+</details>
+<!-- END GENERATED: scripts.docs.sync_repository_responsibilities -->

@@ -2,7 +2,9 @@
 
 在本机试用，可以选择 [Linux 单机包](quickstart.md)。需要管理团队成员、发布组织共用的智能体或启用团队知识库，请部署[受管工作台](workbench_host/README.md#安装与日常使用)。如果管理员已经为你开通账号，可直接登录工作台[使用智能体](../docs/getting_started.md)。
 
-单机部署和受管部署分别使用各自的安装文件、命令和备份流程。下文的命令适用于受管部署。工作台、管理页面和 `/business-workbench-api/v1` 共用一个 `public_origin`，并使用同一套独立的账号体系。
+已有 Docker 的 Linux amd64 用户可以试用 [Compose 单机候选包](standalone/README.md)，它自带独立数据库。原生单机、Compose 单机和受管部署分别使用各自的安装文件、命令和备份流程。
+
+下文的命令适用于受管部署。工作台、管理页面和 `/business-workbench-api/v1` 共用一个 `public_origin`，并使用同一套独立的账号体系。
 
 | 你准备做什么             | 从这里开始                                                                                                                                                                                                   |
 |--------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -311,6 +313,7 @@ Profile 须符合当前解析器声明的 Schema，安装前须核对独立空�
   - [server.py](ocr/server.py) — 受控二进制入口与单工作进程生命周期；不接入账号、历史库或请求指定的文件路径。
   - [unlimited\_decode.py](ocr/unlimited_decode.py) — Unlimited-OCR-2 原生单图解码的块汇总复用；不改变路由、精度或生成参数。
   - [worker.py](ocr/worker.py) — 独占 CUDA 上下文的原生单图工作进程；主应用不导入模型依赖。
+- **[standalone/](standalone/README.md)** — 单机工作台容器版
 - **[windows\_local/](windows_local)**
   - [run.ps1](windows_local/run.ps1) — 从仓库根调用正式 Python 启动器，并把其余参数原样转交。
   - [show\_config.ps1](windows_local/show_config.ps1) — 从仓库根只读展示启动器解析后的脱敏配置。
@@ -379,6 +382,9 @@ Profile 须符合当前解析器声明的 Schema，安装前须核对独立空�
 - [system-packages.lock.json](system-packages.lock.json) — 锁定镜像系统包、Debian 官方签名索引和 Python 安装工具，供断网升级与完整资产分发消费。
 - [temporary\_container.py](temporary_container.py) — 创建并拥有一次性容器；按完整对象身份启动，在独立预算内回收并证明缺席。
 - [tool\_management.py](tool_management.py) — 宿主只读工具查询：静态目录不依赖业务环境，实例检查交给选定软件的登记入口。
+- [workbench-compose-setup-modules.json](workbench-compose-setup-modules.json) — 限定单机容器安装镜像的 Python 入口，供构建工具收集安装与维护所需的源码。
+- [workbench-compose.Dockerfile](workbench-compose.Dockerfile) — 仅构建 Linux amd64 单机工作台和一次性初始化工具。两个目标共享同一份安装好的项目。
+- [workbench-compose.Dockerfile.dockerignore](workbench-compose.Dockerfile.dockerignore) — 前端和初始化脚本均使用已核验的独立构建上下文。
 - [workbench.Dockerfile](workbench.Dockerfile) — 工作台直接消费同一发布的正式运行镜像。部署层用已核验的 OCI 摘要绑定 BACKEND\_IMAGE。
 - [workbench.Dockerfile.dockerignore](workbench.Dockerfile.dockerignore) — Python 服务已由后端安装包提供。工作台镜像额外接收独立的静态资源和内容代理。
 - [workbench\_erasure.py](workbench_erasure.py) — 从工作台的真实数据库登记和 Compose 实例发布永久删除所需的应用绑定。

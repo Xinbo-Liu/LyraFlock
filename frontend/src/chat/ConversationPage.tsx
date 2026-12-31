@@ -191,7 +191,7 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
     && Boolean(knowledge.mode === 'required' || knowledge.space_ref || sourceCount);
   const canConfigure = client.sessionIdentity?.role === 'platform_admin';
   const chatIssue = modelCatalog?.chat === 'not_configured'
-    ? canConfigure ? '尚未配置聊天模型。请在“模型配置”中查看接入方式。' : '尚未配置聊天模型。可先编辑问题，请联系平台管理员接入模型。'
+    ? canConfigure ? '尚未配置聊天模型。请在“模型配置”中查看接入方式。' : '尚未配置聊天模型。可先编辑问题，请联系部署管理员接入文本服务。'
     : modelCatalog?.chat === 'not_selected'
     ? canConfigure ? '请在“模型配置”中选择新任务的默认模型。' : '尚未设置默认聊天模型。可先编辑问题，请联系平台管理员选择默认模型。'
     : '';

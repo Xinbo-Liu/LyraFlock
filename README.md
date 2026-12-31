@@ -90,6 +90,8 @@ flowchart LR
 
 ### Linux 单机部署
 
+已使用 Docker 的用户可试用 [Compose 单机候选包](deploy/standalone/README.md)。它使用独立数据卷，首次运行时创建管理员，支持无模型登录。公开镜像尚未发布。
+
 如果想先在自己的电脑上试用，可以选择 Linux amd64 单机包。包内已包含工作台、Python 和 PostgreSQL。安装和登录无需本机配备 GPU。要让智能体执行任务，还需自行准备模型权重和推理服务。单机包不启用知识库。
 
 按照[安装指南](deploy/quickstart.md#先准备)确认安装包来自可信来源，并比对 SHA-256 校验值。解压后，在**单机包根目录**运行以下命令。如果你下载的是源码，请先[构建单机包](docs/development/workbench_package.md)。
@@ -143,6 +145,7 @@ sudo ./lyfk instance status
 - **[.github/](.github)**
   - **[workflows/](.github/workflows)**
     - [ci.yml](.github/workflows/ci.yml) — 手工触发远端准出；与本地共用验证入口，真实镜像验收由显式输入选择。
+    - [release-workbench.yml](.github/workflows/release-workbench.yml) — 构建单机工作台镜像，按受保护标签核验签名、匿名安装和正式发行附件。
 - **[contracts/](contracts/README.md)** — 平台数据契约与工具目录
 - **[deploy/](deploy/README.md)** — 部署与运行
 - **[docs/](docs/README.md)** — LyraFlock 文档

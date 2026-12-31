@@ -108,7 +108,7 @@ class StorageGenerationService:
         current = await self._require(expected_revision)
         if current.phase not in {StoragePhase.EMPTY, StoragePhase.PREPARING}:
             raise StorageGenerationOperationError("postgres_generation_not_empty")
-        from scripts.operations.runtime.application_postgres import (
+        from scripts.operations.runtime.application_postgres_roles import (
             application_grant_statements,
             grant_application_roles,
         )

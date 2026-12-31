@@ -53,6 +53,7 @@ _CONCRETE_NETWORK_CAPABILITY_IMPORTERS: Final[Mapping[str, frozenset[str]]] = {
     "scripts.assets.download": frozenset({"scripts/assets/files.py"}),
     "scripts.assets.distribution": frozenset({
         "scripts/assets/__main__.py", "scripts/assets/oci_prepare.py", "scripts/assets/publication.py",
+        "scripts/release/workbench_compose_images.py",
     }),
     "safe_upstream._network": frozenset({"safe_upstream/client.py", "safe_upstream/sdk_http.py"}),
     "safe_upstream._transmission": frozenset({"safe_upstream/client.py"}),
@@ -79,6 +80,11 @@ _CONCRETE_NETWORK_CAPABILITY_IMPORTERS: Final[Mapping[str, frozenset[str]]] = {
     "safe_upstream.loopback_probe": frozenset({
         "scripts/operations/runtime/backend_maintenance_probe.py",
         "scripts/operations/workbench/services.py",
+        "lyraflock_server/oci/standalone.py",
+    }),
+    "safe_upstream.compose_database": frozenset({
+        "scripts/operations/workbench_compose/cluster.py",
+        "lyraflock_server/oci/standalone.py",
     }),
     "scripts.operations.edge_security.local_bind": frozenset({
         "deploy/control_plane/planning.py", "scripts/postgres_backup/host.py",
@@ -132,6 +138,7 @@ _CONCRETE_NETWORK_CAPABILITY_IMPORTERS: Final[Mapping[str, frozenset[str]]] = {
         "scripts/operations/storage_generation/service.py",
         "scripts/operations/runtime/application_postgres_install.py",
         "scripts/operations/workbench/database.py",
+        "scripts/operations/workbench_compose/cluster.py",
     }),
     "knowledge_base.adapters.execution.content_task_broker": frozenset({"knowledge_base/composition.py"}),
     "knowledge_base.adapters.execution.content_task_broker_process": frozenset(
@@ -199,6 +206,7 @@ _CONCRETE_NETWORK_CAPABILITY_IMPORTERS: Final[Mapping[str, frozenset[str]]] = {
 }
 # 消费者只取得实际使用的公开连接操作；维护自动提交不对只读查询开放。
 _CONCRETE_NETWORK_CONSUMER_SYMBOLS: Final[Mapping[tuple[str, str], frozenset[str]]] = {
+    ("scripts.assets.distribution", "scripts/release/workbench_compose_images.py"): frozenset({"source_identity"}),
     ("knowledge_base.adapters.tei.client", "knowledge_base/adapters/embedding_client.py"): frozenset(
         {"FixedTeiEmbeddingClientV1"}
     ),
@@ -225,6 +233,9 @@ _CONCRETE_NETWORK_CONSUMER_SYMBOLS: Final[Mapping[tuple[str, str], frozenset[str
     ("app.infrastructure.postgres.connection", "scripts/operations/workbench/database.py"): frozenset(
         {"initialize_loopback_cluster"}
     ),
+    ("app.infrastructure.postgres.connection", "scripts/operations/workbench_compose/cluster.py"): frozenset(
+        {"open_installation_transaction", "open_workbench_cluster"}
+    ),
     ("scripts.operations.edge_security.local_bind", "scripts/operations/workbench/instance.py"): frozenset(
         {"loopback_port"}
     ),
@@ -233,6 +244,15 @@ _CONCRETE_NETWORK_CONSUMER_SYMBOLS: Final[Mapping[tuple[str, str], frozenset[str
     ),
     ("safe_upstream.loopback_probe", "scripts/operations/workbench/services.py"): frozenset(
         {"read_workbench_probe"}
+    ),
+    ("safe_upstream.loopback_probe", "lyraflock_server/oci/standalone.py"): frozenset(
+        {"read_workbench_probe"}
+    ),
+    ("safe_upstream.compose_database", "lyraflock_server/oci/standalone.py"): frozenset(
+        {"resolve_database_address"}
+    ),
+    ("safe_upstream.compose_database", "scripts/operations/workbench_compose/cluster.py"): frozenset(
+        {"resolve_database_address"}
     ),
     ("app.infrastructure.plugins.control", "deploy/workbench_host/plugin_management.py"): frozenset(
         {"PluginControlClient"}
@@ -589,7 +609,7 @@ _SCOPED_EXECUTION_CAPABILITIES: Final[Mapping[str, Mapping[str, str]]] = {
     "deploy.ocr.worker": {"_load_decoder_module": "loaded-ocr-decoder"},
     "deploy.install_system_packages": {"_run": "locked-system-package-install"},
     # 单机包只启动已验证安装树中的本地服务、读取物理库状态或从锁定材料离线编译。
-    "scripts.operations.workbench.recovery": {"_offline": "packaged-pg-controldata"},
+    "scripts.operations.workbench.pg_offline": {"require_stopped_postgres": "packaged-pg-controldata"},
     "scripts.operations.workbench.services": {"_launch": "workbench-local-systemd-unit"},
     "scripts.release.workbench_package": {"_command": "workbench-offline-build"},
     "scripts.assets.planning": {"_PackagingLoader.exec_module": "locked-wheel"},
@@ -635,7 +655,11 @@ _SCOPED_EXECUTION_CAPABILITIES: Final[Mapping[str, Mapping[str, str]]] = {
 _EXECUTION_ENTRY_IMPORTERS: Final[Mapping[str, frozenset[str]]] = {
     "deploy.ocr.worker._load_decoder_module": frozenset(),
     "deploy.install_system_packages._run": frozenset(),
-    "scripts.operations.workbench.recovery._offline": frozenset(),
+    "scripts.operations.workbench.pg_offline.require_stopped_postgres": frozenset({
+        "scripts/operations/workbench/recovery.py",
+        "scripts/operations/workbench_compose/maintenance.py",
+        "scripts/operations/workbench_compose/recovery.py",
+    }),
     "scripts.operations.workbench.services._launch": frozenset(),
     "scripts.release.workbench_package._command": frozenset(),
     "knowledge_base.adapters.governance.access_change_repository._run_restic": frozenset(),
@@ -655,7 +679,7 @@ _EXECUTION_ENTRY_IMPORTERS: Final[Mapping[str, frozenset[str]]] = {
     "knowledge_base.adapters.evaluation.postgres_lifecycle._invoke": frozenset(),
     "scripts.assets.planning.enable_planner_dependencies": frozenset(
         {"scripts/assets/__main__.py", "scripts/assets/dependency_inputs.py",
-         "scripts/release/standard_package.py"}
+         "scripts/release/standard_package.py", "scripts/release/workbench_compose_images.py"}
     ),
     "scripts.assets.runtime.execute": frozenset({"scripts/assets/__main__.py"}),
 }

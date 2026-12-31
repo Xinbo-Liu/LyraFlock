@@ -423,6 +423,63 @@ class PostgresDatabase:
 
 
 @asynccontextmanager
+async def open_workbench_cluster(
+    profile: PostgresProfile, *, owner_password: str, system_id: str | None = None,
+    create_database: bool = False, application_database: bool = False,
+) -> AsyncIterator[tuple[str, PostgresTransaction]]:
+    """仅在容器首装期以 TLS 连接专属集群，交付物理标识和受限时长的事务。
+
+    未登记标识时只能读取新集群。登记后按调用方指定的阶段在默认库建立角色或在工作台库授权。
+    建库是唯一必须单独提交的操作，连接或提交失败时由安装器重新读取系统目录对账。
+    """
+    if (
+        (profile.domain, profile.purpose, profile.host, profile.port, profile.dbname, profile.sslmode)
+        != ("app_ops", "migration", "db", 5432, "lyraflock", "verify-full")
+        or not owner_password or (create_database and application_database)
+        or (system_id is None and (create_database or application_database))
+    ):
+        raise PostgresError("postgres_bootstrap_binding_invalid")
+    database = profile.dbname if application_database else "postgres"
+    options = _connection_kwargs(profile)
+    options.update(user="postgres", password=owner_password, dbname=database, options=(
+        "-c search_path=pg_catalog -c statement_timeout=60000 -c lock_timeout=5000 "
+        "-c idle_in_transaction_session_timeout=10000 -c log_statement=none -c log_min_error_statement=panic"
+    ))
+    committing = False
+    try:
+        async with await psycopg.AsyncConnection.connect(**options) as connection:
+            cursor = await connection.execute(
+                "SELECT system_identifier::text AS id, current_setting('data_directory') AS directory, "
+                "current_database() AS dbname, current_user AS username FROM pg_catalog.pg_control_system()"
+            )
+            row = await cursor.fetchone()
+            if (
+                row is None or not isinstance(row["id"], str) or not row["id"].isdigit()
+                or row["directory"] != "/var/lib/postgresql/18/docker" or row["dbname"] != database
+                or row["username"] != "postgres" or connection.info.server_version // 10000 != 18
+                or connection.info.hostaddr != profile.hostaddr or connection.info.port != profile.port
+                or (system_id is not None and system_id != row["id"])
+            ):
+                raise PostgresError("postgres_bootstrap_identity_mismatch")
+            if create_database:
+                committing = True
+                await connection.execute(psycopg.sql.SQL("CREATE DATABASE {} OWNER {}").format(
+                    psycopg.sql.Identifier(profile.dbname), psycopg.sql.Identifier(profile.user),
+                ))
+            async with connection.transaction():
+                if system_id is None:
+                    await connection.execute("SET TRANSACTION READ ONLY")
+                tx = PostgresTransaction(connection, statement_limit_ms=60000, lock_limit_ms=5000)
+                try:
+                    yield row["id"], tx
+                    committing = system_id is not None
+                finally:
+                    tx._active = False
+    except psycopg.Error as error:
+        raise _database_error(error, committing=committing) from None
+
+
+@asynccontextmanager
 async def open_installation_transaction(profile: PostgresProfile) -> AsyncIterator[PostgresTransaction]:
     """校验端点与迁移身份；数据库状态和逻辑谱系由安装、授权或恢复调用方核验。"""
     if profile.purpose != "migration":
@@ -536,4 +593,5 @@ async def open_maintenance_connection(
 __all__ = [
     "PostgresDatabase", "PostgresRow", "PostgresTransaction", "open_installation_transaction",
     "PostgresMaintenanceConnection", "open_maintenance_connection", "initialize_loopback_cluster",
+    "open_workbench_cluster",
 ]

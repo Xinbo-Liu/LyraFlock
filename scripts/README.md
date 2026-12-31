@@ -622,10 +622,11 @@ ClamAV 固定库身份及扫描证明时效、实时授权、构建身份与评�
     - [runtime.py](operations/edge_security/runtime.py) — 在生产宿主上执行失败关闭的 Docker 前置 ACL 与网关生命周期。
   - **[runtime/](operations/runtime)**
     - [\_\_init\_\_.py](operations/runtime/__init__.py) — 运维运行时配置、拓扑、卷与部署预检的私有实现包。
-    - [application\_postgres.py](operations/runtime/application_postgres.py) — 应用 PostgreSQL 的角色规划、安装后授权与备份容量核验；不输出 Secret。
+    - [application\_postgres.py](operations/runtime/application_postgres.py) — 宿主安装的 PostgreSQL 身份文件发布、集群创建与容量核验，共享角色规划入口。
     - [application\_postgres\_assets.py](operations/runtime/application_postgres_assets.py) — 安装器单向渲染应用 PG 的私密资源登记；不连接数据库、不启动或接管既有容器。
     - [application\_postgres\_capacity.py](operations/runtime/application_postgres_capacity.py) — 从显式登记的 PGDATA 卷采集容量；固定实例 timer 不接受请求方选择路径或 SQL。
     - [application\_postgres\_install.py](operations/runtime/application_postgres_install.py) — 首次安装的显式 PG 消费者：登记新资源、启动专属集群并创建职责角色，不接管既有对象。
+    - [application\_postgres\_roles.py](operations/runtime/application_postgres_roles.py) — 从统一职责合同生成新集群的登录角色和授权语句，不依赖宿主工具或 Docker。
     - [backend\_maintenance\_probe.py](operations/runtime/backend_maintenance_probe.py) — 在应用网络命名空间内检查存活、构建身份和业务就绪状态。
     - [backend\_runtime\_source.py](operations/runtime/backend_runtime_source.py) — 按运行入口的 Python import 闭包生成角色镜像所需的最小 `scripts` 源码树。
     - [compose\_contract.py](operations/runtime/compose_contract.py) — 当前单实例 Compose 渲染结果、Secret 拓扑与部署输入合同。
@@ -645,12 +646,24 @@ ClamAV 固定库身份及扫描证明时效、实时授权、构建身份与评�
     - [cli.py](operations/workbench/cli.py) — 单机工作台的 lyfk instance 操作。
     - [database.py](operations/workbench/database.py) — 在当前实例的空数据库中安装工作台结构、分权凭据和首位管理员。
     - [entry.py](operations/workbench/entry.py) — Linux 标准包入口。隔离解释器不加载用户站点、当前目录或 .pth 文件。
+    - [initial\_access.py](operations/workbench/initial_access.py) — 原生单机与容器单机共用的管理员口令输入和独立服务端证书。
     - [instance.py](operations/workbench/instance.py) — 单机标准包的实例身份。所有内部路径和职责由一个受管目录派生。
-    - [models.py](operations/workbench/models.py) — 把操作者显式选择的服务编译为现有模型登记。仅授权该端点的单个地址。
+    - [models.py](operations/workbench/models.py) — 原生工作台的模型参数解析、凭据校验、登记预检和配置落盘。
+    - [pg\_offline.py](operations/workbench/pg_offline.py) — 原生与容器单机工作台共用的离线 PostgreSQL 检查，不创建或启动集群。
     - [recovery.py](operations/workbench/recovery.py) — 单机同构建冷备份。停写后完整归档，先在私有目录验证再发布到空目标。
     - [server.py](operations/workbench/server.py) — 由标准包的低权限 Web 单元进入正式装配。进程只持有本角色凭据。
     - [services.py](operations/workbench/services.py) — 用 systemd 的进程组、私有挂载和低权限身份管理单机实例。
     - [setup.py](operations/workbench/setup.py) — 首次安装预检、站点证书和默认本机工作台。
+  - **[workbench\_compose/](operations/workbench_compose)**
+    - [\_\_init\_\_.py](operations/workbench_compose/__init__.py) — 无宿主控制器的工作台单机容器安装。
+    - [cluster.py](operations/workbench_compose/cluster.py) — 单机容器独立集群的首次登记、分权及中断对账。只接受既有安装器生成的角色计划。
+    - [database.py](operations/workbench_compose/database.py) — 由单机安装作业持独占锁发布工作台数据库；完成后只核验，绝不重建管理员或重写数据。
+    - [guard.sh](operations/workbench_compose/guard.sh) — 单机数据库入口。每次启动都核实卷绑定，数据库停止前一直持有进程锁。
+    - [maintenance.py](operations/workbench_compose/maintenance.py) — 单机状态与离线站点变更。两把进程锁覆盖校验和落盘，未提交时两个服务均拒绝启动。
+    - [model.py](operations/workbench_compose/model.py) — 单机容器的首次模型授权。只连接同实例数据库，外部验证由低权限 Web 在启动时执行。
+    - [recovery.py](operations/workbench_compose/recovery.py) — 断网停机备份与同构建空卷恢复。原卷必须仍能证明当前数据和两本治理账本没有推进。
+    - [setup.py](operations/workbench_compose/setup.py) — 在命名卷中初始化单机工作台。已完成安装只做一致性复核，不重置原凭据。
+    - [volume\_snapshot.py](operations/workbench_compose/volume_snapshot.py) — 单机维护作业的卷边界、停机互斥和空卷写入。归档不能指定恢复时的属主或权限。
   - [\_\_init\_\_.py](operations/__init__.py) — 部署、存储代次与插件维护的预检、备份、恢复和受控切换命令。
   - [application\_maintenance.py](operations/application_maintenance.py) — 生产容器应用的 root PostgreSQL 维护代理；固定配置不交给受限业务工作器。
   - [application\_schema.py](operations/application_schema.py) — 按职责读取应用 PostgreSQL 的安装结构、版本及 DDL 指纹。
@@ -669,7 +682,11 @@ ClamAV 固定库身份及扫描证明时效、实时授权、构建身份与评�
   - [sync\_identity.py](release/sync_identity.py) — 读取 `release/current.json`，以 `--check` 比对或用 `--write` 原子更新已登记派生文件。
   - [sync\_runtime\_configuration\_deployment.py](release/sync_runtime_configuration_deployment.py) — 从 Settings 生成标准库可读的部署默认值与现场配置披露投影。
   - [toolchain\_identity.py](release/toolchain_identity.py) — 为 `sync_identity` 渲染工具链元数据，并以只读 CLI 导出清单中的工具链 JSON。
+  - [workbench\_ci.sh](release/workbench_ci.sh) — 仅由工作台发行工作流调用。每个阶段使用独立的 GitHub 托管运行器。
+  - [workbench\_compose\_images.py](release/workbench_compose_images.py) — 从同一干净提交构建 Linux amd64 单机 Compose 工作台与初始化镜像。
+  - [workbench\_draft.sh](release/workbench_draft.sh) — 由 workbench\_ci.sh 的 publish 分支加载。按产品标签查找唯一草稿，上传中断只补缺件。
   - [workbench\_package.py](release/workbench_package.py) — 从锁定的 Linux 工具、源码与工作台清单生成单机标准包的文件树。
+  - [workbench\_release.py](release/workbench_release.py) — 离线核对工作台的最终 OCI 内容，并生成或复核同一批次的公开附件。
 - **[testing/](testing)**
   - [\_\_init\_\_.py](testing/__init__.py) — 只用于测试的独立进程入口。
   - [mcp\_fixture.py](testing/mcp_fixture.py) — 独立 MCP 合成服务；仅返回只读合成数据，不连接其他业务系统。

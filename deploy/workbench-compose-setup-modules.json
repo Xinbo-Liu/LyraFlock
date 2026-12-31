@@ -1,0 +1,6 @@
+{
+  "version": 2,
+  "entry_modules": [
+    "scripts.operations.workbench_compose.setup"
+  ]
+}

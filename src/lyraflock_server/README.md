@@ -40,6 +40,8 @@
   - [model\_verification.py](oci/model_verification.py) — 在工作台自身的网络与职责凭据下核验模型协议和受影响的已受理任务。
   - [operations.py](oci/operations.py) — 以原操作号接续本实例资料任务。接收回执和数据库业务结果各自保有自己的身份。
   - [ports.py](oci/ports.py) — 工作台 Web 进程只通过实例内的角色套接字读取日志、交接资料和接续操作。
+  - [standalone.py](oci/standalone.py) — 单机容器工作台与本机健康检查入口。运行进程不接触建库凭据或 Docker 引擎。
+  - [standalone\_model.py](oci/standalone_model.py) — 单机容器的只读模型候选、脱敏回执与低权限首次登记。安装进程只调用本地编译。
   - [task\_authority.py](oci/task_authority.py) — 按工作台身份读取原操作、请求和当前账号权限。只返回派发需要的有限字段。
   - [task\_executor.py](oci/task_executor.py) — 以知识库的控制命令、隔离任务和独立观察器执行本实例已受理的动作。
   - [task\_installation.py](oci/task_installation.py) — 从本实例的安装回执、离线构建记录和本机 OCI 引擎解析资料执行能力。
@@ -52,6 +54,7 @@
 - [health.py](health.py) — 仅向同一网络命名空间的回环探针提供存活和就绪快照。
 - [import\_publication.py](import_publication.py) — 核对单个上传的原字节、数据库租约及目标归属，封存为不可变导入包。
 - [import\_queue.py](import_queue.py) — 推进已完成交接准备的工作台批量上传，复用原操作身份、后台单元和阶段记录。
+- [local\_runtime.py](local_runtime.py) — 单机包和单机容器共享的进程诊断与运行凭据路径映射。
 - [material\_reader.py](material_reader.py) — 投影已授权材料的读取请求，并核对预览、切片与评测分段的响应。
 - [model\_configuration.py](model_configuration.py) — 在已选实例内执行模型配置用例；不启动模型客户端或重新加载应用服务。
 - [operation\_dispatch.py](operation_dispatch.py) — 按知识控制计划唤醒和观察任务。传输只交付单个动作，不解释业务状态。
@@ -60,6 +63,8 @@
 - [publication\_maintenance.py](publication_maintenance.py) — 在同一维护周期推进空间发布和工作台上传，适配原账户权限复核与宿主唤醒。
 - [runtime\_settings.py](runtime_settings.py) — 核对工作台的运行凭据与存储代次，再从正式配置创建应用计划。
 - [runtime\_storage.py](runtime_storage.py) — Web 角色的 PostgreSQL 连接池、实例绑定校验和存储生命周期。
+- [standalone\_config.py](standalone_config.py) — 单机容器安装方与工作台共同核验的安装回执和 HTTPS 站点身份。
+- [standalone\_model.py](standalone_model.py) — 原生工作台和单机容器共享的文本服务输入与单地址授权，编译期间不访问网络。
 - [upload\_erasure.py](upload_erasure.py) — 两种工作台安装按同一治理义务清退上传表、暂存文件及导入副本。
 - [workbench\_composition.py](workbench_composition.py) — 组合工作台的窄应用用例和诊断适配器；运行资源生命周期仍由统一宿主持有。
 - [workbench\_http.py](workbench_http.py) — 在统一宿主中组合 HTTP 生命周期、追踪和工作台路由。

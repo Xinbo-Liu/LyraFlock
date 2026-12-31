@@ -172,7 +172,7 @@ export function ChatModelsPage({ client, modelRef, modelPurpose, openModel, open
   const issue = status && deploymentIssues[status];
   return <PageLayout title="模型配置" className="chat-model-directory" headingRef={heading}
     actions={<div className="toolbar"><button className="control" disabled={busy} onClick={() => setRefresh(value => value + 1)}>刷新列表</button>
-      {directory && !accessDenied && <button className={issue || status === 'not_deployed' ? 'control' : 'control control--primary'}
+      {directory && !accessDenied && status !== 'not_deployed' && <button className={issue ? 'control' : 'control control--primary'}
         onClick={() => { setNotice(''); setRegistering('chat'); }}><Icon name="add" />注册模型</button>}</div>}>
     {error && <p className="error-banner" role="alert">{error}</p>}
     {notice && <p className="notice" role="status">{notice}</p>}
@@ -190,7 +190,17 @@ export function ChatModelsPage({ client, modelRef, modelPurpose, openModel, open
     </div>}
     {!accessDenied && directory && !directory.models.length && <section className="model-empty">
       <h2>尚未登记对话模型</h2>
-      {status === 'not_deployed' && <p>单机包请在服务器停止实例后执行 <code>./lyfk instance model</code> 接入聊天服务。受管站点请先配置推理服务。</p>}
+      {status === 'not_deployed' && <>
+        <p>此站点尚未开放网页注册。使用 Docker 单机版时，请部署管理员确认没有在途任务，在安装目录依次执行</p>
+        <ol>
+          <li><code>docker compose stop web</code></li>
+          <li><code>docker compose run --rm setup model</code>，按提示授权一个 HTTPS 文本服务。</li>
+          <li><code>docker compose up -d --wait</code>，启动时会发送一次测试请求。</li>
+          <li><code>docker compose run --rm --no-deps setup status</code>，查看验证结果。</li>
+        </ol>
+        <p>验证失败时请重复以上步骤，在第二步的命令末尾加 <code>--replace-pending</code> 修正未生效的配置。</p>
+        <p>原生单机包请在服务器停止实例后执行 <code>./lyfk instance model</code>。受管站点请先配置推理服务。</p>
+      </>}
       {!issue && status !== 'not_deployed' && <p>在“注册模型”中查看可用的推理服务。</p>}
     </section>}
     {!accessDenied && Boolean(directory?.models.length) && <ul className="chat-model-grid" aria-label="对话模型">

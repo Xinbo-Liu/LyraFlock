@@ -388,6 +388,7 @@ CI 检查点只保留跳过状态。一端的 skip 不证明另一端已经执�
     - [test\_runtime\_entry\_paths.py](unit/business_workbench/test_runtime_entry_paths.py) — 本地业务工作台 Python 入口的物理路径归属测试。
     - [test\_runtime\_mounts.py](unit/business_workbench/test_runtime_mounts.py) — 任务恢复账本的运行路径必须绑定到可跨停服保留的受管目录。
     - [test\_session\_storage.py](unit/business_workbench/test_session_storage.py) — 工作台会话持久化与恢复校验使用登录时实际生成的凭据格式。
+    - [test\_standalone\_server.py](unit/business_workbench/test_standalone_server.py) — 单机容器的安装绑定、运行凭据、地址漂移、HTTPS 启动与探针测试，不连接外部服务。
     - [test\_storage\_time.py](unit/business_workbench/test_storage_time.py) — 工作台对外float秒与PG整数UTC微秒之间采用明确的十进制半偶数舍入。
     - [test\_task\_rerun\_materials.py](unit/business_workbench/test_task_rerun_materials.py) — 验证“编辑后重新发送”仅从当前会话的原任务读取附件和资料范围。
     - [test\_upload\_accepted\_replay\_access.py](unit/business_workbench/test_upload_accepted_replay_access.py) — 上传提交与已受理重放均核对当前空间；端口替身覆盖 HTTP 决策，不模拟 PostgreSQL 受理。
@@ -465,7 +466,9 @@ CI 检查点只保留跳过状态。一端的 skip 不证明另一端已经执�
       - [test\_project\_runtime\_tools.py](unit/deployment/artifacts/test_project_runtime_tools.py) — 离线工具必须由完整 OCI 链证明，缺件和损坏不能触发联网替换。
       - [test\_source\_asset\_cli.py](unit/deployment/artifacts/test_source_asset_cli.py) — 源码资产命令的用途选择、缓存身份、离线准备与指定程序执行。
       - [test\_system\_package\_inputs.py](unit/deployment/artifacts/test_system_package_inputs.py) — 系统包构建输入必须完整验真；损坏、额外成员或锁外路径不能进入安装阶段。
+      - [test\_workbench\_compose\_images.py](unit/deployment/artifacts/test_workbench_compose_images.py) — 单机容器构建输入、双目标和离线边界。
       - [test\_workbench\_ports.py](unit/deployment/artifacts/test_workbench_ports.py) — 工作台端口隔离和构建入口的约束。
+      - [test\_workbench\_release.py](unit/deployment/artifacts/test_workbench_release.py) — 公开单机发行的仓库摘要、可重复核对、附件及权限边界。
     - [\_\_init\_\_.py](unit/deployment/__init__.py) — 部署控制面单元测试。
     - [\_instance\_test\_support.py](unit/deployment/_instance_test_support.py) — 安装和宿主边界测试共用显式工作台登记，避免以目录猜测端点。
     - [conftest.py](unit/deployment/conftest.py) — 部署测试使用的临时节点身份。
@@ -515,6 +518,11 @@ CI 检查点只保留跳过状态。一端的 skip 不证明另一端已经执�
     - [test\_protected\_instances.py](unit/deployment/test_protected_instances.py) — 验证同机保护声明的严格语义、双向目录隔离与冻结摘要，不接触真实部署资源。
     - [test\_runtime\_image\_build\_api.py](unit/deployment/test_runtime_image_build_api.py) — 验证部署角色镜像的构建输入、身份、启动模块和验收记录。
     - [test\_runtime\_module\_authorization.py](unit/deployment/test_runtime_module_authorization.py) — 验证当前运行模块的静态闭包、入口授权与角色隔离。
+    - [test\_standalone\_database.py](unit/deployment/test_standalone_database.py) — 单机容器角色分配、TLS 绑定、已有实例重试及管理员保护的离线用例。
+    - [test\_standalone\_maintenance.py](unit/deployment/test_standalone_maintenance.py) — 单机停机维护的端口切换、证书续签与断点恢复。复用首装测试的实例卷与真实回执。
+    - [test\_standalone\_model.py](unit/deployment/test_standalone_model.py) — 单机容器的模型授权、私密投影与首次登记，测试不连接真实服务或数据库。
+    - [test\_standalone\_recovery.py](unit/deployment/test_standalone_recovery.py) — 单机停机备份与空卷迁移。离线验证真实加密归档、证书、角色投影及两类治理账本。
+    - [test\_standalone\_setup.py](unit/deployment/test_standalone_setup.py) — 单机容器安装向导的输入、实例归属、首管创建与中断恢复，不启动 Docker 或数据库。
     - [test\_standard\_package.py](unit/deployment/test_standard_package.py) — 标准包身份、纯输入边界与安装路径投影的行为验证。
     - [test\_workbench\_journal.py](unit/deployment/test_workbench_journal.py) — 工作台 journal 的目标选择、事件来源和脱敏行为。
     - [test\_workbench\_package.py](unit/deployment/test_workbench_package.py) — 核对单机包的可选模型、网络授权、显式空配置与离线入门材料。

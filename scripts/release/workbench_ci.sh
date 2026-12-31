@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# 仅由工作台发行工作流调用。每个阶段使用独立的 GitHub 托管运行器。
+set -euo pipefail
+umask 077
+run=${RUNNER_TEMP:?}
+batch=$run/batch
+files=$batch/files
+assets=$run/workbench-assets
+repo=${GITHUB_REPOSITORY:?}
+commit=${GITHUB_SHA:?}
+tag=v$(jq -er .release_version release/current.json)
+lock=release/supply-chain.lock.json
+export DOCKER_CONFIG="$run/workbench-docker"
+mkdir -p "$DOCKER_CONFIG"
+
+check_tag() {
+    [[ "$repo" == Xinbo-Liu/LyraFlock && "$GITHUB_REF" == "refs/tags/$tag" ]]
+    [[ "$(gh api "repos/$repo/commits/$tag" --jq .sha)" == "$commit" ]]
+}
+
+materials() {
+    /usr/bin/python3 -B -m scripts.release.workbench_release "$1" "$batch" --tag "$tag" --commit "$commit"
+}
+
+check_files() {
+    [[ "$CHECKSUMS" =~ ^[a-f0-9]{64}$ ]]
+    (cd "$files"; echo "$CHECKSUMS  SHA256SUMS" | sha256sum -c -; sha256sum --strict -c SHA256SUMS)
+    # 下载或转交时只允许清单原件、清单列出的文件和可选的签名证明。
+    (
+        cd "$files"
+        shopt -s dotglob
+        local members=(*) file expected
+        expected=$(wc -l < SHA256SUMS)
+        if [[ -f SHA256SUMS.jsonl ]]; then expected=$((expected + 1)); fi
+        [[ "${#members[@]}" -eq $((expected + 1)) ]]
+        for file in "${members[@]}"; do [[ -f "$file" && ! -L "$file" ]]; done
+    )
+}
+
+verify_signature() {
+    gh attestation verify "$files/SHA256SUMS" --bundle "$files/SHA256SUMS.jsonl" \
+        --repo "$repo" --signer-workflow "$repo/.github/workflows/release-workbench.yml" \
+        --source-digest "$commit" --source-ref "refs/tags/$tag" --deny-self-hosted-runners
+}
+
+alpine_input() {
+    # 原仓会轮换历史包。只为当前已锁定的 musl-utils 原件提供同路径、同摘要的镜像站。
+    local row url path digest size host
+    row=$(jq -er '.profiles.alpine.files[] | select(.path | startswith("main/x86_64/musl-utils-"))' \
+        deploy/system-packages.lock.json)
+    path=$(jq -er .path <<< "$row")
+    url=$(jq -er .url <<< "$row")
+    size=$(jq -er .size_bytes <<< "$row")
+    digest=$(jq -er .sha256 <<< "$row")
+    [[ "$path" =~ ^main/x86_64/musl-utils-[0-9.]+-r[0-9]+\.apk$ ]]
+    [[ "$url" == https://dl-cdn.alpinelinux.org/alpine/v*/"$path" ]]
+    mkdir -p "$run/alpine/main/x86_64"
+    for host in dl-cdn.alpinelinux.org mirrors.huaweicloud.com mirrors.aliyun.com; do
+        if curl --proto '=https' -fsSL --max-time 40 --max-filesize "$size" \
+                "https://$host/${url#https://dl-cdn.alpinelinux.org/}" -o "$run/input.apk" &&
+            [[ "$(stat -c %s "$run/input.apk")" == "$size" ]] &&
+            echo "$digest  $run/input.apk" | sha256sum --strict -c -; then
+            mv "$run/input.apk" "$run/alpine/$path"
+            return 0
+        fi
+    done
+    echo "Missing pinned Alpine input: $path" >&2
+    return 1
+}
+
+build() {
+    mkdir -p "$files" "$batch/review" "$DOCKER_CONFIG/cli-plugins"
+    local modules=(--module backend/build --module frontend/workbench --module toolchain/buildx)
+    alpine_input
+    /usr/bin/python3 -B -m scripts.assets prepare --asset-root "$assets" "${modules[@]}" \
+        --source-group "backend/system-packages=$run/alpine" --allow-download
+    /usr/bin/python3 -B -m scripts.assets exec --asset-root "$assets" --module frontend/workbench -- \
+        bash -ec 'cd frontend; npm ci --offline --ignore-scripts --no-audit --no-fund; npm run build'
+    /usr/bin/python3 -B -m scripts.assets exec --asset-root "$assets" --module toolchain/buildx -- \
+        bash -ec 'install -m 755 "$(command -v docker-buildx)" "$DOCKER_CONFIG/cli-plugins/docker-buildx"'
+    local builder="workbench-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+    docker buildx create --name "$builder" --driver docker-container \
+        --driver-opt "image=$(jq -er .deployment_tools.buildkit_image "$lock")"
+    trap 'docker buildx rm "workbench-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"' EXIT
+    /usr/bin/python3 -B -m scripts.release.workbench_compose_images --source-commit "$commit" \
+        --builder "$builder" --asset-root "$assets" --tag "$tag" --oci-output "$batch/images"
+    local pg role
+    pg=$(jq -er .container_images.application_postgres "$lock")
+    docker pull --platform linux/amd64 "$pg"
+    docker run --rm --network none --entrypoint postgres "$pg" --version | grep -E 'PostgreSQL\) 18[.]'
+    for role in setup workbench postgres; do
+        local scan=(--input "$batch/images/$role")
+        if [[ "$role" == postgres ]]; then scan=("$pg"); fi
+        trivy image --quiet --scanners secret --exit-code 1 --format json --output "$run/$role.secrets" "${scan[@]}"
+        trivy image --quiet --scanners vuln --format json --output "$batch/review/$role.json" "${scan[@]}"
+        trivy image --quiet --format cyclonedx --output "$files/$role.cdx.json" "${scan[@]}"
+    done
+    git archive --format=tar.gz --prefix="lyraflock-$tag/" -o "$files/source.tar.gz" "$commit"
+    local sum
+    sum=$(materials freeze)
+    tar -C "$run" -cf "$run/workbench.tar" batch
+    {
+        echo "batch=workbench-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        echo "checksums=$sum"
+        echo "archive=$(sha256sum "$run/workbench.tar" | cut -d' ' -f1)"
+    } >> "$GITHUB_OUTPUT"
+    echo "Candidate $tag, commit $commit, SHA256SUMS digest $sum" >> "$GITHUB_STEP_SUMMARY"
+}
+
+registry() {
+    check_tag
+    gh run download "$GITHUB_RUN_ID" -n "$BATCH" -D "$run/input"
+    (cd "$run/input"; echo "$ARCHIVE  workbench.tar" | sha256sum --strict -c -)
+    tar -C "$run" -xf "$run/input/workbench.tar"
+    materials verify
+    check_files
+    /usr/bin/python3 -B -m scripts.assets prepare --asset-root "$assets" --module toolchain/oras --allow-download
+    local oras=(/usr/bin/python3 -B -m scripts.assets exec --asset-root "$assets" --module toolchain/oras -- oras)
+    printf '%s' "$GH_TOKEN" | "${oras[@]}" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+    local role ref path digest token code
+    for role in workbench setup; do
+        ref=$(jq -er --arg role "$role" '.images[$role].reference' "$files/release-manifest.json")
+        digest=${ref##*@}
+        path=${ref%@*}
+        path=${path#ghcr.io/}
+        # 只有明确的仓库/清单不存在才首次写入。鉴权、网络及摘要错误均不得重标。
+        token=$(curl --proto '=https' -fsS -u "$GITHUB_ACTOR:$GH_TOKEN" \
+            "https://ghcr.io/token?service=ghcr.io&scope=repository:$path:pull,push" | jq -er .token)
+        echo "::add-mask::$token"
+        code=$(curl --proto '=https' -sS -o "$run/manifest" -w '%{http_code}' \
+            -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+            "https://ghcr.io/v2/$path/manifests/$tag")
+        case "$code" in
+            200) [[ "sha256:$(sha256sum "$run/manifest" | cut -d' ' -f1)" == "$digest" ]] ;;
+            404)
+                jq -e '.errors[0].code | . == "MANIFEST_UNKNOWN" or . == "NAME_UNKNOWN"' "$run/manifest"
+                "${oras[@]}" cp --from-oci-layout "$batch/images/$role@$digest" "ghcr.io/$path:$tag"
+                ;;
+            *) echo "GHCR manifest query failed ($code)" >&2; exit 1 ;;
+        esac
+        "${oras[@]}" manifest fetch --descriptor "ghcr.io/$path:$tag" | jq -e --arg d "$digest" '.digest == $d'
+    done
+    echo "files=attachments-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+}
+
+smoke() {
+    check_files
+    unset GH_TOKEN GITHUB_TOKEN DOCKER_AUTH_CONFIG
+    local project="workbench-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+    local compose=(docker compose -f "$files/compose.yaml" -p "$project")
+    "${compose[@]}" --profile '*' config --format json > "$batch/config.json"
+    materials config
+    local role ref expected
+    for role in setup workbench postgres; do
+        ref=$(jq -er --arg role "$role" '.images[$role].reference' "$files/release-manifest.json")
+        docker pull --platform linux/amd64 "$ref"
+        if [[ "$role" != postgres ]]; then
+            expected=$(jq -er --arg role "$role" '.images[$role].config' "$files/release-manifest.json")
+            [[ "$(docker image inspect --format '{{.Id}}' "$ref")" == "$expected" ]]
+        fi
+    done
+    trap 'docker compose -p "workbench-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -f "$files/compose.yaml" --profile "*" down -v' EXIT
+    local password
+    password=$(openssl rand -hex 32)
+    printf '%s\n' "$password" | "${compose[@]}" run --rm -T setup --password-stdin
+    "${compose[@]}" up -d --wait --wait-timeout 240
+    "${compose[@]}" exec -T web cat /run/lyraflock/site.crt > "$run/site.crt"
+    printf '{"username":"admin","password":"%s"}' "$password" | \
+        curl --cacert "$run/site.crt" -fsS -H 'Origin: https://127.0.0.1:8443' \
+        -H 'Content-Type: application/json' --data-binary @- \
+        https://127.0.0.1:8443/business-workbench-api/v1/account/login | jq -e '(.csrf_token | length) > 0'
+}
+
+case "$1" in
+    identity)
+        [[ "$(git rev-parse HEAD)" == "$commit" ]]
+        /usr/bin/python3 -B -m scripts.release.supply_chain --check
+        if [[ "$PUBLISH" == true ]]; then
+            [[ "$PUBLIC" == true && "$PROTECTED" == true && "$repo" == Xinbo-Liu/LyraFlock ]]
+            [[ "$GITHUB_REF" == "refs/tags/$tag" ]]
+        fi
+        ;;
+    build) build ;;
+    push) registry ;;
+    smoke) smoke ;;
+    seal)
+        check_files
+        cp "$BUNDLE" "$files/SHA256SUMS.jsonl"
+        verify_signature
+        echo "signed=signed-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+        echo "bundle=$(sha256sum "$files/SHA256SUMS.jsonl" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        echo "Confirm 230 acceptance of SHA256SUMS digest $CHECKSUMS" >> "$GITHUB_STEP_SUMMARY"
+        ;;
+    publish)
+        [[ -n "$ACCEPTED" && "$ACCEPTED" == "$CHECKSUMS" ]]
+        check_tag
+        gh run download "$GITHUB_RUN_ID" -n "$SIGNED" -D "$files"
+        check_files
+        verify_signature
+        source scripts/release/workbench_draft.sh
+        ;;
+    public-check)
+        mkdir -p "$files"
+        url="https://github.com/$repo/releases/download/$tag"
+        fetch() { curl --proto '=https' -fsSL --retry 3 "$url/$1" -o "$files/$1"; }
+        fetch SHA256SUMS
+        fetch SHA256SUMS.jsonl
+        (cd "$files"; echo "$CHECKSUMS  SHA256SUMS" | sha256sum --strict -c -
+         echo "$BUNDLE_HASH  SHA256SUMS.jsonl" | sha256sum --strict -c -)
+        while read -r hash name; do
+            [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]+$ && "$hash" =~ ^[a-f0-9]{64}$ ]]
+            fetch "$name"
+        done < "$files/SHA256SUMS"
+        smoke
+        ;;
+    *) exit 2 ;;
+esac

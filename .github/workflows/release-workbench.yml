@@ -1,0 +1,152 @@
+# 构建单机工作台镜像，按受保护标签核验签名、匿名安装和正式发行附件。
+name: workbench-release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        description: 允许将受保护产品标签的候选上传 GHCR，签名验收通过后发布
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: workbench-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONPATH: src
+  PYTHONDONTWRITEBYTECODE: "1"
+  CI_SCRIPT: scripts/release/workbench_ci.sh
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    outputs:
+      batch: ${{ steps.build.outputs.batch }}
+      archive: ${{ steps.build.outputs.archive }}
+      checksums: ${{ steps.build.outputs.checksums }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check release identity and protected tag
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          PUBLIC: ${{ github.event.repository.visibility == 'public' }}
+          PROTECTED: ${{ github.ref_protected }}
+        run: bash "$CI_SCRIPT" identity
+      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
+        with:
+          version: v0.70.0
+          cache: false
+      - id: build
+        name: Build and inspect the two OCI layouts once
+        run: bash "$CI_SCRIPT" build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.build.outputs.batch }}
+          path: ${{ runner.temp }}/workbench.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  registry:
+    if: inputs.publish && github.repository == 'Xinbo-Liu/LyraFlock' && github.ref_protected && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: workbench-packages
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    outputs:
+      files: ${{ steps.push.outputs.files }}
+    steps:
+      - *checkout
+      - id: push
+        name: Verify and upload the reviewed manifests without rebuilding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BATCH: ${{ needs.build.outputs.batch }}
+          ARCHIVE: ${{ needs.build.outputs.archive }}
+          CHECKSUMS: ${{ needs.build.outputs.checksums }}
+        run: bash "$CI_SCRIPT" push
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.push.outputs.files }}
+          path: ${{ runner.temp }}/batch/files
+          if-no-files-found: error
+
+  verify:
+    needs: [build, registry]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      attestations: write
+      id-token: write
+    outputs:
+      signed: ${{ steps.seal.outputs.signed }}
+      bundle: ${{ steps.seal.outputs.bundle }}
+    env:
+      CHECKSUMS: ${{ needs.build.outputs.checksums }}
+    steps:
+      - *checkout
+      - name: Download only the release attachments
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILES: ${{ needs.registry.outputs.files }}
+        run: gh run download "$GITHUB_RUN_ID" -n "$FILES" -D "$RUNNER_TEMP/batch/files"
+      - name: Anonymous digest pulls, clean install and HTTPS login
+        run: bash "$CI_SCRIPT" smoke
+      - id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ runner.temp }}/batch/files/SHA256SUMS
+      - id: seal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: bash "$CI_SCRIPT" seal
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.seal.outputs.signed }}
+          path: ${{ runner.temp }}/batch/files
+          if-no-files-found: error
+
+  publish:
+    needs: [build, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: workbench-release
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    steps:
+      - *checkout
+      - name: Require acceptance of these exact bytes and verify the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ needs.verify.outputs.signed }}
+          CHECKSUMS: ${{ needs.build.outputs.checksums }}
+          ACCEPTED: ${{ secrets.WORKBENCH_ACCEPTED_SHA256 }}
+        run: bash "$CI_SCRIPT" publish
+
+  public-check:
+    needs: [build, verify, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CHECKSUMS: ${{ needs.build.outputs.checksums }}
+      BUNDLE_HASH: ${{ needs.verify.outputs.bundle }}
+    steps:
+      - *checkout
+      - name: Download and install from the public version URL without credentials
+        run: bash "$CI_SCRIPT" public-check

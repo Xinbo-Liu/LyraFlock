@@ -1,0 +1,18 @@
+# 前端和初始化脚本均使用已核验的独立构建上下文。
+**
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!PACKAGE.md
+!pyproject.toml
+!uv.lock
+!deploy/
+!deploy/install_system_packages.py
+!deploy/system-packages.lock.json
+!scripts/
+!scripts/operations/
+!scripts/operations/workbench_compose/
+!scripts/operations/workbench_compose/guard.sh
+!src/
+!src/**
+**/__pycache__
+**/*.pyc
