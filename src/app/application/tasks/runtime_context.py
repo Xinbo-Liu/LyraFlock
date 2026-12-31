@@ -225,8 +225,8 @@ def _preparation_guidance(
                         "位置只采用同一画面有定位依据的条目，不自行推断。仍需辨认时可继续读取。")
     elif parameters.tables:
         guidance.append("按表格作答用 task.prepare_answer 的 rows 声明 citation_id 和 cells。"
-                        "按对象分别核对所问字段、比较范围和排除项。cells 只选同一行内能确认对象、限定条件"
-                        "和所问结果的数据格地址。表头由系统按列回读，不填表头地址，不列出用户排除的值。"
+                        "每个对象单独选行，cells 必须同时包含本行的对象标识格和所问值的数据格，必要时附本行限定条件格。"
+                        "比较时选齐各项，排除项不选。系统自动回读表头，不填表头地址。"
                         "不附正文。缺少依据时补读或说明限制，口径不明时请用户确认。")
     elif no_evidence:
         guidance.append("信息充分时调用 task.prepare_answer 确认交付。可同次写完整正文并设 body_complete=true，"

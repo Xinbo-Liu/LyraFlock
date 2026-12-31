@@ -222,7 +222,7 @@ async def test_agent_can_select_only_the_requested_column(title: str, question: 
         "A2 · 编号", "A7 · YS-51", "C2 · 采样时长（秒）", "C7 · 18",
     ]
     assert "[^1]" in task.result.text and "B7" not in task.result.text and "25" not in task.result.text
-    assert any("按对象" in m.content_text and "排除" in m.content_text for m in model.requests[1].messages)
+    assert any("对象标识格" in m.content_text and "排除" in m.content_text for m in model.requests[1].messages)
 
 
 @pytest.mark.anyio
