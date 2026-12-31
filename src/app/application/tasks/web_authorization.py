@@ -79,7 +79,8 @@ class WebTaskStore(Protocol):
     async def web_decide(
         self, owner: TaskOwner, task_ref: str, *, request_key: str, grant_ref: str,
         review_ref: str, expected_web_revision: int, round_number: int, policy_ref: str,
-        site_ref: str | None, queries: tuple[str, ...] | None, expected_revision: int | None = None,
+        site_ref: str | None, queries: tuple[str, ...] | None, approval_available: bool,
+        expected_revision: int | None = None,
     ) -> TaskRun | None: ...
 
     async def web_stop(self, owner: TaskOwner, task_ref: str, *, request_key: str, grant_ref: str) -> WebGrant: ...

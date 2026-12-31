@@ -7,7 +7,14 @@ from uuid import uuid4
 
 from pydantic import JsonValue
 
-from agent_contracts.plugins.web import WEB_AUTO_SCOPE, WEB_PROVIDER, WEB_SCOPE, WEB_TOOL_REF, WebDeployment
+from agent_contracts.plugins.web import (
+    WEB_AUTO_SCOPE,
+    WEB_PROVIDER,
+    WEB_SCOPE,
+    WEB_TOOL_REF,
+    WebDeployment,
+    web_site_conflicts,
+)
 from app.application.tasks.errors import (
     TaskAuthorizationDenied,
     TaskAuthorizationUnavailable,
@@ -75,7 +82,7 @@ class WebControl:
             notice="搜索服务商可能留存查询，关闭页面不会停止任务。",
         )
 
-    async def freeze(self, metadata: dict[str, JsonValue]) -> None:
+    async def freeze(self, metadata: dict[str, JsonValue], *, goal: str) -> None:
         """原键回放之后才冻结选择。目录捕获还会核对智能体、工具叶和作用域。"""
         raw = metadata.pop("web_choice", None)
         if "web_selection_v1" in metadata:
@@ -94,6 +101,8 @@ class WebControl:
         ) if choice.site_ref is None or choice.site_ref in policy.deployment.sites else None
         if selection is None or not policy.matches(selection):
             raise TaskConflict("web_policy_changed")
+        if web_site_conflicts(goal, selection.host):
+            raise TaskConflict("web_site_conflict")
         metadata["web_selection_v1"] = selection.model_dump(mode="json")
 
     async def command(self, owner: TaskOwner, task_ref: str, context: TrustedContext,
@@ -115,16 +124,16 @@ class WebControl:
                 raise
             return _project(task_ref, grant, None, False)
         choice = grant.selection
-        effective = await self.capabilities(context) if grant.phase == "review" else None
+        check_approval = request is None or isinstance(request, WebDecision) and request.action == "approve"
+        effective = await self.capabilities(context) if grant.phase == "review" and check_approval else None
         identity = run.origin.identity
         available = (effective is not None and effective.policy_ref == choice.policy_ref
                      and identity is not None and identity.get("permission_epoch") == context.permission_epoch)
         if isinstance(request, WebDecision):
-            if request.action == "approve" and not available and grant.decision_key != request.idempotency_key_ref:
-                raise TaskConflict("web_policy_changed")
             queued = await store.web_decide(
                 owner, task_ref, request_key=request.idempotency_key_ref, grant_ref=request.grant_ref,
-                review_ref=request.approval_ref, expected_web_revision=request.expected_web_revision,
+                approval_available=available, review_ref=request.approval_ref,
+                expected_web_revision=request.expected_web_revision,
                 round_number=request.round_number, policy_ref=request.policy_ref, site_ref=request.site_ref,
                 queries=None if request.queries is None else tuple(request.queries),
                 expected_revision=request.expected_revision,

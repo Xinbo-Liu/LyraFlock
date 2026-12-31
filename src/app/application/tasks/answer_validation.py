@@ -374,7 +374,8 @@ async def validate_task_answer(
             message="正文文件名与所引表格不符。请逐条核对文件名和脚注，移除没有对应原文的陈述。"),)
     rows = read_rows(observations)
     calculated_refs = {ref for calculation in adopted_calculations for ref in calculation.citation_ids}
-    if issue := visual_issue(decision, visual_readings(observations)):
+    readings = visual_readings(observations)
+    if issue := visual_issue(decision, readings):
         return None, (issue,)
     issue, table_gap = review_table(decision, rows, statements, calculated_refs)
     if issue:
@@ -450,18 +451,22 @@ async def validate_task_answer(
         attachments = {c.citation_id for item in observations if item.tool_ref == "attachment.read"
                        for c in item.citations}
         local_only = web.local and local
+        visual_gap = local_only and partial_reason == "visual_incomplete"
         report = web_report(web, observations, citations, decision.direct_quotes,
             missing_knowledge=knowledge_required and not knowledge_citation_ids.intersection(
                 selected if local_only else quoted),
             missing_attachments=bool(attachment_refs) and not attachments.intersection(
                 selected if local_only else quoted),
-            has_limitations=bool(declared_limits) and not gap, table=table or table_notice, local_evidence=local)
+            has_limitations=bool(declared_limits) and not gap, table=table or table_notice, local_evidence=local,
+            visual_gap=visual_gap)
         if isinstance(report, TaskValidationIssue):
             return None, (report,)
         note, incomplete = report
         if incomplete:
             partial_reason = partial_reason or "evidence_incomplete"
-        if not (table or (local_only and not incomplete)):
+        # 本地视觉正文已由 visual_issue 逐行核过，图片未完全读清时仍保留可复核的原图条目。
+        local_visual = visual_gap and not adopted_calculations and any(ref in readings for ref in selected)
+        if not (table or (local_only and not partial_reason) or local_visual):
             selected = tuple(ref for ref in selected if ref in quoted)
             adopted_sources = tuple(citations[ref] for ref in selected)
             decision = replace(decision, calculations=(), citation_ids=selected)

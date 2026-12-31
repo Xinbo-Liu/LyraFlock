@@ -155,7 +155,7 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
   const canAmend = currentTarget && currentTarget.reason_code !== 'web_review_required' && currentTarget.actions?.includes('amend');
   const defaultIntent: PendingMessage['interaction'] = canAmend && !draft?.originTaskRef
     ? { kind: 'amend_task', task_ref: currentTarget.task_ref, round_number: currentTarget.round_number } : newTarget;
-  const intent = draft?.intent ?? defaultIntent;
+  const intent = draft?.intent ?? (draft?.needsWebChoice ? newTarget : defaultIntent);
   const amending = intent.kind === 'amend_task';
   function chooseIntent(next: PendingMessage['interaction'], amendGoal?: string) {
     if (!selectedId) return;
@@ -244,7 +244,8 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
       draft?.files?.map(item => item.key), draft?.originTaskRef, draft?.selectedTaskRef]),
     access: textOnly || agent?.choice?.preview ? 'off' : agent?.choice ? agent.usage?.web_access ?? 'off' : 'auto',
     capabilities: bootstrap?.web, control: detail?.task_control, version: webVersion,
-    selectedTask: draft?.selectedTaskRef, disabled: knowledgeLocked || rerunLoading || Boolean(agent?.busy)
+    selectedTask: draft?.selectedTaskRef, disabled: knowledgeLocked || rerunLoading || Boolean(agent?.busy),
+    question: input, needsChoice: draft?.needsWebChoice, onToggle: needsWebChoice => editDraft(selectedId, { needsWebChoice })
   });
   useEffect(() => { if (visible) onKnowledgeLockChange?.(knowledgeLocked); }, [visible, knowledgeLocked, onKnowledgeLockChange]);
   function setInput(value: string) {
@@ -437,9 +438,9 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
     publishWorkbenchChange({ kind: 'tasks_changed', account: client.sessionAccount, conversationId });
   }
 
-  function newTaskIssue(hasFiles: boolean, sourcesReady: boolean, servicesReady: boolean,
-    useWeb = Boolean(webSelection.web)): ComposerIssue | undefined {
-    if (useWeb && webSelection.blocked) return { reason: webSelection.blocked, action: '检查网页检索', setting: 'tools' };
+  function newTaskIssue(hasFiles: boolean, sourcesReady: boolean, servicesReady: boolean, fromCard = false): ComposerIssue | undefined {
+    const useWeb = !fromCard && Boolean(webSelection.web);
+    if (!fromCard && webSelection.blocked) return { reason: webSelection.blocked, action: '检查网页检索', setting: 'tools' };
     if (chatIssue) return canConfigure && openConfiguration
       ? { reason: chatIssue, action: '模型配置', adjust: () => openConfiguration('models') }
       : { reason: chatIssue };
@@ -494,7 +495,7 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
         ? { ...newTaskInteraction(webVersion, draft), selected_task_ref: webSelection.target?.task_ref ?? undefined }
         : intent;
       if (!original && interaction.kind === 'new_task') {
-        const blocked = newTaskIssue(files.length > 0, knowledgeReadyRef.current, mcpReadyRef.current, Boolean(web));
+        const blocked = newTaskIssue(files.length > 0, knowledgeReadyRef.current, mcpReadyRef.current, fromCard);
         if (blocked) {
           if (fromCard && !issue) setError(blocked.reason);
           return;
@@ -514,7 +515,7 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
       }
       const submitted: PendingMessage = original ?? { conversationId, text: message, ...selection, files, fromCard,
         key: inputDraft ? messageDraftKey(inputDraft, selection) : newMessageKey() };
-      if (!fromCard) webSelection.clear();
+      if (!fromCard) webSelection.consume();
       return { submitted, inputDraft };
     });
   }
@@ -775,7 +776,7 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
             <button type="button" className="control control--quiet" onClick={cancelRerun}>取消</button>
           </div>}
           {!answering && <>
-            {(currentTarget || amending) && <div className="composer-notice chat-reading-column composer-intent">
+            {!draft?.needsWebChoice && (currentTarget || amending) && <div className="composer-notice chat-reading-column composer-intent">
               {amending && <span><strong>补充到当前任务</strong>{draft?.amendGoal ? ' · ' + draft.amendGoal
                 : currentTarget?.task_ref === intent.task_ref && ` · ${currentTarget.goal}`}</span>}
               {intent.kind === 'new_task' && intent.selected_task_ref && <span>发送后将结束所选任务并开始新问题。</span>}
@@ -815,8 +816,8 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
               {modelReadError && <p role="alert">{modelReadError}</p>}
             </>}
             toolSettings={open => <>{webSelection.settings}
-              <McpSelection key={selectedId} visible={open && !webSelection.web} client={client} allowedIds={allowedMcp} ids={selectedMcp.plugin_ids}
-              disabled={knowledgeLocked || rerunLoading || Boolean(webSelection.web)} preferences={mcpPreferences} usesDefaults={!draft?.mcp}
+              <McpSelection key={selectedId} visible={open && !draft?.needsWebChoice} client={client} allowedIds={allowedMcp} ids={selectedMcp.plugin_ids}
+              disabled={knowledgeLocked || rerunLoading || Boolean(draft?.needsWebChoice)} preferences={mcpPreferences} usesDefaults={!draft?.mcp}
               onConfigure={canConfigure && openConfiguration ? () => openConfiguration('mcp-tools') : undefined}
               onChange={chooseMcp} onUseNone={chooseNoMcp} onReady={reportMcpReadiness} /></>}
             knowledgeSettings={open => <>
@@ -847,7 +848,7 @@ export function ConversationPage({ client, bootstrap, visible, knowledge, setKno
                   interaction: intent.kind === 'new_task' ? intent : undefined },
                   onSaved: uploadQuestionSaved }} question={input} spaceRef={knowledge.space_ref ?? undefined}
                 disabled={filesDisabled || knowledgeLocked || rerunLoading} questionReady={mcpReady && agent?.ready !== false}
-                libraryAvailable={Boolean(!webSelection.web && !amending && bootstrap?.knowledge_configured)} onAdd={addFiles} />
+                libraryAvailable={Boolean(!draft?.needsWebChoice && !amending && bootstrap?.knowledge_configured)} onAdd={addFiles} />
               <button className="control control--primary send-button" aria-describedby={issue && !answering ? 'chat-send-issue' : undefined}
                 title={amending ? "发送补充" : "发送（Enter）"} disabled={bootstrap === null || (!input.trim() && !draft?.files?.length)
                 || (Boolean(issue) && !retryCommand)

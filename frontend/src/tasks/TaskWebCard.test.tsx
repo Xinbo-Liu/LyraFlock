@@ -74,6 +74,32 @@ it('跳过不携带原词或编辑词，并且不会额外调用普通继续', a
   expect(control).not.toHaveBeenCalled();
 });
 
+it.each(['not_written', null] as const)('批准发生冲突，只有明确未写入才能改为跳过，提交状态 %s', async submissionState => {
+  const send = vi.spyOn(client, 'decideTaskWeb').mockImplementationOnce(async () => {
+    current = { ...review, can_approve: false };
+    throw new BusinessWorkbenchApiError('策略已变化', 'TASK_CONFLICT', '', 409, {}, submissionState);
+  }).mockImplementationOnce(async (_ref, body) => {
+    current = { ...current, phase: 'closed', can_skip: false, can_stop: false, decision_key: body.idempotency_key_ref };
+    return current;
+  });
+  await render(); await click('确认并发送 2 条');
+  expect(host.querySelector('textarea')).toBeNull();
+  const original = send.mock.calls[0][1].idempotency_key_ref;
+  if (submissionState === 'not_written') {
+    expect(button('跳过并继续').disabled).toBe(false);
+    await click('跳过并继续');
+    expect(send.mock.calls[1][1]).toMatchObject({ action: 'skip' });
+    expect(send.mock.calls[1][1].idempotency_key_ref).not.toBe(original);
+  } else {
+    expect(button('跳过并继续').disabled).toBe(true);
+    current = { ...current, phase: 'approved', web_revision: 4, can_skip: false, decision_key: original };
+    await click('重新核对联网授权');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(button('跳过并继续')).toBeUndefined();
+  }
+  expect(sessionStorage.length).toBe(0);
+});
+
 it('决定回执丢失后即使重挂也不换键补批，允许独立停止和结束', async () => {
   const send = vi.spyOn(client, 'decideTaskWeb').mockRejectedValue(new TypeError('连接中断'));
   const stop = vi.spyOn(client, 'stopTaskWeb').mockImplementation(async (_ref, body) => {

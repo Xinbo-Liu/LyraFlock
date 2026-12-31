@@ -113,6 +113,8 @@ def test_web_delivery_rejects_forged_receipts(change: str) -> None:
 @pytest.mark.parametrize(("text", "quote", "truncated"), [
     ("非" + _FACT, _FACT, False), ("只适用于旧版本", "只适用于旧版本", True),
     ("[下载](https://example.com)。", "[下载](https://example.com)。", False),
+    ("本机~~不~~支持。", "本机~~不~~支持。", False),
+    ("本机支持 &#x31; 个。", "本机支持 &#x31; 个。", False),
 ])
 def test_web_delivery_rejects_half_sentence_and_active_markup(text: str, quote: str, truncated: bool) -> None:
     original, page = _read(text, truncated=truncated)
@@ -132,9 +134,95 @@ def test_missing_check_remains_visible_with_an_adopted_web_quote() -> None:
     _, _, _, _, run = asyncio.run(setup_run(ScriptModel()))
     run = run.model_copy(update={"metadata": {"web_selection_v1": _SELECTION.model_dump()}})
     verify_web_outcome(run, answer, observations)
+    hidden = replace(answer, outputs=(markdown_output(answer.text.split("\n\n")[0]),))
+    with pytest.raises(ValueError, match="web_missing_gap"):
+        verify_web_outcome(run, hidden, observations)
     forged = replace(answer, outputs=(markdown_output(answer.text + "\n\n肯定兼容。"),))
     with pytest.raises(ValueError, match="web_unverified_statement"):
         verify_web_outcome(run, forged, observations)
+
+
+def test_web_read_receipt_must_target_the_exact_model_body_path() -> None:
+    original, _ = _read()
+    page = result_evidence_page(original, data_path=("data", "pages"), start=0, limit=1,
+                                observation_ref="step_user")
+    assert page and page.citations
+    receipt = result_page_receipt(page)
+    answer, issues = asyncio.run(validate_task_answer(
+        _quote(receipt), observations=(original, receipt), is_root=True, web=_WEB))
+    assert not answer and issues[0].code == "web_quote_invalid"
+
+
+@pytest.mark.parametrize(("reason", "complete"), [
+    ("web_stopped", False), ("web_skipped", False), ("web_local_only", False),
+    ("web_stopped", True), ("web_finished", True),
+])
+def test_visual_replay_requires_local_scope_and_discloses_gap(reason: str, complete: bool) -> None:
+    """用户停止联网后仅交付附件已识别部分，恢复也须从原图回执重建。"""
+    from app.application.answers.visual_evidence import visual_body, visual_readings
+    from tests.unit.answers.test_visual_evidence import _receipt
+
+    event = _receipt()
+    if not complete:
+        event = replace(event, data={**event.data, "images": {"total": 3}})
+    citation, = event.citations
+    declaration = TaskFinish(answer=".", citation_ids=(citation.citation_id,))
+    decision = replace(declaration, answer=visual_body(declaration, visual_readings((event,))))
+    answer, issues = asyncio.run(validate_task_answer(
+        decision, observations=(event,), is_root=True, attachment_refs=(citation.source_ref,),
+        web=replace(_WEB, reason=reason)))
+    assert answer and not issues and citation.interpretation
+    _, _, _, _, run = asyncio.run(setup_run(ScriptModel()))
+    run = run.model_copy(update={"metadata": {"web_selection_v1": _SELECTION.model_dump()}})
+    verify_web_outcome(run, answer, (event,), reason=reason)
+    if reason == "web_finished":
+        assert not answer.citations and citation.interpretation not in answer.text and answer.partial_reason
+        return
+    assert answer.citations == event.citations and citation.interpretation in answer.text
+    assert answer.partial_reason == (None if complete else "visual_incomplete")
+    assert "停止后续网页检索" in answer.text
+    if not complete:
+        assert "图片中仍有内容未核实。" in answer.text
+        hidden = replace(answer, outputs=(markdown_output(answer.text.replace("图片中仍有内容未核实。", "")),))
+        with pytest.raises(ValueError):
+            verify_web_outcome(run, hidden, (event,), reason=reason)
+    changed = answer.text.replace(citation.interpretation, "未核实的位置。")
+    with pytest.raises(ValueError):
+        verify_web_outcome(run, replace(answer, outputs=(markdown_output(changed),)), (event,), reason=reason)
+    with pytest.raises(ValueError):
+        verify_web_outcome(run, answer, (replace(event, source_bindings=()),), reason=reason)
+    with pytest.raises(ValueError):
+        verify_web_outcome(run, answer, (event,), reason="web_finished")
+
+
+@pytest.mark.parametrize(("goal", "reason"), [
+    ("请查 YS-51 的高度。", "web_stopped"),
+    ("请查 YS-51 的读数。", None),
+])
+def test_web_table_replay_requires_the_original_cell_layout_and_gap(goal: str, reason: str | None) -> None:
+    from app.application.answers.citations import quote_body
+    from app.application.answers.table_evidence import TableSelection, selected_cells
+    from tests.unit.answers.test_table_evidence import _record
+
+    observations = (_record(),)
+    quotes = selected_cells((TableSelection("C1", ("A7", "C7")),), observations)
+    decision = TaskFinish(answer=quote_body(quotes), citation_ids=("C1",), direct_quotes=quotes)
+    answer, issues = asyncio.run(validate_task_answer(
+        decision, observations=observations, is_root=True, web=replace(_WEB, reason=reason), user_statements=(goal,)))
+    assert answer and not issues
+    _, _, _, _, run = asyncio.run(setup_run(ScriptModel()))
+    run = run.model_copy(update={"goal": goal, "metadata": {"web_selection_v1": _SELECTION.model_dump()}})
+    verify_web_outcome(run, answer, observations, reason=reason)
+    if reason:
+        assert not answer.partial_reason and "已按你的选择" in answer.text
+    else:
+        assert answer.partial_reason and TABLE_WEB_NOTICE in answer.text and "多列无法区分" in answer.text
+        hidden = replace(answer, outputs=(markdown_output(answer.text.replace(answer.limitations[0], "")),))
+        with pytest.raises(ValueError, match="web_missing_gap"):
+            verify_web_outcome(run, hidden, observations)
+    forged = replace(answer, outputs=(markdown_output("另加未经核实的结论。"),))
+    with pytest.raises(ValueError, match="web_unverified_statement"):
+        verify_web_outcome(run, forged, observations, reason=reason)
 
 
 def test_web_and_internal_statements_keep_separate_footnotes_and_knowledge_obligation() -> None:

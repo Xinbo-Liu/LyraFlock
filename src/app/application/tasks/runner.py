@@ -53,7 +53,7 @@ from app.application.tasks.result_authorization import ResultReadAuthorizationPo
 from app.application.tasks.runtime_journal import ApplicationRuntimeJournal
 from app.application.tasks.runtime_snapshot import read_runtime_snapshot, write_runtime_snapshot
 from app.application.tasks.runtime_tools import ApplicationRuntimeTools, task_access_scope
-from app.application.tasks.runtime_web import WebReviewRequired, block_for_review
+from app.application.tasks.runtime_web import WebGrantClosed, WebReviewRequired, block_for_review
 from app.application.tasks.tools import TaskToolBindings
 from app.application.tasks.web import WebPolicyReader
 from app.application.tasks.web_delivery import verify_stored_web_outcome
@@ -442,7 +442,7 @@ class TaskRunner:
                 )
         except (
             TaskDependencyUnavailable, RuntimeBudgetExhausted, ModelInputTooLarge, ModelNotDispatched,
-            ModelUnavailable, ModelConfigurationUnavailable, TimeoutError,
+            ModelUnavailable, ModelConfigurationUnavailable, TimeoutError, WebGrantClosed,
         ) as error:
             if isinstance(error, TimeoutError):
                 observation_end_reason = "timeout"
@@ -452,6 +452,9 @@ class TaskRunner:
             else:
                 if isinstance(error, TaskDependencyUnavailable):
                     reason = error.reason_code
+                elif isinstance(error, WebGrantClosed):
+                    # 结果采用事务已拒绝，仅有登记事实。沿用未知阻断，不重放。
+                    reason = "tool_result_unknown"
                 elif isinstance(error, ModelConfigurationUnavailable):
                     reason = "model_configuration_unavailable"
                 elif isinstance(error, ModelInputTooLarge):

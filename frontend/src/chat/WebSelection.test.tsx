@@ -50,6 +50,32 @@ it('替代活动任务前必须确认，前台版本、模式或站点变化后�
   } finally { await act(async () => root.unmount()); }
 });
 
+it('明确的限站指令要求逐项匹配，不自动选站，也不把举例和优先级当作强制限制', async () => {
+  const { host, root, render, select, send } = setup();
+  const check = async (question: string, blocked: boolean) => {
+    await render({ control: undefined, question });
+    expect(send().disabled, question).toBe(blocked);
+  };
+  try {
+    await render({ control: undefined }); await select('review');
+    await check('只在 guide.example.com 查发布记录', true);
+    await check('- 只在 guide.example.com 查发布记录', true);
+    await check('只在 `guide.example.com` 查发布记录', true);
+    await check('该问题是否只在 Node.js 22 出现？', false);
+    await check('仅在 README.md 里出现的选项', false);
+    await check('查发布记录 -site:other.example.com', false);
+    expect(host.querySelectorAll('select')[1].value).toBe('');
+    for (const text of ['优先参考 guide.example.com', '不要只查 guide.example.com', '排除 site:other.example.com',
+      '示例 `site:guide.example.com`', '比较 https://guide.example.com 和其他官网']) await check(text, false);
+    await select('guide', 1);
+    await check('核实资料 site：GUIDE.EXAMPLE.COM', false);
+    await check('仅限：https://guide.example.com/docs', false);
+    await check('只从 docs.guide.example.com 搜索', true);
+    await check('仅查 guide.example.com、other.example.com', true);
+    await check('site:guide.example.com 或 site:other.example.com', true);
+  } finally { await act(async () => root.unmount()); }
+});
+
 it('资料变化后即使恢复原值也不重用授权，切换主体清空，智能体上限只收紧可选项', async () => {
   const { host, root, render, select, send } = setup();
   try {

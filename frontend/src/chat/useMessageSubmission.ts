@@ -21,7 +21,8 @@ export type PendingMessage = { agent?: AgentSubmission; web?: MessageWeb; conver
 type InFlightSubmission = { message: PendingMessage; completed: boolean };
 export type MessageSelection = Pick<PendingMessage, 'agent' | 'knowledge' | 'modelProfile' | 'mcp' | 'web' | 'interaction'>;
 export type InputDraft = { amendGoal?: string; text: string; key: string; intent?: PendingMessage['interaction']; files?: StagedFile[]; originTaskRef?: string; selectedTaskRef?: string;
-  knowledge?: MessageKnowledge; submittedSelection?: MessageSelection; mcp?: MessageMcp; mcpOverrides?: Record<string, boolean> };
+  knowledge?: MessageKnowledge; submittedSelection?: MessageSelection; mcp?: MessageMcp; mcpOverrides?: Record<string, boolean>;
+  needsWebChoice?: boolean };
 type RecoveryStatus = 'checking' | 'unknown' | 'failed' | 'completed_pending_history';
 const RECOVERY_POLL_INTERVAL_MS = 5_000;
 const RECOVERY_POLL_ATTEMPTS = 9;
@@ -29,8 +30,11 @@ const RECOVERY_POLL_DEADLINE_MS = 45_000;
 
 function recoverInputDraft(message: PendingMessage): InputDraft {
   const target = message.interaction.kind === 'new_task' ? message.interaction : undefined;
-  return { text: message.text, key: message.key, files: message.files, intent: message.interaction,
-    originTaskRef: target?.origin_task_ref ?? undefined, selectedTaskRef: target?.selected_task_ref ?? undefined,
+  // 未受理的联网消息仅恢复草稿，不自动恢复外发方式或替代前台任务的确认。
+  return { text: message.text, key: message.key, files: message.files, needsWebChoice: Boolean(message.web),
+    intent: message.web ? undefined : message.interaction,
+    originTaskRef: target?.origin_task_ref ?? undefined,
+    selectedTaskRef: message.web ? undefined : target?.selected_task_ref ?? undefined,
     knowledge: message.knowledge,
     submittedSelection: { agent: message.agent, knowledge: message.knowledge, modelProfile: message.modelProfile, mcp: message.mcp, web: message.web,
       interaction: message.interaction },

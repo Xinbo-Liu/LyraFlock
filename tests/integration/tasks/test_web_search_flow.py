@@ -30,8 +30,8 @@ from app.application.auth.task_identity_models import TaskWorkbenchExecutionGran
 from app.application.plugins.manager import PluginManager
 from app.application.plugins.task_bridge import PluginTaskTool
 from app.application.tasks.authorization import TaskKnowledgeAuthorization, task_owner
-from app.application.tasks.errors import TaskAuthorizationDenied
-from app.application.tasks.models import TaskMessageCommit, TaskRun, TaskState
+from app.application.tasks.errors import TaskAuthorizationDenied, TaskContinuationNotAdmitted
+from app.application.tasks.models import TaskMessageCommit, TaskRun, TaskState, TaskStep
 from app.application.tasks.observation_projection import ModelObservation
 from app.application.tasks.observation_references import read_task_observation
 from app.application.tasks.ports import TaskReadGuard, TaskToolAccess
@@ -60,7 +60,9 @@ _FOLLOWUP = "标准版适用范围"
 _TEXT = "本次公开发行说明适用于所有标准版。"
 _DETAIL = "标准版包含长期维护版本。"
 _OBSERVATION = TypeAdapter(ModelObservation)
-type _Scenario = Literal["review", "skip", "auto", "partial", "followup", "stop", "normalized"]
+type _Scenario = Literal[
+    "review", "skip", "auto", "partial", "followup", "stop", "stop_next", "stop_adopt", "normalized", "timeout",
+]
 
 
 def _turn(ref: str, tool: str, arguments: object) -> ModelTurn:
@@ -116,7 +118,7 @@ class _Reader(AnswerModel):
     def __init__(self, choice: _Scenario) -> None:
         super().__init__()
         self.choice = choice
-        self.proposed = [_PROPOSAL, _FOLLOWUP] if choice == "partial" else [_PROPOSAL]
+        self.proposed = [_PROPOSAL, _FOLLOWUP] if choice in {"partial", "stop_next", "timeout"} else [_PROPOSAL]
         if choice == "normalized":
             self.proposed = [" 公开发行说明　Ｍ８ ", "公开发行说明  m8", "公开发行说明  m8"]
         self.proposals = 0
@@ -134,9 +136,11 @@ class _Reader(AnswerModel):
             assert any(tool.tool_ref == WEB_TOOL_REF for tool in request.tools)
             self.proposals += 1
             return _turn("search", WEB_TOOL_REF, {"queries": self.proposed})
-        if self.choice in {"skip", "stop"}:
+        if self.choice in {"skip", "stop", "stop_next", "timeout"}:
             assert self.received.status != "success" and "result_reads" not in self.received.data
             note = "本次没有外发检索词。" if self.choice == "skip" else "本次停止后未采用检索结果。"
+            if self.choice == "timeout":
+                note = "本次检索超时，未能核实发行说明。"
             return await self.answer_turn(request, note, call_ref="local")
         assert self.received.status == "success" and _TEXT not in self.received.text
         reads = self.received.data["result_reads"]
@@ -164,13 +168,15 @@ class _Reader(AnswerModel):
         return _turn("finish", "task.prepare_answer", evidence)
 
 
-@pytest.mark.parametrize("choice", ["review", "skip", "auto", "partial", "followup", "stop", "normalized"])
+@pytest.mark.parametrize("choice", [
+    "review", "skip", "auto", "partial", "followup", "stop", "stop_next", "stop_adopt", "normalized", "timeout",
+])
 async def test_same_round_web_search_through_task_and_plugin(
     factory: PostgresDatabase, choice: _Scenario, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """改词不重做模型步骤，跳过零外发，自主免审批，读页复用首次保存的正文。"""
     now = datetime.now(UTC)
-    automatic = choice in {"auto", "followup", "stop"}
+    automatic = choice in {"auto", "followup", "stop", "stop_next", "stop_adopt", "timeout"}
     scopes = [WEB_SCOPE, WEB_AUTO_SCOPE] if automatic else [WEB_SCOPE]
     trusted = build_test_trusted_context(scope_refs=scopes, visible_tool_refs=(WEB_TOOL_REF,))
     owner = task_owner(trusted)
@@ -198,13 +204,13 @@ async def test_same_round_web_search_through_task_and_plugin(
 
     async def send(request: httpx2.Request) -> httpx2.Response:
         sent.append(request.content)
-        if choice == "stop":
+        if choice in {"stop", "stop_next"}:
             active = await control.command(owner, task.task_ref, trusted)
             assert active.requests == 1 and active.can_stop
             await control.command(owner, task.task_ref, trusted, WebStop(
                 grant_ref=active.grant_ref, idempotency_key_ref="stop_after_dispatch",
             ))
-        if choice == "partial" and len(sent) == 2:
+        if choice == "timeout" or choice == "partial" and len(sent) == 2:
             raise httpx2.ReadTimeout("synthetic")
         row = ({"url": f"https://{_HOST}/release", "title": "适用版本", "raw_content": _TEXT}
                if len(sent) == 1 else
@@ -256,7 +262,7 @@ async def test_same_round_web_search_through_task_and_plugin(
             "web_choice": {"mode": "auto" if automatic else "review",
                            "policy_ref": policy.reference, "site_ref": "docs"},
         }
-        await control.freeze(metadata)
+        await control.freeze(metadata, goal="请引用发行说明中的适用版本原句。")
         metadata = tools.admit_mcp_selection(metadata)
         assert not metadata["mcp_tool_refs"]
         stale = replace(TaskToolAccess.from_context(trusted), permission_epoch="account_changed")
@@ -272,6 +278,19 @@ async def test_same_round_web_search_through_task_and_plugin(
         message = TaskMessageCommit(conversation_id="conversation_web", message_id="message_web", text=initial.goal,
                                     created_at=now, execution_ref="execution_web")
         task = await store.admit(initial, message=message, expected_control_version="empty")
+        if choice == "stop_adopt":
+            save = store.save
+
+            async def stop_before_commit(
+                run: TaskRun, *, expected_revision: int, claim_ref: str | None, step: TaskStep | None = None,
+            ) -> TaskRun:
+                """模拟收包核权完成后、正式采用提交前用户停止。"""
+                if step and step.kind == "tool" and step.state == "completed":
+                    active = await control.command(owner, run.task_ref, trusted)
+                    await store.web_stop(owner, run.task_ref, request_key="before_commit", grant_ref=active.grant_ref)
+                return await save(run, expected_revision=expected_revision, claim_ref=claim_ref, step=step)
+
+            monkeypatch.setattr(store, "save", stop_before_commit)
         model = _Reader(choice)
         runner = TaskRunner(store, model, tools, authorization, web_policy=current,
                             result_authorization=ExecutionResultReadAuthorization(authority))
@@ -293,22 +312,41 @@ async def test_same_round_web_search_through_task_and_plugin(
                 policy_ref=card.policy_ref, site_ref=card.site_ref,
                 action="skip" if choice == "skip" else "approve", queries=None if choice == "skip" else approved,
             )
+            if choice == "skip":
+                rejected = decision.model_copy(update={
+                    "action": "approve", "queries": approved, "idempotency_key_ref": "expired_approval",
+                })
+                with pytest.raises(TaskContinuationNotAdmitted, match="web_policy_changed"):
+                    await control.command(owner, task.task_ref, changed, rejected)
+                assert not scheduled and not sent
             await control.command(owner, task.task_ref, trusted, decision)
+            # 权限变化后原键只回读，不重复唤醒。首次拒绝的批准也不妨碍显式跳过。
+            await control.command(owner, task.task_ref, changed, decision)
             queued, = scheduled
             assert queued.round.number == 1 and queued.round.model_calls == 1 and not sent
             result = await runner.run(queued)
         assert model.proposals == 1 and result.round.number == 1
         final = await control.command(owner, task.task_ref, trusted)
         assert not final.can_approve and not final.can_skip
-        if choice == "stop":
-            assert final.reason == "web_stopped" and final.phase == "closed"
+        if choice in {"stop", "stop_next", "stop_adopt"}:
+            assert final.reason == "web_stopped" and final.phase == "closed" and not final.pages
+            assert result.state is not TaskState.RUNNING and result.claim_ref is None
+            if choice == "stop_adopt":
+                assert result.state is TaskState.WAITING_INPUT and result.reason == "tool_result_unknown"
+            else:
+                assert model.received is not None and model.received.status == "rejected"
             assert sent == [web_request_bytes(_PROPOSAL, _HOST)] and final.requests == 1
             steps = await store.steps(owner, task.task_ref)
             assert all(_TEXT not in (step.result_json or "") for step in steps)
             assert model.observed is None and not (result.result and result.result.citations)
             return
         assert model.received is not None
-        if choice == "skip":
+        if choice == "timeout":
+            # 首词传输未知，后词、自动重试和未登记词均不得外发。
+            assert sent == [web_request_bytes(_PROPOSAL, _HOST)] and final.sent_queries == [_PROPOSAL]
+            assert final.phase == "closed" and final.requests == 1 and not final.pages
+            assert model.received.status == "unavailable" and model.observed is None
+        elif choice == "skip":
             assert not sent and not final.sent_queries and final.requests == 0
             assert model.observed is None and model.received.status == "rejected"
         else:

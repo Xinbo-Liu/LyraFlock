@@ -242,6 +242,39 @@ it.each(['review', 'auto'] as const)('网页检索 %s 关闭本次并行并跳�
   } finally { await act(async () => root.unmount()); }
 });
 
+it('联网提交未获受理时保留问题，编辑或按 Enter 不能静默切回普通任务', async () => {
+  const { client, host, root, render, type, select, click, send } = prepareWeb();
+  vi.mocked(client.readConversation).mockResolvedValue({ conversation_id: 'conversation-A', context_snapshot_ref: 'context',
+    context_snapshot_hash: 'hash', audit_ref: 'audit', message_limit: 100, messages_has_more: false,
+    next_before_message_id: null, messages: [], task_control: { version: 'revision_2' },
+    submission: { status: 'failed', accepted_at: '2026-10-11T00:00:00Z', user_message_id: null, assistant_message_id: null } });
+  send.mockRejectedValueOnce(new BusinessWorkbenchApiError('范围失效', 'TASK_CONFLICT', '', 409));
+  try {
+    await render(); await type(); await select('auto'); await select('site_a', 1); await click('.send-button');
+    const input = host.querySelector<HTMLTextAreaElement>('.composer-text')!;
+    expect(input.value).toBe('核实公开文档');
+    const mcp = () => host.querySelector<HTMLFieldSetElement>('.mcp-message-selection')!;
+    expect(mcp().disabled).toBe(true);
+    expect(host.querySelector('.attachment-menu')?.textContent).not.toContain('存入文件库');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '核实其他公开文档');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(host.querySelector<HTMLButtonElement>('.send-button')!.disabled).toBe(true);
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(send).toHaveBeenCalledTimes(1);
+    await select('off');
+    expect(mcp().disabled).toBe(false);
+    expect(host.querySelector('.attachment-menu')?.textContent).toContain('存入文件库');
+    await click('.send-button');
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][2]).not.toBe(send.mock.calls[0][2]);
+    expect(send.mock.calls[1][4]).toEqual({ kind: 'new_task' });
+    expect(send.mock.calls[1][9]).toEqual({ parallel: true });
+    expect(send.mock.calls[1][10]).toBeUndefined();
+  } finally { await act(async () => root.unmount()); }
+});
+
 it('选定网站消失时禁止发送，不把原授权降为不限站，明确关闭后恢复原有并行和 MCP', async () => {
   const { bootstrap, host, root, render, type, select, click, send } = prepareWeb();
   try {

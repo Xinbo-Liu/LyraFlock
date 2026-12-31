@@ -94,6 +94,35 @@ def validate_queries(queries: object, *, auto: bool = False) -> tuple[str, ...]:
     return _queries(queries, proposal=False, auto=auto)
 
 
+_DOMAIN = r"`?(?:https?://)?((?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*)`?"
+_SITE_REQUEST = re.compile(
+    r"`[^`]*`|(?:(不要|不|无需|非|别|禁止|排除)\s*)?"
+    r"((?<![a-z0-9_-])site\s*:|仅限|只在|仅在|只查|仅查|只从|仅从|限于)(?:\s*:)?\s*" + _DOMAIN
+)
+_ANOTHER_SITE = re.compile(r"\s*[、,和或及]\s*" + _DOMAIN)
+_SEARCH_CONTEXT = re.compile(r"\s*(?:(?:[上内中]\s*)?(?:搜|查|检索|取证|找|核|验证|获取|阅读)|[、,和或及。!？?]|$)")
+
+
+def web_site_conflicts(text: str, host: str | None) -> bool:
+    """只否决明确限站与用户选择的冲突。普通链接、代码示例和优先来源均不授予站点。"""
+    message = unicodedata.normalize("NFKC", text).lower()
+    for first in _SITE_REQUEST.finditer(message):
+        if first[1] or not first[3]:  # 否定语或反引号中的示例
+            continue
+        # “只在 Node.js 22 出现”也包含点号，需结合后面的检索动作判断。
+        if (first[2] in {"只在", "仅在"} and "://" not in first[0]
+                and not _SEARCH_CONTEXT.match(message, first.end())):
+            continue
+        if first[3] != host:
+            return True
+        current = first
+        while following := _ANOTHER_SITE.match(message, current.end()):
+            if following[1] != host:
+                return True
+            current = following
+    return False
+
+
 def validate_web_host(host: str) -> str:
     """只接受小写 ASCII 公共域名，不推断子域、别名、IP 或非标准数字地址。"""
     if (type(host) is not str or len(host) > 253 or "." not in host

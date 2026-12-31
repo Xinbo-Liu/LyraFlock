@@ -72,7 +72,12 @@ from app.application.tasks.ports import (
 )
 from app.application.tasks.recovery import recover_task_dependency, storage_authorization_failure
 from app.application.tasks.result_authorization import ResultReadAuthorizationPort, original_result_contribution
-from app.application.tasks.result_evidence import result_evidence_page, result_page_receipt, result_source_binding
+from app.application.tasks.result_evidence import (
+    result_evidence_page,
+    result_page_receipt,
+    result_source_binding,
+    web_body_path,
+)
 from app.application.tasks.runtime_answers import RuntimeAnswers
 from app.application.tasks.runtime_catalog import RuntimeCatalog
 from app.application.tasks.runtime_context import RuntimeContext
@@ -83,7 +88,7 @@ from app.application.tasks.runtime_evidence import (
     visual_selection,
 )
 from app.application.tasks.runtime_journal import ApplicationRuntimeJournal
-from app.application.tasks.runtime_web import WebExecution
+from app.application.tasks.runtime_web import WebExecution, WebGrantClosed
 from app.application.tasks.tool_results import RESULT_PAGE_TOO_LARGE_GUIDANCE, InvalidResultPage, ResultPageTooLarge
 from app.application.tasks.tool_unavailability import ToolFailures, completed_tool_result
 from app.application.tasks.tools import TaskToolBindings
@@ -455,9 +460,7 @@ class ApplicationRuntimeTools:
                 if original is None:
                     return self._argument_rejection(job, call, "观察引用不属于当前子任务。")
                 if original.tool_ref == "web.search" and (
-                    requested.component != "result" or len(requested.data_path) != 4
-                    or tuple(requested.data_path[:2]) != ("data", "pages")
-                    or type(requested.data_path[2]) is not int or requested.data_path[3] != "text"
+                    requested.component != "result" or web_body_path(requested.data_path) is None
                 ):
                     return self._argument_rejection(job, call, "网页正文请使用 result_reads 中对应路径逐页读取。")
                 if requested.component == "result":
@@ -550,12 +553,15 @@ class ApplicationRuntimeTools:
                                     phase="execution_tool", started_at_ns=started, metrics=metrics, completed=completed,
                                     reason_code=reason_code,
                                 )
-                observation = (await self._recover(delegation_anchor_ref(job), operation) if retry_safe
-                               else await operation())
-            if (call.tool_ref == "web.search" and observation.status == "success"
-                    and not await self._web.may_adopt(run)):
-                observation = TaskObservation(tool_ref=call.tool_ref, status="rejected",
-                    text="本次检索已停止或授权已失效，未采用返回材料。", data={"reason_code": "web_not_adopted"})
+                try:
+                    observation = (await self._recover(delegation_anchor_ref(job), operation) if retry_safe
+                                   else await operation())
+                    if call.tool_ref == "web.search" and observation.status == "success":
+                        await self._web.require_adoption(run)
+                except WebGrantClosed:
+                    # 词间停止时前词可能已经发出，整批只交未采用回执，仍按原流程核权。
+                    observation = TaskObservation(tool_ref=call.tool_ref, status="rejected",
+                        text="本次检索已停止或授权已失效，未采用返回材料。", data={"reason_code": "web_not_adopted"})
             current = await self._authorize(job, observation)
             if call.tool_ref == "web.search" and observation.status == "success":
                 self._require_operation(action, current, delegated=False)

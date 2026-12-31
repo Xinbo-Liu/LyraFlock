@@ -22,6 +22,7 @@ from agent_contracts.plugins.web import (
     web_page_fingerprint,
     web_preview,
     web_request_digest,
+    web_site_conflicts,
 )
 from agent_contracts.runtime.execution_dispatch import ExternalCallKind
 from agent_contracts.runtime.native_model import ModelTurn
@@ -30,12 +31,12 @@ from agent_runtime.state import JobStatus, RuntimeSnapshot
 from app.application.auth.task_identity_models import TaskWorkbenchExecutionGrant
 from app.application.plugins.snapshots import decode_round_catalog
 from app.application.tasks.attachment_access import ATTACHMENT_DECISION
-from app.application.tasks.errors import TaskConflict, TaskLeaseLost
+from app.application.tasks.errors import TaskConflict, TaskContinuationNotAdmitted, TaskLeaseLost
 from app.application.tasks.foreground import control_revision, is_chat_root, is_parallel_root
 from app.application.tasks.models import TaskModel, TaskRun, TaskState, TaskStep
 from app.application.tasks.observation_projection import serialize_model_observation
 from app.application.tasks.runtime_snapshot import read_runtime_snapshot, write_runtime_snapshot
-from app.application.tasks.runtime_web import valid_web_plan
+from app.application.tasks.runtime_web import WebGrantClosed, valid_web_plan
 from app.application.tasks.web import WebPolicy
 from app.application.tasks.web_authorization import (
     WebBatch,
@@ -175,6 +176,8 @@ async def invalid_reason(tx: PostgresTransaction, run: TaskRun, selection: WebSe
         return "web_review_expired" if ledger.phase == "review" else "web_approval_expired"
     if now >= run.round.deadline_at:
         return "deadline_exhausted"
+    if web_site_conflicts(run.goal, selection.host):
+        return "web_input_changed"
     if not await _enabled(tx, selection):
         return "web_policy_changed"
     return None
@@ -241,7 +244,7 @@ async def change_round(tx: PostgresTransaction, run: TaskRun, *, now: datetime, 
     file_choice = (choice is not None and choice.startswith(ATTACHMENT_DECISION) and any(
         option.option_id == choice and option.label == answer for option in run.question_options))
     if (additions or not same_scope or now >= run.round.deadline_at or not run.question_step_ref
-            or selection.mode == "auto" and not file_choice):
+            or selection.mode == "auto" and not file_choice or web_site_conflicts(answer, selection.host)):
         await close(tx, run, "web_input_changed")
 
 
@@ -284,14 +287,20 @@ def _plan(run: TaskRun, grant: WebGrant,
 
 
 async def _last_step(tx: PostgresTransaction, run: TaskRun) -> TaskStep:
-    """只能使用本轮最新步骤，不能从旧模型请求拼装批准。"""
-    row = await tx.fetch_one(
-        "SELECT * FROM agent_task_steps WHERE task_ref=%s AND round_number=%s ORDER BY sequence DESC LIMIT 1",
-        (run.task_ref, run.round.number),
-    )
-    if row is None:
-        raise TaskConflict("web_plan_missing")
-    return step_from_row(row)
+    """只跨过原任务的依赖重试事实，遇到其他业务步骤不得回溯旧计划。"""
+    before: int | None = None
+    while True:
+        row = await tx.fetch_one(
+            "SELECT * FROM agent_task_steps WHERE task_ref=%s AND round_number=%s "
+            "AND (%s::bigint IS NULL OR sequence < %s) ORDER BY sequence DESC LIMIT 1",
+            (run.task_ref, run.round.number, before, before),
+        )
+        if row is None:
+            raise TaskConflict("web_plan_missing")
+        step = step_from_row(row)
+        if not step.is_dependency_retry or step.parent_step_ref is not None:
+            return step
+        before = step.sequence
 
 
 async def _review_plan(tx: PostgresTransaction, run: TaskRun,
@@ -312,10 +321,15 @@ async def _review_plan(tx: PostgresTransaction, run: TaskRun,
 async def pause(tx: PostgresTransaction, run: TaskRun, now: datetime) -> None:
     """W2 释放租约与写入待审卡同事务，未消耗工具尝试与外发名额。"""
     selection, ledger = await load(tx, run)
-    if (selection.mode != "review" or ledger.phase != "ready" or ledger.slots or run.question
-            or run.state is not TaskState.WAITING_INPUT or await invalid_reason(tx, run, selection, ledger, now)):
+    if (selection.mode != "review" or ledger.phase not in {"ready", "closed"} or ledger.slots or run.question
+            or ledger.decision_key or run.state is not TaskState.WAITING_INPUT):
         raise TaskConflict("web_review_changed")
     _, call_ref, queries = await _review_plan(tx, run, ledger.projection(selection, run))
+    if reason := await invalid_reason(tx, run, selection, ledger, now):
+        # 提案核权与释放租约之间发生停止或停用，只允许明确转本地，不能再出审批卡。
+        if ledger.phase != "closed":
+            await save(tx, run, ledger.closed(reason))
+        return
     await save(tx, run, ledger.changed(
         phase="review", round_number=run.round.number, review_ref="wr_" + uuid4().hex,
         expires_at=min(now + timedelta(minutes=15), run.round.deadline_at), call_ref=call_ref, queries=queries,
@@ -325,7 +339,7 @@ async def pause(tx: PostgresTransaction, run: TaskRun, now: datetime) -> None:
 async def decide(
     tx: PostgresTransaction, run: TaskRun, now: datetime, *, request_key: str, grant_ref: str,
     review_ref: str, expected_web_revision: int, round_number: int, policy_ref: str,
-    site_ref: str | None, queries: tuple[str, ...] | None, expected_revision: int | None,
+    site_ref: str | None, queries: tuple[str, ...] | None, approval_available: bool, expected_revision: int | None,
 ) -> TaskRun | None:
     """W3 只恢复原根。重放返回空值，调用方不再改任务、预约或写流。"""
     selection, ledger = await load(tx, run)
@@ -336,19 +350,22 @@ async def decide(
         return None
     if request_key in {ledger.stop_key, ledger.decision_key}:
         raise TaskConflict("task_request_conflict")
+    # 只有锁内核对原键之后才能明确告知界面未写入。失效只阻止新批准，不阻止原键核账和跳过。
+    if queries is not None and not approval_available:
+        raise TaskContinuationNotAdmitted("web_policy_changed")
     if (ledger.phase != "review" or selection.mode != "review" or ledger.review_ref != review_ref
             or ledger.web_revision != expected_web_revision or ledger.round_number != round_number
             or selection.grant_ref != grant_ref or selection.policy_ref != policy_ref or selection.site_ref != site_ref
             or run.state is not TaskState.WAITING_INPUT or run.reason != REVIEW or run.question is not None
             or run.round.number != round_number or run.claim_ref is not None or run.lease_expires_at is not None
             or expected_revision is not None and run.revision != expected_revision
-            or ledger.expires_at is None or now >= min(ledger.expires_at, run.round.deadline_at)):
+            or ledger.expires_at is None or await invalid_reason(tx, run, selection, ledger, now)):
         raise TaskConflict("web_review_changed")
     snapshot, call_ref, original = await _review_plan(tx, run, ledger.projection(selection, run))
     if ledger.call_ref != call_ref or ledger.queries != original:
         raise TaskConflict("web_review_changed")
     if queries is not None:
-        if len(validate_queries(queries)) > len(original) or not await _enabled(tx, selection):
+        if len(validate_queries(queries)) > len(original):
             raise TaskConflict("web_review_changed")
         ledger = ledger.changed(
             phase="approved", queries=queries, expires_at=min(now + timedelta(seconds=60), run.round.deadline_at),
@@ -451,13 +468,14 @@ async def _release(tx: PostgresTransaction, run: TaskRun, step: TaskStep, select
     """W5 按原请求和词序独立重算摘要，追加步骤派发与占用额度在同一事务提交。"""
     index = len(slots)
     dispatch = step.dispatches[-1]
+    if await invalid_reason(tx, run, selection, ledger, now):
+        raise WebGrantClosed("web_dispatch_denied")
     if (ledger.phase != "claimed" or ledger.step_ref != step.step_ref or ledger.round_number != run.round.number
             or len(step.dispatches) != index + 1 or index >= len(ledger.queries)
             or len(ledger.slots) >= WEB_MAX_REQUESTS or len(ledger.seen) >= WEB_MAX_PAGES
             or ledger.remaining_ms <= 0 or any(not slot.success for slot in ledger.slots)
             or dispatch.kind is not ExternalCallKind.PLUGIN
-            or dispatch.request_digest != web_request_digest(ledger.queries[index], selection.host)
-            or await invalid_reason(tx, run, selection, ledger, now)):
+            or dispatch.request_digest != web_request_digest(ledger.queries[index], selection.host)):
         raise TaskConflict("web_dispatch_denied")
     slot = Slot(step_ref=step.step_ref, invocation_ref=dispatch.invocation_ref, query=ledger.queries[index])
     await save(tx, run, ledger.changed(slots=(*ledger.slots, slot)))
@@ -529,8 +547,9 @@ async def save_step(tx: PostgresTransaction, run: TaskRun, step: TaskStep, origi
                 or record.result.content_text != serialize_model_observation(observation)):
             raise TaskConflict("web_adoption_denied")
     if success and observation is not None:
-        if (ledger.phase != "claimed" or ledger.step_ref != step.step_ref or ledger.round_number != run.round.number
-                or await invalid_reason(tx, run, selection, ledger, now)):
+        if await invalid_reason(tx, run, selection, ledger, now):
+            raise WebGrantClosed("web_adoption_denied")
+        if ledger.phase != "claimed" or ledger.step_ref != step.step_ref or ledger.round_number != run.round.number:
             raise TaskConflict("web_adoption_denied")
         _verify_result(observation, slots, selection.host)
     if ledger.phase == "claimed" and ledger.step_ref == step.step_ref:

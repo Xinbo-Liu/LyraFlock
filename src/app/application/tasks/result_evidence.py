@@ -32,6 +32,14 @@ _OBSERVATION = TypeAdapter(TaskObservation)
 RESULT_TEXT_READ_LIMIT = 4000
 
 
+def web_body_path(path: object) -> tuple[str, str, int, str] | None:
+    """模型读页请求、快照收据和原句定位只接受同一条正文路径，父对象不构成已读证据。"""
+    if (isinstance(path, list) and len(path) == 4 and path[:2] == ["data", "pages"]
+            and type(path[2]) is int and path[2] >= 0 and path[3] == "text"):
+        return "data", "pages", path[2], "text"
+    return None
+
+
 def result_read_arguments(observation_ref: str, path: JsonValue, *, start: int = 0,
                           limit: int = RESULT_TEXT_READ_LIMIT) -> dict[str, JsonValue]:
     """根据原结果绑定与路径生成显式阅读参数；参数本身不授予读取权限。"""

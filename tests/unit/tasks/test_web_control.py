@@ -73,20 +73,45 @@ async def test_freeze_requires_live_policy_and_does_not_change_scope() -> None:
     """未选择不读取策略，缺配置或站点均拒绝。"""
     policy = AsyncMock(return_value=_POLICY)
     control = WebControl(Mock(), policy, AsyncMock(), Mock())
-    await control.freeze({})
+    await control.freeze({}, goal="site:docs.example.com")
     policy.assert_not_awaited()
     choice = {**_CHOICE, "policy_ref": _POLICY.reference, "site_ref": "docs"}
     for alteration in ({"site_ref": "unknown"}, {"policy_ref": "other"}, {"mode": "auto"}):
         with pytest.raises(TaskConflict):
-            await control.freeze({"web_choice": {**choice, **alteration}})
+            await control.freeze({"web_choice": {**choice, **alteration}}, goal="查资料")
     metadata: dict[str, JsonValue] = {"web_choice": dict(choice)}
-    await control.freeze(metadata)
+    await control.freeze(metadata, goal="只在 docs.example.com 查资料")
     assert set(metadata) == {"web_selection_v1"}
     bound = WebSelection.model_validate(metadata["web_selection_v1"])
     assert bound.host == "docs.example.com" and _POLICY.matches(bound)
     assert not WebPolicy(2, _POLICY.binding, _POLICY.deployment).matches(bound)
     with pytest.raises(TaskConflict):
-        await control.freeze(metadata)
+        await control.freeze(metadata, goal="只在 docs.example.com 查资料")
+
+
+async def test_site_constraints_are_checked_before_freezing_the_request() -> None:
+    """输入中写出的站名不能自动批准、改变或扩大用户明确选定的范围。"""
+    control = WebControl(Mock(), AsyncMock(return_value=_POLICY), AsyncMock(), Mock())
+    unrestricted = {**_CHOICE, "policy_ref": _POLICY.reference}
+    docs = {**unrestricted, "site_ref": "docs"}
+    for choice, goal in (
+        (unrestricted, "请只在 docs.example.com 查找"),
+        (unrestricted, "ＳＩＴＥ：docs.example.com 最新版"),
+        (unrestricted, "- 只在 docs.example.com 查找"),
+        (unrestricted, "只在 `docs.example.com` 查找"),
+        (docs, "仅从 https://sub.docs.example.com 取证"),
+        (docs, "仅限 docs.example.com 和 other.example.org"),
+        (docs, "site:docs.example.com site:other.example.org"),
+    ):
+        metadata: dict[str, JsonValue] = {"web_choice": dict(choice)}
+        with pytest.raises(TaskConflict, match="web_site_conflict"):
+            await control.freeze(metadata, goal=goal)
+        assert "web_selection_v1" not in metadata
+    for goal in (
+        "优先参考 https://docs.example.com", "不限于 docs.example.com", "解释 `site:example.com`",
+        "这个问题是否只在 Node.js 22 出现？", "仅在 README.md 里出现的选项", "排除 -site:example.com",
+    ):
+        await control.freeze({"web_choice": dict(unrestricted)}, goal=goal)
 
 
 async def test_auto_requires_both_deployment_and_trusted_scope() -> None:

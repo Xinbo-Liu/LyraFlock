@@ -26,6 +26,10 @@ from app.application.tasks.web import WebPolicyReader
 from app.application.tasks.web_authorization import WebGrant, require_web_store, web_selection
 
 
+class WebGrantClosed(TaskConflict):
+    """放行或采用前原授权已失效。事务已回滚，不代表外呼从未发生。"""
+
+
 class WebReviewRequired(RuntimeExecutionInterrupted):
     """原模型步骤已持久化，首次尝试尚未开始。"""
 
@@ -86,14 +90,15 @@ class WebExecution:
                 and not job.calls[0].attempts):
             raise WebReviewRequired()
 
-    async def may_adopt(self, run: TaskRun) -> bool:
+    async def require_adoption(self, run: TaskRun) -> None:
         """收包后先过滤已停止的批次，写回时仓储还会在同一事务内复核。"""
         grant = await require_web_store(self._store).web_status(run.owner, run.task_ref)
         if (grant is None or grant.phase != "claimed" or grant.selection != web_selection(run)
                 or self._policy is None):
-            return False
+            raise WebGrantClosed("web_adoption_denied")
         policy = await self._policy()
-        return policy is not None and policy.matches(grant.selection)
+        if policy is None or not policy.matches(grant.selection):
+            raise WebGrantClosed("web_adoption_denied")
 
     async def prepare(
         self, run: TaskRun, job: RuntimeJob, context: TaskToolContext,
@@ -123,7 +128,7 @@ class WebExecution:
             pending = "web_" + uuid4().hex
             policy = None if self._policy is None else await self._policy()
             if policy is None or not policy.matches(selection):
-                raise TaskConflict("web_policy_changed")
+                raise WebGrantClosed("web_policy_changed")
             await dispatch(step, ExternalCallDispatch(ExternalCallKind.PLUGIN, pending, digest))
 
         async def settle(index: int, result: WebSettlement) -> None:

@@ -883,12 +883,12 @@ class PostgresTaskStore:
     async def web_decide(
         self, owner: TaskOwner, task_ref: str, *, request_key: str, grant_ref: str,
         review_ref: str, expected_web_revision: int, round_number: int, policy_ref: str,
-        site_ref: str | None, queries: tuple[str, ...] | None, expected_revision: int | None = None,
+        site_ref: str | None, queries: tuple[str, ...] | None, approval_available: bool,
+        expected_revision: int | None = None,
     ) -> TaskRun | None:
         """原键优先。新决定与前台复核、同轮恢复和控制版本变更一起提交。"""
         async with self._connect() as connection:
-            if queries is not None:
-                await web.lock_policy(connection)
+            await web.lock_policy(connection)
             await lock_knowledge_projection(connection, shared=True)
             await lock_task_context(connection, owner, task_ref)
             current = await _get(connection, owner, task_ref, visible_conversation_only=True)
@@ -896,7 +896,7 @@ class PostgresTaskStore:
                 connection, current, max(current.updated_at, self._clock()), request_key=request_key,
                 grant_ref=grant_ref, review_ref=review_ref, expected_web_revision=expected_web_revision,
                 round_number=round_number, policy_ref=policy_ref, site_ref=site_ref,
-                queries=queries, expected_revision=expected_revision,
+                queries=queries, approval_available=approval_available, expected_revision=expected_revision,
             )
             if changed is None:
                 return None

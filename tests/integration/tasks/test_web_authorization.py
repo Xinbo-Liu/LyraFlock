@@ -34,9 +34,9 @@ from app.infrastructure.plugins.policies import PostgresPluginPolicyStore
 from app.infrastructure.postgres import PostgresDatabase, utc_microseconds
 from app.infrastructure.task_store.store import PostgresTaskStore
 from app.infrastructure.task_store.validation import validate_task_records
-from app.infrastructure.task_store.web import seal_restored
+from app.infrastructure.task_store.web import change_round, invalid_reason, load, seal_restored
 from app.schemas.plugin_configuration import PluginActivationConfiguration
-from app.schemas.web import WebStop
+from app.schemas.web import WebDecision, WebStop
 from internal_plugins.lyra_web.provider import web_tool_spec
 from tests.identity_access_test_support import build_test_trusted_context
 from tests.integration.tasks.support import _NOW, _run, collect_answer_stream
@@ -108,7 +108,7 @@ def _plan(run: TaskRun) -> tuple[TaskRun, TaskStep]:
 
 
 async def _start(database: PostgresDatabase, mode: Literal["review", "auto"] = "review",
-                 ) -> tuple[PostgresTaskStore, TaskRun]:
+                 *, before_pause: Literal["retry", "stop"] | None = None) -> tuple[PostgresTaskStore, TaskRun]:
     """W1 提交用户消息后登记一轮模型计划，确认模式进入 W2。"""
     await PostgresPluginPolicyStore(database).append("lyra_web", PluginActivationConfiguration(enabled=True),
                                                      expected_revision=0, modified_by="test")
@@ -131,6 +131,14 @@ async def _start(database: PostgresDatabase, mode: Literal["review", "auto"] = "
     run = await _save(store, planned, model.model_copy(update={"state": "dispatched", "result_json": None}))
     run = await _save(store, run, model)
     if mode == "review":
+        if before_pause == "retry":
+            await store.record_recovery(
+                _OWNER, run.task_ref, expected_revision=run.revision, claim_ref=run.claim_ref, now=_NOW,
+                reason="reauthorization_unavailable", attempt=1,
+            )
+            run = await store.get(_OWNER, run.task_ref)
+        elif before_pause == "stop":
+            await store.web_stop(_OWNER, run.task_ref, request_key="before_pause", grant_ref="grant_test")
         assert run.claim_ref
         await store.write_answer_stream(_OWNER, run.task_ref, round_number=1, claim_ref=run.claim_ref,
                                         draft_ref="draft_web", action="begin", text="待撤回的草稿")
@@ -153,7 +161,7 @@ async def _decide(store: PostgresTaskStore, run: TaskRun, grant: WebGrant,
         _OWNER, run.task_ref, request_key="decision_test", grant_ref=grant.selection.grant_ref,
         review_ref=grant.review_ref, expected_web_revision=grant.web_revision, round_number=run.round.number,
         policy_ref=grant.selection.policy_ref, site_ref=grant.selection.site_ref, queries=queries,
-        expected_revision=run.revision,
+        approval_available=True, expected_revision=run.revision,
     )
 
 
@@ -265,10 +273,67 @@ async def test_review_replay_and_atomic_adoption(factory: PostgresDatabase) -> N
         await validate_task_records(tx)
 
 
+async def test_authorization_retry_does_not_hide_original_plan(factory: PostgresDatabase) -> None:
+    """模型及工具步骤后的核权重试均保留原计划，不得重做模型或丢掉批准。"""
+    store, run = await _start(factory, before_pause="retry")
+    grant = await _status(store, run)
+    assert grant.phase == "review" and grant.queries == _PROPOSED
+    resumed = await _decide(store, run, grant)
+    assert resumed
+    run, step = _attempt(await _lease(store, resumed))
+    run = await _save(store, run, step.model_copy(update={"sequence": 3}))
+    await store.record_recovery(
+        _OWNER, run.task_ref, expected_revision=run.revision, claim_ref=run.claim_ref, now=_NOW,
+        reason="reauthorization_unavailable", attempt=1,
+    )
+    batch = await store.web_claim(run, step.step_ref)
+    assert batch and batch.queries == _EDITED and not (await _status(store, run)).requests
+
+
+async def test_site_conflict_closes_old_goal_or_followup(factory: PostgresDatabase) -> None:
+    """存量任务与新补答都不能把既有限站扩大到别站。"""
+    store, run = await _start(factory)
+    conflict = "请只在 other.example.org 查找"
+    async with factory.transaction() as tx:
+        selection, ledger = await load(tx, run)
+        old = run.model_copy(update={"goal": conflict})
+        assert await invalid_reason(tx, old, selection, ledger, _NOW) == "web_input_changed"
+        pending = run.model_copy(update={"question_step_ref": "question_test"})
+        for answer in ("请只在 example.org 查找", conflict):
+            await change_round(tx, pending, now=_NOW, additions=False, choice=None, answer=answer,
+                               identity=run.round.execution_identity)
+            if answer != conflict:
+                assert (await load(tx, run))[1] == ledger
+    assert (await _status(store, run)).reason == "web_input_changed"
+
+
+async def test_stop_wins_before_pause_releases_lease(factory: PostgresDatabase) -> None:
+    """停止先提交后，待审事务仍归还执行权，不再允许批准或自动唤醒。"""
+    store, run = await _start(factory, before_pause="stop")
+    assert run.state is TaskState.WAITING_INPUT and run.claim_ref is None
+    card = await WebControl(store, None, store.inspect, lambda _: None).command(_OWNER, run.task_ref, _CONTEXT)
+    assert card.reason == "web_stopped" and card.can_continue_local
+    assert not card.can_approve and not card.can_skip and not card.requests
+
+
 async def test_skip_resumes_but_never_releases(factory: PostgresDatabase) -> None:
     store, run = await _start(factory)
-    resumed = await _decide(store, run, await _status(store, run), None)
-    assert resumed is not None
+    scheduled: list[TaskRun] = []
+
+    async def offline() -> WebPolicy:
+        raise AssertionError("跳过检索不应访问搜索服务策略")
+
+    grant = await _status(store, run)
+    assert grant.review_ref
+    control = WebControl(store, offline, store.inspect, scheduled.append)
+    skip = WebDecision(
+        grant_ref=grant.selection.grant_ref, approval_ref=grant.review_ref, idempotency_key_ref="skip_test",
+        expected_revision=run.revision, round_number=run.round.number, expected_web_revision=grant.web_revision,
+        policy_ref=grant.selection.policy_ref, site_ref=grant.selection.site_ref, action="skip",
+    )
+    receipt = await control.command(_OWNER, run.task_ref, _CONTEXT, skip)
+    assert receipt.reason == "web_skipped" and await control.command(_OWNER, run.task_ref, _CONTEXT, skip) == receipt
+    resumed, = scheduled
     run, step = _attempt(await _lease(store, resumed))
     run = await _save(store, run, step)
     assert await store.web_claim(run, step.step_ref) is None
@@ -384,6 +449,8 @@ async def test_expired_or_changed_policy_only_allows_local_continuation(
     assert card.web_revision == original.web_revision and card.revision == run.revision
     with pytest.raises(TaskConflict):
         await _decide(store, run, original)
+    with pytest.raises(TaskConflict):
+        await _decide(store, run, original, None)
     local = _run().round.model_copy(update={"number": 2, "started_at": now, "deadline_at": now + timedelta(minutes=5)})
     run = await store.control(_OWNER, run.task_ref, action="continue", expected_revision=run.revision,
                               now=now, new_round=local, web_local_only=(card.grant_ref, card.web_revision))

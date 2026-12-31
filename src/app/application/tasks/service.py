@@ -208,7 +208,7 @@ class TaskService:
         if original is not None:
             return original
         metadata = metadata.copy()
-        await self.web.freeze(metadata)
+        await self.web.freeze(metadata, goal=goal)
         metadata = self._runner.tools.admit_mcp_selection(metadata).copy()
         metadata.pop("request_span_id", None)
         trace, span = current_http_request.get()
