@@ -29,6 +29,7 @@ from app.application.answers.checks import check_gap, verify_checks
 from app.application.answers.citations import (
     CitationConflict,
     answer_citations,
+    cited_quote_ranges,
     conflicting_table_filename,
     contains_direct_quote,
     number_answer_citations,
@@ -290,19 +291,15 @@ async def validate_task_answer(
                         "核对重复陈述的事实，使每处标记都指向支持该陈述的片段。"))
     clocks = tuple(obs for obs in observations if obs.tool_ref == "calendar.query" and obs.status == "success")
     if branch is not None or clocks:
-        # 时钟只引述当地日期。与日期连用的星期仍是作者的断言，须连同日期核对。
+        # 只接受同一条逐字引文完整覆盖的日期与星期。时钟仅提供当地日期。
         clock_refs = {c.citation_id for obs in clocks for c in obs.citations if c.source_ref == "system_clock"}
-        other_quotes = {ref: spans for ref, spans in quote_passages.items() if ref not in clock_refs}
-        dated = (without_cited_quotes(raw_answer, decision.direct_quotes, other_quotes)
-                 if other_quotes else raw_answer)
-        if clock_refs and markers:
-            # 日期与星期之间可以有脚注。仅隐藏解析器识别的标记，保留原始行号和正文。
-            chars = list(dated)
-            for marker in markers:
-                if marker.reference in clock_refs:
-                    chars[marker.start:marker.end] = " " * (marker.end - marker.start)
-            dated = "".join(chars)
-        if calendar := calendar_issue(dated):
+        source_spans = {ref: spans for ref, spans in quote_passages.items() if ref not in clock_refs}
+        quoted = tuple(cited_quote_ranges(raw_answer, decision.direct_quotes, source_spans))
+        # 行内脚注可能位于日期和星期之间。只遮去已识别的脚注，保留原始偏移。
+        chars = list(raw_answer)
+        for marker in markers:
+            chars[marker.start:marker.end] = " " * (marker.end - marker.start)
+        if calendar := calendar_issue("".join(chars), quoted=quoted):
             issues.append(calendar)
     if plan and review and review.unread_attachments:
         author_text = (without_cited_quotes(raw_answer, decision.direct_quotes, quote_passages)

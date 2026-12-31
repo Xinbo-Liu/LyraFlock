@@ -274,17 +274,23 @@ def contains_direct_quote(text: str, quote: str, passages: Iterable[tuple[int, i
     return any(next(quote_positions(text, quote, p), None) is not None for p in passages)
 
 
-# 只在已绑定来源的正文中识别单层引语。块引用、嵌套及未闭合引号交给显式声明。
-def without_cited_quotes(text: str, quotes: tuple[TaskDirectQuote, ...],
-                         passages: Mapping[str, list[tuple[int, int]]]) -> str:
-    """只遮去脚注已绑定的逐字引述，同一句在未引用处仍是作者自己的陈述。"""
+def cited_quote_ranges(text: str, quotes: tuple[TaskDirectQuote, ...],
+                       passages: Mapping[str, list[tuple[int, int]]]) -> Iterator[tuple[int, int]]:
+    """逐一给出同源脚注范围内的逐字引文区间，保留原始偏移与各段独立边界。"""
     normalized = text.replace("\u00a0", " ")
-    chars = list(text)
     for q in quotes:
         literal = q.text.replace("\u00a0", " ")
         for passage in passages.get(q.citation_id, ()):
             for pos in quote_positions(normalized, literal, passage):
-                chars[pos:pos + len(literal)] = re.sub(r"[^\r\n]", " ", literal)
+                yield pos, pos + len(literal)
+
+
+def without_cited_quotes(text: str, quotes: tuple[TaskDirectQuote, ...],
+                         passages: Mapping[str, list[tuple[int, int]]]) -> str:
+    """只遮去脚注已绑定的逐字引述，同一句在未引用处仍是作者自己的陈述。"""
+    chars = list(text)
+    for start, end in cited_quote_ranges(text, quotes, passages):
+        chars[start:end] = re.sub(r"[^\r\n]", " ", text[start:end])
     return "".join(chars)
 
 

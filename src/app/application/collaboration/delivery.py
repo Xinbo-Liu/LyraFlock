@@ -14,14 +14,22 @@ _FORWARD = re.compile(_DAY + _JOIN + r"(?:本|下|这)?" + _WEEK)
 _BACKWARD = re.compile(_WEEK + _JOIN + _DAY)
 
 
-def calendar_issue(text: str) -> TaskValidationIssue | None:
-    """不改写模型原句。明确日期与星期冲突时要求原步骤自行核对，禁止把冲突传给下游。"""
-    for line_no, line in enumerate(text.splitlines(), 1):
-        # 调用方已按核实的引文范围遮去原文。仅排除直接标明其他历法的日期。
-        line = line.replace("**", "")
+def calendar_issue(text: str, *, quoted: tuple[tuple[int, int], ...] = ()) -> TaskValidationIssue | None:
+    """核对作者断言的公历日期和星期。quoted 按原文区间标明有出处的逐字引文。"""
+    # 日期中的局部加粗不改变读数。引文边界与正文使用同一套显示偏移。
+    if "**" in text:
+        quoted = tuple((left - 2 * text.count("**", 0, left), right - 2 * text.count("**", 0, right))
+                       for left, right in quoted)
+        text = text.replace("**", "")
+    offset = 0
+    for line_no, line in enumerate(text.splitlines(keepends=True), 1):
+        start = offset
+        offset += len(line)
         for pattern in (_FORWARD, _BACKWARD):
             for pair in pattern.finditer(line):
-                if line[:pair.start("y")].rstrip(" ：:").endswith(("农历", "阴历")):
+                if any(left <= start + pair.start() and start + pair.end() <= right for left, right in quoted):
+                    continue
+                if line[:pair.start("y")].rstrip().rstrip("：:").rstrip().endswith(("农历", "阴历")):
                     continue
                 try:
                     given = date(int(pair["y"]), int(pair["m"]), int(pair["d"]))
