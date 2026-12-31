@@ -21,6 +21,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from itertools import groupby
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -314,13 +315,27 @@ class XlsxCellProvenanceV1:
             self._sheet_links[ordinal] = tuple(links)
         return name, self._sheet_cells[ordinal]
 
-    def sheet_cells(self, ordinal: int) -> Iterator[tuple[str, str, CellDisplay, _Cell]]:
-        """同时交付显示、原格及坐标，未知格式和公式缓存不充当原生数值事实。"""
+    def sheet_cells(self, ordinal: int) -> Iterator[tuple[str, str, CellDisplay, _Cell, tuple[int, int] | None]]:
+        """随原格记录同列参照所在行及行宽。只描述物理对齐关系，不能据此认定业务含义。"""
         name, cells = self._sheet(ordinal)
-        for address in sorted(cells, key=_required_cell_origin_v1):
-            cell = cells[address]
-            yield name, address, display_cell(cell.text, cell_type=cell.cell_type, literal=cell.literal,
-                                             number_format=cell.number_format, date1904=self._date1904), cell
+        ordered = sorted(cells, key=_required_cell_origin_v1)
+        reference: tuple[int, set[int]] | None = None
+        for number, group in groupby(ordered, lambda a: _required_cell_origin_v1(a)[0]):
+            row = list(group)
+            columns = {_required_cell_origin_v1(address)[1] for address in row}
+            # 标题、合并区域、缺列和截断的长文字不提供可复核的单行参照。
+            if (row[0] == ordered[0] and not self._sheet_merges[ordinal] and len(row) > 1
+                    and all(cells[a].cell_type in {"s", "inlineStr", "str"} for a in row)):
+                reference = number, columns
+            if reference and columns != reference[1]:
+                reference = None
+            complete = all(not cells[a].formula and cells[a].text.strip() and len(cells[a].text) <= 4000 for a in row)
+            context = (reference[0], len(row)) if reference and complete else None
+            for address in row:
+                cell = cells[address]
+                display = display_cell(cell.text, cell_type=cell.cell_type, literal=cell.literal,
+                                       number_format=cell.number_format, date1904=self._date1904)
+                yield name, address, display, cell, context
 
     def chart_range(self, formula: str) -> dict[int, tuple[str, str, bool]]:
         """只读取单一工作表一维 A1 区间，返回从零起点、原格位置、原值及公式缓存标记。"""

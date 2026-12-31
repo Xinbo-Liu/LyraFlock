@@ -25,6 +25,7 @@ from agent_contracts.tasks.outputs import (
 )
 from app.application.answers.attachment_claims import unread_attachment_reference
 from app.application.answers.attachment_coverage import attachment_disclosures, unavailable_visual_binding
+from app.application.answers.attachment_table import review_attachment_table
 from app.application.answers.checks import check_gap, verify_checks
 from app.application.answers.citations import (
     CitationConflict,
@@ -379,6 +380,16 @@ async def validate_task_answer(
         return None, (issue,)
     if any(q.citation_id in rows for q in decision.direct_quotes):
         disclosures = (*disclosures, "由智能体选列。地址和原值取自原表，有同列参照时一并列出。")
+    if selected and any(item.tool_ref == "attachment.read" for item in observations):
+        prose = list(citation_body)
+        for marker in markers:
+            prose[marker.start:marker.end] = " " * (marker.end - marker.start)
+        message = plan.message if plan and plan.message else ""
+        issue, attachment_gap = review_attachment_table(
+            observations, selected, statements, "\n".join(("".join(prose), message, *declared_limits)))
+        if issue:
+            return None, (issue,)
+        table_gap = table_gap or attachment_gap
     if plan and (issue := document_count_issue(plan, statements,
                                              normalize_markdown(answer_text) if complete else None)):
         return None, (issue,)

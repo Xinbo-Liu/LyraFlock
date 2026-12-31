@@ -33,15 +33,16 @@ def _frame(*, unit: str = "厘米", merged: bool = False) -> dict[str, object]:
     }
 
 
-def _record(*, merged: bool = False, frame: dict[str, object] | None = None) -> TaskObservation:
+def _record(*, merged: bool = False, frame: dict[str, object] | None = None,
+            ref: str = "C1", row: int = 7) -> TaskObservation:
     reading = parsed_table_row_reading_v1(frame or _frame(merged=merged))
     query = _Query(change_before_write=False)
     group = _dependency_group(query)
     source = query.evidence[0]
     cell_ranges: list[JsonValue] = [list(item) for item in reading.cell_text_ranges] if reading.single_row else []
     data: dict[str, JsonValue] = {"evidence_views": [
-        {"citation_id": "C1", "row_cells": cell_ranges, "omitted_characters": 0}]}
-    citation = replace(CITATION, quote=reading.text, sheet="测站", row=7, source_label="样本.xlsx",
+        {"citation_id": ref, "row_cells": cell_ranges, "omitted_characters": 0}]}
+    citation = replace(CITATION, citation_id=ref, quote=reading.text, sheet="测站", row=row, source_label="样本.xlsx",
         space_ref=group.space_ref, source_ref=source.source_ref, source_version_ref=source.source_version_ref,
         content_digest=source.content_digest, locator=json.dumps(source.locator.to_object()))
     return TaskObservation(tool_ref="knowledge.search", status="success", text="测站记录", citations=(citation,),
@@ -185,17 +186,116 @@ async def test_reread_new_id_does_not_change_the_selection(corrected: bool, extr
 
 
 
-@pytest.mark.anyio
-async def test_original_columns_survive_paraphrases_without_lifting_actual_constraints() -> None:
-    """用原始坐标交付，问法不决定摘录能否成立。增选无关列不能消解真冲突。"""
+def _station(first: str = "预计时长（秒）") -> dict[str, object]:
     frame = _frame()
     frame["column_end"] = 4
     cells, headers = frame["cells"], frame["headers"]
     assert isinstance(cells, list) and isinstance(headers, list)
-    headers[1][1], headers[2][1] = "预计时长（秒）", "采样时长（秒）"
+    headers[1][1], headers[2][1] = first, "采样时长（秒）"
     cells[1][1], cells[2][1] = "25", "18"
     headers.append(["D2", "保存位置", None, "General", False, 1, 1])
     cells.append(["D7", "东站", None, "General", False, 1, 1])
+    return frame
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("first", "question", "accepted"), [
+    ("时长（秒）", "采样时长", {"C", "BC", "CD"}),
+    ("时长（秒）", "采样时长和时长", {"BC"}),
+    ("预计时长（秒）", "只要采样时长，不要预计时长", {"C"}),
+    ("预计时长（秒）", "只查采样时长", {"C"}),
+    ("预计时长（秒）", "采样时长，不需要预计时长和保存位置", {"C"}),
+    ("预计时长（秒）", "不要预计时长，采样时长", {"C", "CD"}),
+    ("预计时长（秒）", "采样时长，排除 B2", {"C", "CD"}),
+    ("预计时长（秒）", "仅需“采样时长”，不要“预计时长”", {"C"}),
+    ("未审批", "是否未审批，采样时长是多少？", {"BC"}),
+    ("预计时长（秒）", "对比采样时长和预计时长", {"BC"}),
+    ("预计时长（秒）", "对比采样时长和预计时长。原话：“不要预计时长”", {"BC"}),
+    ("预计时长（秒）", "假设不要预计时长。实际请比较预计时长和采样时长", {"BC"}),
+    ("预计时长（秒）", "采样时长，保存位置可选", {"C", "BC", "CD"}),
+    ("预计时长（秒）", "采样时长，如果有需要再附保存位置", {"C", "BC", "CD"}),
+    ("采样时长（秒）", "C7 的采样时长", {"C", "BC", "CD"}),
+    ("采样时长（秒）", "采样时长（C2）", {"C", "BC", "CD"}),
+    ("采样时长（米）", "采样时长（秒）", {"C", "BC", "CD"}),
+    ("预计时长（米）", "采样时长，不要预计时长（米）", {"C", "CD"}),
+    ("预计时长（秒）", "B7 的采样时长", set()),
+])
+async def test_explicit_columns_are_scoped_to_distinct_mentions(
+    first: str, question: str, accepted: set[str],
+) -> None:
+    observed = (_record(frame=_station(first)),)
+    for columns in ("B", "C", "BC", "CD"):
+        selected = TableSelection("C1", tuple(letter + "7" for letter in "A" + columns))
+        quotes = selected_cells((selected,), observed)
+        answer, issues = await validate_task_answer(
+            TaskFinish(answer=quote_body(quotes), citation_ids=("C1",), direct_quotes=quotes),
+            observations=observed, is_root=True, user_statements=("YS-51 的" + question,))
+        if columns in accepted:
+            assert answer and not issues and not answer.partial_reason
+            assert ("25" in answer.text) == ("B" in columns)
+        else:
+            assert not answer and issues[0].code == "table_field_mismatch"
+
+
+@pytest.mark.anyio
+async def test_distinct_subjects_need_their_own_fields_and_both_rows() -> None:
+    other = _station()
+    other["row_start"] = other["row_end"] = 8
+    other["cells"] = [[col + "8", value, None, "General", False, 1, 1]
+                      for col, value in zip("ABCD", ("YS-52", "30", "21", "西站"), strict=True)]
+    observed = (_record(frame=_station()), _record(frame=other, row=8, ref="C2"))
+    for first, second in (("C7", "B8"), ("B7", "C8"), ("C7", "")):
+        selection: tuple[TableSelection, ...] = (TableSelection("C1", ("A7", first)),)
+        if second:
+            selection += (TableSelection("C2", ("A8", second)),)
+        quotes = selected_cells(selection, observed)
+        answer, issues = await validate_task_answer(
+            TaskFinish(answer=quote_body(quotes), citation_ids=tuple(s.citation_id for s in selection),
+                       direct_quotes=quotes),
+            observations=observed, is_root=True,
+            user_statements=("YS-51 只查采样时长，不要预计时长，YS-52 只查预计时长",))
+        if first == "C7" and second:
+            assert answer and not issues and not answer.partial_reason and "18" in answer.text and "30" in answer.text
+        else:
+            assert not answer and issues[0].code in {"table_field_mismatch", "table_subject_mismatch"}
+
+    quotes = selected_cells((TableSelection("C1", ("A7", "C7")),), observed)
+    finish = TaskFinish(answer=quote_body(quotes), citation_ids=("C1",), direct_quotes=quotes)
+    result, issues = await validate_task_answer(finish, observations=observed, is_root=True,
+        user_statements=("YS-51 的 C8",))
+    assert not result and issues[0].code == "table_field_mismatch"
+    result, issues = await validate_task_answer(finish, observations=observed, is_root=True,
+        user_statements=("YS-51 的采样时长和预计时长", "预计时长不要了"))
+    assert result and not issues and not result.partial_reason and "25" not in result.text
+    result, issues = await validate_task_answer(replace(finish, limitations=("预计时长 25 秒。",)),
+        observations=observed, is_root=True, user_statements=("YS-51 采样时长，不要预计时长",))
+    assert not result and issues[0].code == "table_field_mismatch"
+
+
+@pytest.mark.anyio
+async def test_excluded_column_is_rejected_then_corrected_before_delivery() -> None:
+    async def read(_: TaskToolContext) -> TaskObservation:
+        return _record(frame=_station())
+
+    model = ScriptModel(
+        native_tool_turn(("knowledge.search", {})),
+        native_tool_turn(("task.prepare_answer", {"rows": [{"citation_id": "C1", "cells": ["A7", "B7", "C7"]}]})),
+        native_tool_turn(("task.prepare_answer", {"rows": [{"citation_id": "C1", "cells": ["A7", "C7"]}]})),
+    )
+    runner, store, _, _, run = await setup_run(model, tool=Tool(read))
+    result = await runner.run(store._save_run(run.model_copy(update={"goal": "YS-51 只要采样时长，不要预计时长"})))
+    assert result.state is TaskState.COMPLETED and result.result and len(model.requests) == 3
+    assert "18" in result.result.text and "25" not in result.result.text
+    feedback = next(m.content_text for m in model.requests[-1].messages if "table_field_mismatch" in m.content_text)
+    assert "rows.0.cells" in feedback and "排除" in feedback
+
+
+@pytest.mark.anyio
+async def test_original_columns_survive_paraphrases_without_lifting_actual_constraints() -> None:
+    """用原始坐标交付，问法不决定摘录能否成立。增选无关列不能消解真冲突。"""
+    frame = _station()
+    headers = frame["headers"]
+    assert isinstance(headers, list)
     paraphrase = "YS-51 采集了多久，存在哪里？"
     for selection in (("A7", "C7", "D7"), ("A7", "B7", "C7", "D7")):
         observed = (_record(frame=frame),)

@@ -70,8 +70,10 @@ def read_office_part(
 
         def native() -> Iterator[DocumentPassage]:
             if book:
-                for name, address, display, cell in book.sheet_cells(page):
+                for name, address, display, cell, context in book.sheet_cells(page):
                     location: dict[str, JsonValue] = {"sheet": name, "cell": address, "formula_cache": cell.formula}
+                    if context:
+                        location["row_context"] = list(context)
                     if cell.cell_type in {"n", "d"} or not display.verbatim:
                         location.update(raw_value=cell.text[:1000], number_format=cell.number_format[:255])
                     if not display.verbatim:

@@ -17,9 +17,10 @@ import pytest
 from PIL import Image
 from pydantic import JsonValue, TypeAdapter
 
-from agent_contracts.foundation.document_media import DocumentPassage
+from agent_contracts.foundation.document_media import DocumentPage, DocumentPassage
 from agent_contracts.foundation.visual_index import VISUAL_MAX_BLOCKS, VisualAttribute, VisualReading, VisualText
 from agent_contracts.tasks.models import ReadingCoverage, TaskFinish, TaskObservation
+from agent_contracts.tasks.outputs import DocumentPlan
 from app.application.tasks import attachment_tool
 from app.application.tasks.answer_validation import validate_task_answer
 from app.application.tasks.attachment_tool import AttachmentRead, AttachmentReading, AttachmentTool
@@ -89,6 +90,71 @@ async def test_image_reading_keeps_interpretation_separate_from_verbatim_materia
     assert all(serialized.count(passage.text) == 1 for passage in passages)
 
 
+async def _read_workbook(path: Path) -> tuple[TaskObservation, DocumentPage, TaskToolContext]:
+    """将实际解析的工作表交给附件读取工具，保留原始定位、显示状态和文件版本。"""
+    content = path.read_bytes()
+    page, _ = read_office_part(content, ImportMediaTypeV1.XLSX, 1, 1, 0)
+    data = AttachmentData(attachment_ref="01940000-0000-7000-8000-000000000001",
+                          conversation_id="conversation", filename=path.name,
+                          media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                          size_bytes=len(content), sha256=hashlib.sha256(content).hexdigest(),
+                          state="attached", expires_at=None)
+    store = Mock(get=AsyncMock(return_value=data))
+    interpreter = Mock(read=AsyncMock(return_value=AttachmentReading(page.passages, page.limitations,
+        coverage=ReadingCoverage(reading_ref="workbook", total_units=page.units,
+            start_unit=0, start_character=0, end_unit=1, end_character=0,
+            read_characters=sum(len(p.text) for p in page.passages), reached_end=True),
+        window_passage_count=len(page.passages))))
+    context = TaskToolContext("task", "read", OWNER, (), datetime.now(UTC) + timedelta(minutes=1),
+                              conversation_id=data.conversation_id,
+                              attachments=AttachmentSelection(approved=(data.attachment_ref,),
+                                  versions=((data.attachment_ref, data.sha256 or ""),)))
+    observed = await AttachmentTool(store, interpreter).execute({"attachment_ref": data.attachment_ref}, context)
+    return observed, page, context
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("merged", (False, True))
+async def test_workbook_columns_in_chat_and_document_share_the_verified_row(tmp_path: Path, merged: bool) -> None:
+    path = tmp_path / "测站.xlsx"
+    rows = (
+        '<row r="2"><c r="A2" t="inlineStr"><is><t>编号</t></is></c>'
+        '<c r="B2" t="inlineStr"><is><t>时长（秒）</t></is></c>'
+        '<c r="C2" t="inlineStr"><is><t>采样时长（秒）</t></is></c></row>'
+        '<row r="7"><c r="A7" t="inlineStr"><is><t>YS-51</t></is></c>'
+        '<c r="B7"><v>25</v></c><c r="C7"><v>18</v></c></row>'
+    )
+    write_xlsx_fixture_v1(path, [("测站", rows)], merged_ranges=[["C7:D7"]] if merged else None)
+    observed, _, _ = await _read_workbook(path)
+    ids = {source.quote: source.citation_id for source in observed.citations}
+    for plan in (None, DocumentPlan(title="测站", headings=())):
+        for readings, actual in (("18", "18"), ("25", "25"), ("18 25", "18 25"), ("18", "18 25")):
+            selected = (ids["YS-51"], ids["采样时长（秒）"], *(ids[value] for value in readings.split()))
+            title = "# 测站\n\n" if plan else ""
+            body = title + "YS-51 采样时长（秒） " + actual + "".join(f"[^{ref}]" for ref in selected)
+            finish = TaskFinish(answer=body, citation_ids=selected, document=plan)
+            result, issues = await validate_task_answer(finish, observations=(observed,), is_root=True,
+                user_statements=("YS-51 只要采样时长，不要时长",))
+            if merged:
+                assert not result and issues[0].code == "table_context_required"
+            elif actual == "18":
+                assert result and not issues and not result.partial_reason
+                assert {c.quote for c in result.citations} == {"YS-51", "采样时长（秒）", "18"}
+                assert result.outputs[-1].kind == ("document" if plan else "message")
+            else:
+                assert not result and issues[0].code == "table_field_mismatch"
+    if merged:
+        return
+    correct = TaskFinish(answer=f"采样记录 [^{ids['18']}]", citation_ids=(ids["18"],))
+    for item in (replace(observed, citations=observed.citations[1:]),
+                 replace(observed, citations=observed.citations[3:]),
+                 replace(observed, citations=tuple(replace(c, source_version_ref="b" * 64) if c.quote == "25" else c
+                                                    for c in observed.citations))):
+        result, issues = await validate_task_answer(correct, observations=(item,), is_root=True,
+            user_statements=("YS-51 只要采样时长",))
+        assert not result and issues[0].code == "table_context_required"
+
+
 @pytest.mark.anyio
 async def test_private_workbook_amounts_reach_calculator_with_their_original_cell_units(tmp_path: Path) -> None:
     path = tmp_path / "预算.xlsx"
@@ -106,26 +172,9 @@ async def test_private_workbook_amounts_reach_calculator_with_their_original_cel
               '<numFmt numFmtId="168" formatCode="# ?/?"/></numFmts><cellXfs>'
               + "".join(f'<xf numFmtId="{i}"/>' for i in (0, 164, 165, 166, 2, 167, 168)) + '</cellXfs>')
     write_xlsx_fixture_v1(path, [("经营指标", rows)], styles=styles)
-    content = path.read_bytes()
-    page, _ = read_office_part(content, ImportMediaTypeV1.XLSX, 1, 1, 0)
+    observed, page, context = await _read_workbook(path)
     assert [p.text for p in page.passages[4:10]] == ["12.5%", "2025-01-01", "000042", "0.125", "30", "1.00"]
     assert all(p.location["display_status"] == "unverified" and not p.verbatim for p in page.passages[10:])
-    data = AttachmentData(attachment_ref="01940000-0000-7000-8000-000000000001",
-                          conversation_id="conversation", filename=path.name,
-                          media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                          size_bytes=len(content), sha256=hashlib.sha256(content).hexdigest(),
-                          state="attached", expires_at=None)
-    store = Mock(get=AsyncMock(return_value=data))
-    interpreter = Mock(read=AsyncMock(return_value=AttachmentReading(page.passages, page.limitations,
-        coverage=ReadingCoverage(reading_ref="workbook", total_units=page.units,
-            start_unit=0, start_character=0, end_unit=1, end_character=0,
-            read_characters=sum(len(p.text) for p in page.passages), reached_end=True),
-        window_passage_count=len(page.passages))))
-    context = TaskToolContext("task", "read", OWNER, (), datetime.now(UTC) + timedelta(minutes=1),
-                              conversation_id=data.conversation_id,
-                              attachments=AttachmentSelection(approved=(data.attachment_ref,),
-                                  versions=((data.attachment_ref, data.sha256 or ""),)))
-    observed = await AttachmentTool(store, interpreter).execute({"attachment_ref": data.attachment_ref}, context)
     assert all(c.locator for c in model_observation(observed).citations)
     by_quote = {c.quote: c.citation_id for c in observed.citations}
     facts = observed.data["numeric_facts"]

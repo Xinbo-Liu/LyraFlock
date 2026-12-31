@@ -1,6 +1,5 @@
 """用解析器记录的单元格区间核验原行，模型只选地址。"""
 
-import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
@@ -25,9 +24,8 @@ from agent_contracts.tasks.models import (
     TaskValidationIssue,
 )
 from agent_contracts.tasks.sources import DocumentSourceBinding, EvidenceSourceBinding
-from app.application.answers.citations import identifier_tokens, quote_body
-from app.application.answers.quantities import cell_dimensions, explicit_dimensions
-from app.application.answers.quantity_units import COUNT_UNIT, UNIT
+from app.application.answers.citations import quote_body
+from app.application.answers.table_fields import FieldRow, review_fields
 
 
 class TableSelectionError(ValueError):
@@ -224,72 +222,13 @@ def selected_cells(
     return tuple(quotes)
 
 
-_HEADER_UNIT = re.compile(r"[（(]\s*(" + UNIT + r")\s*[）)]$")
-
-
-def _column_name(label: str) -> str:
-    """只将明确的计量单位从字段名拆出，保留其他限定条件。"""
-    unit = _HEADER_UNIT.search(label)
-    if unit and (explicit_dimensions(unit[1]) or re.fullmatch(COUNT_UNIT, unit[1])):
-        label = label[:unit.start()].strip() or label
-    return label.casefold()
-
-
-def _field_selection(
-    fields: dict[str, str], cells: tuple[str, ...], values: dict[str, str], matching: set[str], question: str,
-) -> tuple[set[str], str]:
-    """原行限定可核事实。逐字明示的字段须覆盖，其他选列不用复述表头；选满整行也不解除歧义。"""
-    labels: dict[str, set[str]] = defaultdict(set)
-    readings: dict[str, set[str]] = defaultdict(set)
-    question = question.replace("（", "(").replace("）", ")")
-    names = {cell: header.partition(" · ")[2].strip().replace("（", "(").replace("）", ")")
-             for cell, header in fields.items()}
-    for cell, name in names.items():
-        if name or cell not in matching:
-            labels[_column_name(name)].add(cell)
-        if cell not in matching:
-            readings[values[cell]].add(cell)
-
-    selected = set(cells)
-    requested: set[str] = set()
-    competing: set[str] = set()
-    addresses = identifier_tokens(question) - set(values.values())
-    for name, columns in labels.items():
-        # 只认原行与同列参照的真实地址。相同列名下，单位或地址可以唯一指明列。
-        explicit = {c for c in columns if c.casefold() in addresses
-                    or fields[c].partition(" · ")[0].casefold() in addresses}
-        exact = {c for c in columns if names[c] and names[c].casefold() in question}
-        if explicit or exact or name and name in question:
-            requested.update(explicit | exact or columns)
-        if len(columns) > 1 and columns & (selected - matching) and len(explicit | exact) != 1:
-            competing.update(columns)
-    answers = selected - matching
-    if not answers:
-        return requested, "当前只能核对对象，尚未定位答复字段。请确认要查的列。"
-    # 无表头也有真实坐标。判断候选列看整条原行，不能通过少选或多选制造唯一性。
-    if any(not names[c] and c not in requested for c in answers) and len(values.keys() - matching) > 1:
-        competing.update(values.keys() - matching)
-    for cell in answers:
-        equal = readings[values[cell]]
-        if len(equal) > 1 and not equal.intersection(requested):
-            competing.update(equal)
-    if not competing:
-        return requested, ""
-    references = sorted({fields[cell].partition(" · ")[0] or cell for cell in competing})
-    return requested, "原行有多列无法区分。请确认所问字段对应的位置（" + "、".join(references[:8]) + "）。"
-
-
 def review_table(
     decision: TaskAnswerDeclaration, rows: Mapping[str, ReadRow | None], statements: tuple[str, ...],
     calculated_refs: set[str],
 ) -> tuple[TaskValidationIssue | None, str]:
     """智能体选择相关列。核验原行、显式约束和原格摘录，不用用户是否逐字复述表头判断语义。"""
     gap = ""
-    original = "\n".join(statements)
-    question = original.casefold()
-    requested = explicit_dimensions(original)
-    codes = identifier_tokens(question)
-    object_codes = {key for key in codes if any(c.isalpha() for c in key)}
+    selected: dict[str, tuple[int, set[str]]] = {}
     adopted: list[TaskDirectQuote] = []
     for index, ref in enumerate(decision.citation_ids):
         if ref not in rows:
@@ -307,37 +246,30 @@ def review_table(
                 or row.quotes(TableSelection(ref, cells)) != quotes):
             return TaskValidationIssue(code="table_record_required", field="direct_quotes", index=index,
                 message="请按原行选取对象格和数据格。每个地址须属于对应 citation_id，不可把不同记录拼在一起。"), ""
-        keys = {addr: text.partition(" · ")[2].strip().casefold() for addr, text in row.values.items()}
-        matching = {addr for addr, value in keys.items()
-                    if value in (codes if identifier_tokens(value) == {value} else question)}
-        subjects = {c for c in matching if not object_codes or keys[c] in object_codes}
-        if not subjects.intersection(cells):
-            hint = "请核对同一条记录的对象和答案。"
-            if subjects:
-                hint = "请核对本行与原问一致的地址 " + "、".join(sorted(subjects)[:8]) + "，确认后重新选格。"
-            return TaskValidationIssue(code="table_subject_mismatch", field="direct_quotes", index=index,
-                message="所选原行缺少与问题对应的对象格。" + hint), ""
-        fields = {addr: row.headers.get(pos[1], "") for addr in row.values if (pos := xlsx_cell_origin_v1(addr))}
-        named, uncertainty = _field_selection(fields, cells, keys, matching, question)
-        if not named.issubset(cells):
-            return TaskValidationIssue(code="table_field_mismatch", field="direct_quotes", index=index,
-                message="所选记录未覆盖问题明示的同列参考格。请核对原列、表格和限定条件。"), ""
-        dimensions: set[str] = set()
-        for cell in cells:
-            header = fields[cell]
-            measured = cell_dimensions(row.values[cell].partition(" · ")[2], header)
-            suffix = _HEADER_UNIT.search(header)
-            declared = explicit_dimensions(suffix[1]) if suffix else set()
-            if measured and declared and not measured <= declared:
-                return TaskValidationIssue(code="table_unit_mismatch", field="direct_quotes", index=index,
-                    message="原格与表头标明的单位不一致。请核对原始记录，不能借用其他列的单位。"), ""
-            if cell in named or not named and cell not in matching:
-                dimensions.update(measured)
-        if not requested <= dimensions:
-            return TaskValidationIssue(code="table_unit_mismatch", field="direct_quotes", index=index,
-                message="所选读数或其同列参照缺少对应的计量单位。请核对所问字段。"), ""
-        gap = gap or uncertainty
+        selected[ref] = index, set(cells)
         adopted.extend(quotes)
+    if selected:
+        # 同一来源、修订和同一组参照格内核对多对象，不能借用别表的同名列或其他修订的对象格。
+        tables: dict[tuple[object, ...], list[FieldRow]] = defaultdict(list)
+        for ref, row in rows.items():
+            if not row:
+                continue
+            source = row.source
+            key = (source.space_ref, source.source_ref, source.source_version_ref, source.sheet,
+                   tuple(sorted(row.headers.items())))
+            values = {cell: value.partition(" · ")[2] for cell, value in row.values.items()}
+            headers = {cell: (header.partition(" · ")[0], header.partition(" · ")[2])
+                       for cell in values if (pos := xlsx_cell_origin_v1(cell))
+                       for header in (row.headers.get(pos[1], ""),)}
+            index_or_none, chosen = selected.get(ref, (None, set()))
+            tables[key].append(FieldRow(values, headers, chosen, index_or_none))
+        for records in tables.values():
+            if not any(record.selected for record in records):
+                continue
+            issue, uncertainty = review_fields(records, statements, prose="\n".join(decision.limitations))
+            if issue:
+                return issue, ""
+            gap = gap or uncertainty
     if adopted and isinstance(decision, TaskFinish) and decision.answer != quote_body(adopted):
         return TaskValidationIssue(code="table_statement_unbound", field="answer",
                                    message="表格事实须保持核对后的原格、原行和对应脚注。"), ""

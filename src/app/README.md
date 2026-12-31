@@ -118,6 +118,7 @@ uv run lint-imports --config .importlinter
     - [\_\_init\_\_.py](application/answers/__init__.py) — 用户明确的答复要求及其来源证据。
     - [attachment\_claims.py](application/answers/attachment_claims.py) — 按本轮可见目录识别尚无读取回执的原件。
     - [attachment\_coverage.py](application/answers/attachment_coverage.py) — 按附件及其内容版本汇总实际阅读范围，并披露采用的内容与缺口。
+    - [attachment\_table.py](application/answers/attachment_table.py) — 用同一版直传工作表的逐格引用核对答复与文档选列。
     - [checks.py](application/answers/checks.py) — 校验智能体明确采用的逐项原文声明。核验不会按提问措辞自动增删项目。
     - [citations.py](application/answers/citations.py) — 按 Markdown 行内引用绑定原片段身份，并只替换引用标记生成公开展示编号。
     - [document\_requirements.py](application/answers/document_requirements.py) — 核对文档声明绑定的原始数量与最终正文，不解析用户写作意图。
@@ -131,6 +132,7 @@ uv run lint-imports --config .importlinter
     - [settings.py](application/answers/settings.py) — 为同会话历史检索生成候选键，保留显式单位和期间。
     - [source\_statements.py](application/answers/source_statements.py) — 按原文标点定位完整陈述，保留上下文。
     - [table\_evidence.py](application/answers/table_evidence.py) — 用解析器记录的单元格区间核验原行，模型只选地址。
+    - [table\_fields.py](application/answers/table_fields.py) — 按原行、用户分句和字段出现位置核验选列范围与单位。
     - [visual\_evidence.py](application/answers/visual_evidence.py) — 视觉解读只选取已读区域。位置从同一原图的结构化回执重算。
   - **[auth/](application/auth)**
     - [\_\_init\_\_.py](application/auth/__init__.py) — 工作台权限、会话复核与任务执行授权。
