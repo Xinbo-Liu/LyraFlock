@@ -8013,7 +8013,7 @@ export interface components {
             version_label: string;
         };
         /** @enum {string} */
-        PlanningReason: "model_unavailable" | "plan_invalid" | "planning_unknown" | "no_candidates" | "missing_information" | "plan_too_large" | "agent_changed" | "model_changed";
+        PlanningReason: "model_unavailable" | "plan_invalid" | "planning_unknown" | "no_candidates" | "missing_information" | "plan_too_large" | "agent_changed" | "agent_knowledge_denied" | "model_changed";
         /**
          * PlanningRequest
          * @description 一条操作最多触发一次无工具规划。指定参与者即白名单，保留的步骤不可被模型改写。
@@ -8044,6 +8044,11 @@ export interface components {
          */
         PlanningResult: {
             group?: components["schemas"]["CollaborationView"] | null;
+            /**
+             * Participant Number
+             * @description 在请求中指定的参与者序号，从 1 开始
+             */
+            participant_number?: number | null;
             plan?: components["schemas"]["CollaborationPlan"] | null;
             question?: components["schemas"]["StepText"] | null;
             reason?: components["schemas"]["PlanningReason"] | null;
@@ -8052,6 +8057,11 @@ export interface components {
              * @enum {string}
              */
             status: "planned" | "clarification" | "manual";
+            /**
+             * Step Number
+             * @description 校验失败的步骤序号，含保留步骤，从 1 开始
+             */
+            step_number?: number | null;
         };
         /**
          * PluginActivationConfiguration

@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { BusinessWorkbenchApiClient, type AgentCard, type CollaborationCreate } from '../api/client';
 import { mockBroadcastChannels, mockDialogMethods } from '../shared/browser.test-support';
+import { planIssue } from './AutoPlanForm';
 import { CollaborationHub } from './CollaborationHub';
 import { newStep, prepareSteps, validPlan } from './plan';
 
@@ -41,6 +42,40 @@ async function click(text: string) {
   expect(button).toBeTruthy();
   await act(async () => button!.click());
 }
+
+it('选材不相容时按步骤和本次指定的可见参与者提示调整，保留原选择', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  mockDialogMethods(); mockBroadcastChannels();
+  const client = new BusinessWorkbenchApiClient();
+  const reviewer: AgentCard = { ...card, published_profile: { ...profile, collaboration: 'auto' } };
+  const reporter: AgentCard = { ...card, agent_id: 'report', published_profile: { ...profile, name: '汇总员', collaboration: 'auto' } };
+  vi.spyOn(client, 'createConversation').mockResolvedValue({ conversation_id: 'conv' } as Awaited<ReturnType<typeof client.createConversation>>);
+  const issue = { status: 'manual', reason: 'agent_knowledge_denied', step_number: 2, participant_number: 1 } as const;
+  const plan = vi.spyOn(client, 'planCollaboration').mockResolvedValue(issue);
+  const start = vi.spyOn(client, 'startCollaboration');
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => root.render(<CollaborationHub client={client} open conversationId="" cards={[reviewer, reporter]}
+      resources={{ files: [], knowledge: { mode: 'auto' } }} input={step.goal} onClose={vi.fn()} onChanged={vi.fn()}
+      onWaiting={vi.fn()} onCreated={vi.fn()} onOpen={vi.fn()}/>));
+    await click('自动协作');
+    const [first, second] = document.querySelectorAll<HTMLInputElement>('.coop-people input');
+    await act(async () => second.click());
+    await act(async () => first.click());
+    const selection = document.querySelector<HTMLInputElement>('.coop-line input[type=checkbox]')!;
+    await act(async () => selection.click());
+    await click('生成并执行');
+    const message = document.querySelector('[role=alert]')!.textContent;
+    expect(message).toMatch(/第 2 步.*汇总员.*所选资料.*调整.*更换参与者.*手动编排/);
+    expect(message).not.toMatch(/权限已变化/);
+    expect(first.checked && second.checked && selection.checked).toBe(true);
+    expect(start).not.toHaveBeenCalled();
+    const participants = plan.mock.calls[0][1].participants!;
+    expect(planIssue(issue, participants, [{ ...reporter, can_use: false }])).not.toContain('汇总员');
+    expect(planIssue(issue, participants, [{ ...reporter, published_version: 3 }])).not.toContain('汇总员');
+    expect(planIssue({ status: 'manual', reason: 'agent_changed' }, participants, [reporter])).toMatch(/权限.*重新选择/);
+  } finally { await act(async () => root.unmount()); }
+});
 
 it('预览后返回自动协作再编排，目标和补充内容只合并一次', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);

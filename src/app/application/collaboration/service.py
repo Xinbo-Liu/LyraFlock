@@ -19,7 +19,6 @@ from app.schemas.agents import CollaborationMode
 from app.schemas.collaboration import (
     CollaborationControl,
     CollaborationCreate,
-    CollaborationNode,
     CollaborationPage,
     CollaborationPlan,
     CollaborationView,
@@ -55,8 +54,7 @@ class CollaborationService:
                 create = CollaborationCreate(**result.plan.model_dump(), operation_id=command.operation_id)
                 result.group = await self.create(context, conversation, create)
             else:
-                for step in result.plan.steps:
-                    await self._access.validate_step(context, conversation, "auto", step)
+                await self._access.validate_steps(context, conversation, "auto", result.plan.steps)
         return result
 
     async def create(
@@ -71,12 +69,7 @@ class CollaborationService:
         if existing is not None:
             return existing.view
         self.require_submission(plan.mode)
-        nodes = [
-            CollaborationNode(
-                key=step.key, agent=await self._access.validate_step(current, conversation, plan.mode, step),
-            )
-            for step in plan.steps
-        ]
+        nodes = await self._access.validate_steps(current, conversation, plan.mode, plan.steps)
         group = "group_" + uuid4().hex
         now = datetime.now(UTC)
         view = CollaborationView(

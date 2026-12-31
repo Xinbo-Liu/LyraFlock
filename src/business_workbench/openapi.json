@@ -13040,6 +13040,7 @@
           "missing_information",
           "plan_too_large",
           "agent_changed",
+          "agent_knowledge_denied",
           "model_changed"
         ],
         "type": "string"
@@ -13135,6 +13136,20 @@
               }
             ]
           },
+          "participant_number": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "在请求中指定的参与者序号，从 1 开始",
+            "title": "Participant Number"
+          },
           "plan": {
             "anyOf": [
               {
@@ -13173,6 +13188,20 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "step_number": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "校验失败的步骤序号，含保留步骤，从 1 开始",
+            "title": "Step Number"
           }
         },
         "required": [

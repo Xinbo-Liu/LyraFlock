@@ -9,7 +9,7 @@ import { requestFailureMessage } from '../api/responseErrors';
 import type { StagedFile } from '../chat/ChatAttachments';
 import { Icon } from '../shared/Icon';
 import { publishWorkbenchChange } from '../shared/workbenchChanges';
-import { autoGoal, AutoPlanForm, initialOptions, PlanningQuestion, planIssues } from './AutoPlanForm';
+import { autoGoal, AutoPlanForm, initialOptions, PlanningQuestion, planIssue } from './AutoPlanForm';
 import { decisions, GroupBoard, groupLabelLimit } from './GroupBoard';
 import { StepEditor } from './StepEditor';
 import { groupLabels, newStep, operationId, prepareSteps, validPlan, type DraftStep, type Resources } from './plan';
@@ -167,7 +167,7 @@ export function CollaborationHub(props: Props) {
             setOptions({ ...options, inPlan: Boolean(options.question) });
             setDraft(result.plan.steps);
             select('plan');
-          } else setError(result.reason ? planIssues[result.reason] : '无法得到有效计划，请手动编排。');
+          } else setError(planIssue(result, command.participants, automatic));
           return;
         }
         next = result.group;

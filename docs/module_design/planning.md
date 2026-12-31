@@ -8,7 +8,7 @@
 
 ## 谁能成为候选
 
-[AutomaticPlanner.plan](../../src/app/application/collaboration/planner.py)先取得受信会话并检查新建模式，再计算请求摘要。参与者、固定步骤、附件、现有结果和所选知识范围均来自请求。`execute` 默认开启，只想审阅计划时需提交 `false`。
+[CollaborationService.plan](../../src/app/application/collaboration/service.py)先取得受信会话并检查新建模式，再由[规划器](../../src/app/application/collaboration/planner.py)计算请求摘要。参与者、固定步骤、附件、现有结果和所选知识范围均来自请求。`execute` 默认开启，只想审阅计划时需提交 `false`。
 
 - 只有当前可用、已经发布且协作模式为 `auto` 的智能体才能入选。如果任务需要知识检索，系统还会排除缺少相应运行资源的智能体。用户最多可以指定六名参与者，指定后只能从中选择。所选版本不可用时，系统会拒绝替换。
 - 用户最多可以预先固定五个步骤。这些步骤之间的依赖关系必须完整、有效，不能依赖尚未生成的步骤。如果用户指定了参与者，固定步骤中的智能体也必须在名单内。系统会提前检查每一步的权限和资料。模型不能修改已经固定的分工。
@@ -81,5 +81,13 @@ sequenceDiagram
 - `planned`　预览路径重验步骤并返回计划。直接执行路径返回创建或重读到的组。预览改为执行会改变原请求摘要，不能把相同操作号用于不同请求。
 - `clarification`　只返回经过公开输出检查的具体问题，限 500 字符。用户补齐信息后形成新请求。此时没有等待执行的图内任务。
 - `manual`　保留用户的原目标和选择。无候选、请求过大、提案无效、绑定变化、模型不可用和派发后结果未知有不同原因。结果未知时先查规划记录，不自动增加一次调用。越权输入、操作号冲突和配额占满也可能直接返回请求错误。
+
+### 定位选材冲突
+
+新生成的每一步都会继承本次知识选择，包括只负责汇总草稿的步骤。保留步骤沿用各自的选择。[逐步核验](../../src/app/application/collaboration/access.py)发现所选空间或来源超出该步智能体的可用范围时，会拒绝整份计划。预览和直接执行都不会因此创建协作组或启动分支。
+
+- 登记规划前检查保留步骤、返回预览前复核计划或建组时，接口沿用原 HTTP 状态和原因，补充从 1 开始的 `step_number`。选材冲突为 `403 / agent_knowledge_denied`。预览后若版本已更新或账号已无法使用该角色，建组时分别返回 `agent_version_changed` 或 `agent_unavailable`。
+- 派发前复核保留步骤或校验模型提案时，选材冲突会记为 `manual / agent_knowledge_denied`，版本或权限变化仍为 `manual / agent_changed`。步骤号从保留步骤开始计数。有指定名单时，`participant_number` 是该角色在请求名单中的序号，从 1 开始，可能与步骤号不同。
+- [工作台](../../frontend/src/collaboration/AutoPlanForm.tsx)只根据指定名单和当前可用的同版本公开条目补充名称。失败回执不包含角色绑定、来源、步骤正文或未获准的计划。同号同内容重传在通过前置检查后读取原回执。没有位置的旧回执仍按原原因展示。
 
 变更候选规则时同时查[规划测试](../../tests/unit/tasks/test_planning.py)、[提供方约束](../../tests/unit/model_gateway/test_provider_planning.py)和[自动协作](../../tests/integration/business_workbench/test_auto_collaboration.py)。应能解释候选变更、文件遗漏、循环图、追问、已派发未收到结果和同键重传各自会走到哪一步。

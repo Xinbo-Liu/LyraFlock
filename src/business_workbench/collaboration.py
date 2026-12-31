@@ -1,8 +1,10 @@
 """协作组与分支控制接口，沿用工作台认证、同源检查与原消息权限边界。"""
 
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from app.application.agents.directory import AgentError
+from app.application.collaboration.access import CollaborationStepError
 from app.application.collaboration.service import CollaborationService
 from app.schemas.collaboration import (
     CollaborationControl,
@@ -37,6 +39,12 @@ def register_collaboration_routes(
     def user(request: Request) -> TrustedContext:
         """始终从当前认证请求投影成员。"""
         return contexts.contexts(request_session(request), trace_id=request.state.trace_id)
+
+    @app.exception_handler(CollaborationStepError)
+    async def step_error(request: Request, error: CollaborationStepError) -> JSONResponse:
+        """预检或建组被拒时，仅在原错误上追加步骤位置。"""
+        return JSONResponse({"reason": error.reason, "step_number": error.step_number}, status_code=error.status,
+                            headers={"X-Trace-Id": request.state.trace_id})
 
     @app.get(collection, operation_id="businessWorkbenchCollaborations")
     async def groups(

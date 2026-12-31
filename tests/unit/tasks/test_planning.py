@@ -10,12 +10,18 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from jsonschema import Draft202012Validator
 
-from agent_contracts.runtime.native_model import StructuredModelRequest
+from agent_contracts.runtime.execution_dispatch import ExternalCallDispatch, ExternalCallKind, record_external_dispatch
+from agent_contracts.runtime.native_model import ModelRequest, ModelTurn, StructuredModelRequest
+from app.application.agents.directory import AgentError
+from app.application.collaboration.access import CollaborationAccess
+from app.application.collaboration.planner import AutomaticPlanner
 from app.application.collaboration.planning_model import PlanningModel
 from app.application.collaboration.proposal import Candidate, build_request, to_plan
-from app.schemas.agents import AgentChoice, AgentProfile
+from app.schemas.agents import AgentChoice, AgentConfiguration, AgentProfile
 from app.schemas.collaboration import CollaborationStep
-from app.schemas.planning import PlanningRequest
+from app.schemas.message_knowledge import ConversationMessageKnowledge
+from app.schemas.planning import PlanningRequest, PlanningResult
+from tests.identity_access_test_support import build_test_trusted_context
 from tests.unit.tasks.support import native_assistant_turn
 
 pytestmark = pytest.mark.unit
@@ -126,3 +132,45 @@ def test_plan_decision_never_mixes_questions_and_steps(body: str) -> None:
     """网关没有结构约束时也不能同时采纳问题与执行步骤。"""
     with pytest.raises(ValueError):
         to_plan(_request(), _CANDIDATES, native_assistant_turn('{"decision":' + body + '}'))
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("fixed", "denial", "expected"), [
+    (True, "agent_knowledge_denied", "agent_knowledge_denied"),
+    (True, "agent_version_changed", "agent_changed"),
+    (False, "agent_unavailable", "agent_changed"),
+])
+async def test_planning_rechecks_preserve_step_denial(fixed: bool, denial: str, expected: str) -> None:
+    """保留步骤在派发前复核，自动匹配的步骤在提案后复核。两者都不能回显目录或未经授权的计划。"""
+    config = AgentConfiguration(name="核对员", description="核对手册", instructions="确认版本", collaboration="auto")
+    card = SimpleNamespace(agent_id=_WRITER.agent_id, published_version=_WRITER.version, can_use=True,
+                           published_profile=config.profile(), published_usage=None)
+    directory = Mock(catalog=AsyncMock(return_value=[card]))
+    failure = config.model_copy(update={"knowledge": []}) if denial == "agent_knowledge_denied" else AgentError(denial)
+    directory.resolve = AsyncMock(side_effect=[config, failure] if fixed else [failure])
+    access = CollaborationAccess(Mock(agent_directory=directory), Mock(), Mock(snapshot=AsyncMock()))
+    journal = AsyncMock(begin=AsyncMock(return_value=None))
+
+    async def answer(request: ModelRequest) -> ModelTurn:
+        """若派发前被拒，网关不能登记调用或返回提案。"""
+        await record_external_dispatch(ExternalCallDispatch(ExternalCallKind.MODEL, "model_test", "a" * 64))
+        return native_assistant_turn('{"decision":{"steps":[{"agent":1,"goal":"核对"}]}}')
+
+    model = PlanningModel(Mock(generate_turn=AsyncMock(side_effect=answer)), None, asyncio.Semaphore(1), 10)
+    step = CollaborationStep(key="first", agent=_WRITER, goal="核对",
+                             knowledge=ConversationMessageKnowledge(space_ref="019540a3-13ab-76ef-ba53-ea8ffc832971"))
+    command = _request(fixed=[step] if fixed else [])
+    planner = AutomaticPlanner(journal, access, model)
+    result = await planner.propose(build_test_trusted_context(scope_refs=()), "c", command)
+    assert result.model_dump(exclude_none=True) == {"status": "manual", "reason": expected, "step_number": 1}
+    assert journal.dispatch.await_count == (0 if fixed else 1)
+    journal.finish.assert_awaited_once()
+
+
+def test_step_diagnostics_read_old_replies_and_reject_invalid_positions() -> None:
+    """旧台账不含步骤号，不能用当前目录推断历史故障位置。"""
+    reply = PlanningResult.model_validate_json('{"status":"manual","reason":"agent_changed"}')
+    assert reply.step_number is None and reply.participant_number is None
+    for location in ({}, {"step_number": 0}, {"step_number": 7}, {"step_number": 2, "participant_number": 7}):
+        with pytest.raises(ValueError):
+            PlanningResult.model_validate({"status": "manual", "reason": "agent_knowledge_denied", **location})

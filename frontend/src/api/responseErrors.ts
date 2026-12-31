@@ -223,6 +223,10 @@ export async function responseError(response: Response): Promise<BusinessWorkben
     if (typeof value === 'object' && value !== null && 'reason' in value) {
       const reason = String(value.reason);
       let message = reasonMessages[reason];
+      if (typeof message === 'string' && 'step_number' in value && typeof value.step_number === 'number'
+        && Number.isInteger(value.step_number) && value.step_number >= 1 && value.step_number <= 8) {
+        message = `第 ${value.step_number} 步未通过校验。${message}`;
+      }
       if (reason === 'knowledge_environment_unavailable' && 'next_action' in value
         && value.next_action === 'refresh') {
         message = '知识环境当前不可用，请刷新当前页；若仍不可用，请查看操作与诊断。';

@@ -11,10 +11,20 @@ from app.application.conversation.service import ConversationService
 from app.application.tasks.authorization import TaskKnowledgeAuthorization, task_owner
 from app.application.tasks.errors import TaskDependencyUnavailable
 from app.application.tasks.service import TaskService
-from app.schemas.agents import AgentIdentity
-from app.schemas.collaboration import CollaborationStep
+from app.schemas.agents import AgentChoice, AgentIdentity
+from app.schemas.collaboration import CollaborationNode, CollaborationStep
 from app.schemas.context import TrustedContext
 from app.schemas.conversation import WorkbenchMessageCreate
+
+
+class CollaborationStepError(AgentError):
+    """记录失败位置。角色引用仅用于匹配用户指定的参与者，不传给客户端。"""
+
+    def __init__(self, error: AgentError, step_number: int, agent: AgentChoice) -> None:
+        """序号按提交的完整步骤列表计算，保留原拒绝原因及状态码。"""
+        super().__init__(error.reason, error.status)
+        self.step_number = step_number
+        self.agent = agent
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +40,18 @@ class CollaborationAccess:
         if trusted.identity_source != "workbench":
             raise AgentError("collaboration_unavailable", 403)
         return await self.conversations.prepare_message_execution(conversation, trusted_context=trusted)
+
+    async def validate_steps(self, context: TrustedContext, conversation: str,
+                             mode: str, steps: list[CollaborationStep]) -> list[CollaborationNode]:
+        """按界面顺序核验整份分工，固定步骤也从第一步开始计数。"""
+        nodes = []
+        for number, step in enumerate(steps, 1):
+            try:
+                agent = await self.validate_step(context, conversation, mode, step)
+            except AgentError as error:
+                raise CollaborationStepError(error, number, step.agent) from error
+            nodes.append(CollaborationNode(key=step.key, agent=agent))
+        return nodes
 
     async def validate_step(self, context: TrustedContext, conversation: str,
                             mode: str, step: CollaborationStep) -> AgentIdentity:

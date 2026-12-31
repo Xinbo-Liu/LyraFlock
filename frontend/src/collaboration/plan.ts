@@ -26,6 +26,7 @@ const explanations: Record<string, string> = {
   dependency_unavailable: '暂时无法核对服务状态，请检查可用性和原任务进度。',
   collaboration_input_changed: '前置结果有更新，请调整引用。', collaboration_input_unavailable: '前置结果超出本步可用范围或权限已变化。',
   collaboration_input_too_large: '合并内容过长，请减少输入或分步整理。', agent_version_changed: '智能体已有更新，请确认新版。',
+  agent_knowledge_denied: '本步无法使用所选资料，请调整资料范围或更换参与者。',
   agent_unavailable: '智能体已不可用，请重新选择。', operation_checked: '已核实原调用结果，尚未重新执行。',
   model_configuration_unavailable: '原模型配置已变化，请检查模型档位。', upload_import_failed: '原文件无法处理，请更换原件。',
   deadline_exhausted: '本轮时间已用完，请缩小任务范围。', model_calls_exhausted: '本轮模型调用次数已用完。',
@@ -50,8 +51,8 @@ export function newStep(steps: DraftStep[], card: AgentCard, goal = ''): DraftSt
 export function validPlan(goal: string, steps: DraftStep[], agents: AgentCard[]) {
   if (!goal.trim()) return '请输入希望交付的成果。';
   if (!steps.length || steps.some(step => !step.goal.trim())) return '请为每一步填写任务。';
-  if (steps.some(step => !agents.some(a => a.agent_id === step.agent.agent_id && a.published_version === step.agent.version)))
-    return '有智能体已更新或不可用，请重新选择。';
+  const stale = steps.findIndex(step => !agents.some(a => a.agent_id === step.agent.agent_id && a.published_version === step.agent.version));
+  if (stale !== -1) return `第 ${stale + 1} 步的智能体已更新或不可用，请重新选择。`;
   const known = new Set(steps.map(step => step.key));
   if (known.size !== steps.length || steps.some(step => step.needs?.some(key => !known.has(key))))
     return '存在重复或无效的步骤引用。';

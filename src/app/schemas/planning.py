@@ -41,7 +41,7 @@ class PlanningRequest(StrictSchema):
 
 type PlanningReason = Literal[
     "model_unavailable", "plan_invalid", "planning_unknown", "no_candidates", "missing_information",
-    "plan_too_large", "agent_changed", "model_changed",
+    "plan_too_large", "agent_changed", "agent_knowledge_denied", "model_changed",
 ]
 
 
@@ -52,7 +52,19 @@ class PlanningResult(StrictSchema):
     plan: CollaborationPlan | None = None
     question: StepText | None = None
     reason: PlanningReason | None = None
+    step_number: int | None = Field(default=None, ge=1, le=6, description="校验失败的步骤序号，含保留步骤，从 1 开始")
+    participant_number: int | None = Field(default=None, ge=1, le=6, description="在请求中指定的参与者序号，从 1 开始")
     group: CollaborationView | None = None
+
+    @model_validator(mode="after")
+    def check_location(self) -> Self:
+        """旧回执可无定位信息，选材冲突必须能定位且不能携带未经授权的计划。"""
+        if self.step_number is None and self.participant_number is None and self.reason != "agent_knowledge_denied":
+            return self
+        if (self.status != "manual" or self.reason not in {"agent_knowledge_denied", "agent_changed"}
+                or self.step_number is None or self.plan or self.question or self.group):
+            raise ValueError("步骤校验失败只能返回原因和位置")
+        return self
 
 
 class PlannedStep(StrictSchema):

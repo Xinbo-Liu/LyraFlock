@@ -7,7 +7,7 @@ from hashlib import sha256
 from agent_contracts.runtime.execution_dispatch import ExternalCallDispatch
 from agent_runtime.errors import ModelInputTooLarge, ModelNotDispatched, ModelResponseInvalid, ModelUnavailable
 from app.application.agents.directory import AgentActor, AgentError
-from app.application.collaboration.access import CollaborationAccess
+from app.application.collaboration.access import CollaborationAccess, CollaborationStepError
 from app.application.collaboration.inputs import check_source
 from app.application.collaboration.planning_model import PlanningJournal, PlanningKey, PlanningModel
 from app.application.collaboration.proposal import Candidate, build_request, to_plan
@@ -75,8 +75,7 @@ class AutomaticPlanner:
     async def _inputs(self, context: TrustedContext, conversation: str, command: PlanningRequest) -> list[str]:
         """提前验证附件和已完成任务。模型仅看见名称，不读取文件内容或隐式历史。"""
         names = []
-        for step in command.fixed:
-            await self._access.validate_step(context, conversation, "auto", step)
+        await self._access.validate_steps(context, conversation, "auto", command.fixed)
         try:
             for source in command.sources:
                 await check_source(self._access.tasks, task_owner(context), conversation, source)
@@ -117,9 +116,16 @@ class AutomaticPlanner:
                                        partial(self._journal.record_usage, key))
             result = to_plan(command, choices, turn)
             if result.plan is not None:
-                for step in result.plan.steps:
-                    await self._access.validate_step(context, key.conversation, "auto", step)
+                await self._access.validate_steps(context, key.conversation, "auto", result.plan.steps)
             return result
+        except CollaborationStepError as error:
+            # 同号重传可能发生在目录变更之后。只保存步骤和请求名单中的位置，不缓存名称或绑定。
+            participant = command.participants.index(error.agent) + 1 if error.agent in command.participants else None
+            return PlanningResult(
+                status="manual",
+                reason="agent_knowledge_denied" if error.reason == "agent_knowledge_denied" else "agent_changed",
+                step_number=error.step_number, participant_number=participant,
+            )
         except (AgentError, TaskAuthorizationDenied):
             return PlanningResult(status="manual", reason="agent_changed")
         except (ModelConfigurationConflict, ModelConfigurationInvalid, ModelConfigurationUnavailable):
