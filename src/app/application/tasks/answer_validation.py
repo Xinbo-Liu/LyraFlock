@@ -23,7 +23,7 @@ from agent_contracts.tasks.outputs import (
     markdown_output,
     normalize_markdown,
 )
-from app.application.answers.attachment_claims import unread_attachment_reference, unread_attachment_status
+from app.application.answers.attachment_claims import unread_attachment_reference
 from app.application.answers.attachment_coverage import attachment_disclosures, unavailable_visual_binding
 from app.application.answers.checks import check_gap, verify_checks
 from app.application.answers.citations import (
@@ -311,11 +311,10 @@ async def validate_task_answer(
                   *(("limitations", i, value) for i, value in enumerate(declared_limits)))
         for field, field_index, text in fields:
             if ref := unread_attachment_reference(text, review.unread_attachments):
-                name = next(label for label, key in review.unread_attachments.items() if key == ref)
                 issues.append(TaskValidationIssue(code="selected_attachment_reported_missing",
                     field=field, index=field_index,
                     message=f"本轮已随附该文件，尚无读取回执。请用 attachment.read 读取 attachment_ref={ref}，"
-                            f"或只在独立一行沿用系统回执『{unread_attachment_status(name)}』。"))
+                            "无需采用时请省去该文件名和内容结论。系统会在文档限制说明中标明未核验状态。"))
     checked_sources: set[str] = set()
     for index, reference in enumerate(decision.citation_ids):
         source = citations.get(reference)
@@ -354,7 +353,8 @@ async def validate_task_answer(
     disclosures = _required_disclosures(observations, attachment_disclosures(observations, selected,
         evidence.attachments,
         attachment_refs=attachment_refs if is_root else (),
-        attachment_labels=attachment_labels) if complete else ())
+        attachment_labels=attachment_labels,
+        unread=frozenset(review.unread_attachments.values()) if plan and review else frozenset()) if complete else ())
     if issues:
         return None, _bounded_answer_issues(issues)
     if (decision.document is None and decision.checks and decision.citation_ids

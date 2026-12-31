@@ -191,6 +191,7 @@ def attachment_disclosures(
     observations: Sequence[TaskObservation], selected: tuple[str, ...], grouped: AttachmentCoverages, *,
     attachment_refs: tuple[str, ...] = (),
     attachment_labels: Mapping[str, str] | None = None,
+    unread: frozenset[str] = frozenset(),
 ) -> tuple[str, ...]:
     """随附附件与实际读取各自保留依据和范围事实，正文引用裁剪不删除已记录缺口。"""
     adopted = set(selected)
@@ -316,5 +317,8 @@ def attachment_disclosures(
     for reference in required:
         if reference not in explained and not unknown_failure:
             label = labels.get(reference, "所附文件")
-            disclosures.append(f"{label}：本次回答未采用其内容依据，未形成基于该附件的结论。")
+            if reference in unread:
+                disclosures.append(f"{label}已随附，尚未核验。")
+            else:
+                disclosures.append(f"{label}：本次回答未采用其内容依据，未形成基于该附件的结论。")
     return tuple(dict.fromkeys(disclosures))

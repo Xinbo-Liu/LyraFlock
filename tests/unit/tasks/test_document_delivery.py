@@ -510,6 +510,9 @@ async def test_new_document_corrects_claims_of_an_unreceived_selected_file() -> 
     admitted = store._save_run(admitted.model_copy(update={"goal": "生成核查报告。", "metadata": metadata}))
     run = await runner.run(admitted)
     assert run.result and isinstance(document := run.result.outputs[0], DocumentOutput) and document.markdown == body
+    assert any("本轮附件 1" in note and "已随附，尚未核验" in note for note in run.result.limitations)
+    exported = export_output(document, run.result, "md").content.decode()
+    assert exported.count("已随附，尚未核验") == 1 and ref not in exported
     for request, field in ((model.requests[1], "limitations"), (model.requests[3], "answer")):
         feedback = json.loads(request.messages[-1].content_text)
         issue = next(item for item in (feedback.get("rejection") or feedback)["issues"]
@@ -550,12 +553,11 @@ async def test_attachment_receipt_claim_preserves_other_materials_and_read_resul
     assert report and not issues and history in report.text
 
     status = "《鉴定书.docx》已随附，尚未核验。"
-    for line, allowed in ((status, True), (status + "《鉴定书.docx》认定为合格。", False),
-                          ("《鉴定书.docx》未送达。", False)):
+    for line in (status, status + "《鉴定书.docx》认定为合格。", "《鉴定书.docx》未送达。",
+                 status + "\n该文件认定为合格。", status + "该文件认定为合格。"):
         draft = TaskFinish(answer="# 核查报告\n\n" + line, document=original.document)
         report, issues = await validate_task_answer(draft, observations=(cited,), is_root=True, review=review)
-        assert bool(report) is allowed
-        assert bool(issues) is not allowed
+        assert report is None and issues[0].code == "selected_attachment_reported_missing"
 
 
 def test_markdown_file_identifies_the_pages_its_document_cites() -> None:

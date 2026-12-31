@@ -33,16 +33,9 @@ def unread_attachment_names(
     return {label: ref for label, ref in names.items() if ref is not None}
 
 
-def unread_attachment_status(name: str) -> str:
-    """按目录与读取回执生成可独立呈现的状态，不声明文件内容。"""
-    return f"《{name}》已随附，尚未核验。"
-
-
 def unread_attachment_reference(text: str, names: Mapping[str, str]) -> str | None:
     """只识别完整文件名或明确标记的文件标题，避免用名称片段推断材料类型或缺件原因。"""
-    # 仅排除系统可以独立证明的整行回执。同一处额外的结论仍须读取原件。
-    receipts = {normalize("NFKC", unread_attachment_status(name)) for name in names}
-    body = "\n".join(line for line in normalize("NFKC", text).splitlines() if line.strip() not in receipts)
+    body = normalize("NFKC", text)
     for name, ref in names.items():
         if (PurePath(name).suffix and name in body) or f"《{name}》" in body:
             return ref
