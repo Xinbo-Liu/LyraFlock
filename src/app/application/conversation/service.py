@@ -12,6 +12,7 @@ from pydantic import JsonValue
 from agent_contracts.knowledge.context import KnowledgeCallerDeadlineV1
 from agent_contracts.tasks.sources import TaskSourceBinding
 from app.application.agents.directory import AgentDirectoryPort
+from app.application.answers.definitions import DefinitionDirectory
 from app.application.authorized_request_context import narrow_trusted_context_to_conversation_scope
 from app.application.conversation.attachments import AttachmentStore, ConversationAttachments
 from app.application.conversation.commands import ConversationCommandService, ReferenceFactory
@@ -88,6 +89,7 @@ class ConversationService:
         plugin_directory: PluginDirectoryService | None = None,
         attachment_store: AttachmentStore | None = None,
         agent_directory: AgentDirectoryPort | None = None,
+        definitions: DefinitionDirectory | None = None,
     ) -> None:
         """组合会话 commands、queries、message flow 与 finalizer。
 
@@ -102,6 +104,7 @@ class ConversationService:
         """
 
         self.agent_directory = agent_directory
+        self.definitions = definitions
         self._agent_service = task_service
         active_limits = limits or ConversationServiceLimits()
         self._active_limits = active_limits

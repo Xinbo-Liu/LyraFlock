@@ -9,6 +9,7 @@ from agent_contracts.knowledge.sources import ActiveSourceSnapshotV1
 from agent_contracts.observability.runtime_logs import RuntimeLogQueryV1
 from agent_contracts.tasks.sources import TaskSourceBinding
 from app.application.agents.directory import AgentDirectoryPort
+from app.application.answers.definitions import DefinitionDirectory
 from app.application.capabilities import CapabilityCatalogPort
 from app.application.collaboration.service import CollaborationService
 from app.application.conversation.idempotency import MessageSubmission
@@ -111,6 +112,7 @@ class WorkbenchApplicationServices:
     inspect_active_sources: ActiveSourceInspector
     knowledge_ready: Callable[[], bool]
     diagnostics: DiagnosticReader
+    domain_definitions: Callable[[], DefinitionDirectory | None] | None = None
 
 
 @dataclass(frozen=True, slots=True)

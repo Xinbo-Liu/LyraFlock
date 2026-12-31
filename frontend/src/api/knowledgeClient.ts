@@ -14,6 +14,7 @@ export type KnowledgeActivityClient = KnowledgeOperationClient & KnowledgeUpload
 
 export type KnowledgeClient = KnowledgeActivityClient & Pick<BusinessWorkbenchApiClient,
   'sessionIdentity' | 'session' | 'bootstrap' | 'activeSources'
+  | 'knowledgeDefinitions' | 'changeKnowledgeDefinition'
   | 'processing' | 'processingStages' | 'knowledgeOperationDiagnostics' | 'prepareKnowledgeBuild'
   | 'publication' | 'publicationPreflight' | 'publicationSources' | 'publicationDraft'
   | 'publicationDraftException' | 'savePublicationDraftException' | 'savePublicationDraft'

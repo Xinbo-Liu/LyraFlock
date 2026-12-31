@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import fields
 from datetime import UTC
 from hashlib import sha256
@@ -16,7 +17,9 @@ from agent_contracts.knowledge.primitives import KnowledgeContractError, canonic
 from agent_contracts.knowledge.purpose import GENERAL_KNOWLEDGE_POLICY_V1
 from agent_contracts.knowledge.query_request import MAX_SELECTED_SOURCE_REFS_V1
 from agent_contracts.knowledge.query_result import KnowledgeResultReason
+from app.application.answers.definitions import DefinitionConflict, DefinitionDirectory, DefinitionScope
 from app.schemas.common import StrictSchema, WireSafeRef
+from app.schemas.domain_definitions import DefinitionCommand, DefinitionView
 from business_workbench import http_types as _http_types
 from business_workbench import management_contracts as _management
 from business_workbench.accounts import AccountStore
@@ -200,6 +203,7 @@ def register_knowledge_routes(
     accounts: AccountStore,
     read_preview_time: PreviewReceiptReader | None = None,
     inspect_active_sources: ActiveSourceInspector | None = None,
+    definitions: Callable[[], DefinitionDirectory | None] | None = None,
 ) -> None:
     """注册知识库接口。完整实例必须装配知识库，离线生成接口定义时可以省略运行依赖。"""
 
@@ -466,6 +470,55 @@ def register_knowledge_routes(
                 for item in snapshot.selected_sources
             ],
         )
+
+    definitions_path = BUSINESS_WORKBENCH_KNOWLEDGE_PATH + "/spaces/{space_ref}/definitions/{source_ref}/{version_ref}"
+
+    async def definition_view(
+        request: Request, space_ref: str, source_ref: str, version_ref: str, command: DefinitionCommand | None,
+    ) -> DefinitionView:
+        """每次变更都重新解析会话、当前权限和活动资料版本，不接受客户端指定审核角色。"""
+        if definitions is None or (directory := definitions()) is None:
+            raise _management.KnowledgeManagementError("definitions_unavailable", 503)
+        session = request_session(request)
+        inventory = await active_sources(request, space_ref, [source_ref])
+        if not any(item.source_ref == source_ref and item.source_version_ref == version_ref and item.rights_valid
+                   for item in inventory.sources):
+            raise _management.KnowledgeManagementError("knowledge_version_changed", 409)
+        platform = session.role is ManagementRoleV1.PLATFORM_ADMIN
+        administrator = platform
+        if session.role is ManagementRoleV1.ORGANIZATION_ADMIN:
+            _, space = await _management.resolve_knowledge_space(
+                service(), management_access_context(session), space_ref,
+            )
+            administrator = (space.audience_kind.value == "organization_private"
+                             and space.organization_context_ref == session.organization_context_ref)
+        if command and command.action in {"publish", "reject", "enable", "disable"}:
+            require_management_capability(request, _management.ManagementCapability.ACTIVATE)
+            if not administrator or (command.action in {"enable", "disable"} and not platform):
+                raise _management.KnowledgeManagementError("management_access_denied", 403)
+        try:
+            return await directory.manage(
+                DefinitionScope(space_ref, source_ref, version_ref), actor=session.account_ref,
+                administrator=administrator, platform=platform, command=command,
+            )
+        except DefinitionConflict:
+            raise _management.KnowledgeManagementError("definition_conflict", 409) from None
+
+    @app.get(definitions_path, response_model=DefinitionView, operation_id="businessWorkbenchKnowledgeDefinitions")
+    async def list_definitions(
+        request: Request, space_ref: _http_types.Uuid7, source_ref: _http_types.Uuid7, version_ref: _http_types.Uuid7,
+    ) -> DefinitionView:
+        """读取可见的业务定义与试点状态。"""
+        return await definition_view(request, space_ref, source_ref, version_ref, None)
+
+    @app.post(definitions_path, response_model=DefinitionView,
+              operation_id="businessWorkbenchChangeKnowledgeDefinition")
+    async def change_definition(
+        request: Request, space_ref: _http_types.Uuid7, source_ref: _http_types.Uuid7, version_ref: _http_types.Uuid7,
+        body: DefinitionCommand,
+    ) -> DefinitionView:
+        """显式提交、审核、修订、撤销定义或切换本空间的试点策略。"""
+        return await definition_view(request, space_ref, source_ref, version_ref, body)
 
     @app.get(
         BUSINESS_WORKBENCH_KNOWLEDGE_PATH + "/spaces/{space_ref}/build-preparation",

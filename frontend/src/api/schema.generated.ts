@@ -965,6 +965,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/business-workbench-api/v1/knowledge/spaces/{space_ref}/definitions/{source_ref}/{version_ref}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Definitions
+         * @description 读取可见的业务定义与试点状态。
+         */
+        get: operations["businessWorkbenchKnowledgeDefinitions"];
+        put?: never;
+        /**
+         * Change Definition
+         * @description 显式提交、审核、修订、撤销定义或切换本空间的试点策略。
+         */
+        post: operations["businessWorkbenchChangeKnowledgeDefinition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/business-workbench-api/v1/knowledge/spaces/{space_ref}/evaluation-definitions": {
         parameters: {
             query?: never;
@@ -4595,6 +4619,90 @@ export interface components {
         };
         /** @enum {string} */
         Decision: "recheck" | "stop" | "stop_step" | "retry" | "skip" | "resume" | "revise";
+        /**
+         * DefinitionCommand
+         * @description 提交和修订只生成候选。审批、撤销和试点开关不能夹带新定义。
+         */
+        DefinitionCommand: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "enable" | "disable" | "submit" | "revise" | "publish" | "reject" | "withdraw";
+            definition?: components["schemas"]["DomainDefinition"] | null;
+            /**
+             * Entry Id
+             * @default 0
+             */
+            entry_id?: number;
+            /** Expected Revision */
+            expected_revision: number;
+            /** Operation Ref */
+            operation_ref: string;
+            /**
+             * Origin
+             * @default user
+             * @enum {string}
+             */
+            origin?: "user" | "agent";
+        };
+        /**
+         * DefinitionEntry
+         * @description 当前用户在所选版本内可见的口径修订。
+         */
+        DefinitionEntry: {
+            definition: components["schemas"]["DomainDefinition"];
+            /** Entry Id */
+            entry_id: number;
+            /**
+             * Mine
+             * @default false
+             */
+            mine?: boolean;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "user" | "agent";
+            /** Revision */
+            revision: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "published" | "rejected" | "withdrawn";
+        };
+        /**
+         * DefinitionEvent
+         * @description 公开变更摘要，不携带账号、对话内容或原始正文。
+         */
+        DefinitionEvent: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "enable" | "disable" | "submit" | "revise" | "publish" | "reject" | "withdraw";
+            /** Entry Id */
+            entry_id: number;
+            /** Recorded At */
+            recorded_at: string;
+            /** Revision */
+            revision: number;
+        };
+        /**
+         * DefinitionView
+         * @description 试点状态、可见候选及当前版本发布记录。
+         */
+        DefinitionView: {
+            /** Enabled */
+            enabled: boolean;
+            /** Entries */
+            entries: components["schemas"]["DefinitionEntry"][];
+            /** Events */
+            events: components["schemas"]["DefinitionEvent"][];
+            /** Revision */
+            revision: number;
+        };
         /** DeploymentModelCatalog */
         DeploymentModelCatalog: {
             /** Configuration Digest */
@@ -4855,6 +4963,28 @@ export interface components {
             source: components["schemas"]["OutputAddress"];
             /** Title */
             title: string;
+        };
+        /**
+         * DomainDefinition
+         * @description 经管理员核对的业务概念和表头。时间窗口采用资料业务日期，首尾均包含。
+         */
+        DomainDefinition: {
+            /** Aliases */
+            aliases?: string[];
+            /** Basis */
+            basis: string;
+            /** Column */
+            column: string;
+            /** Excluded */
+            excluded?: string[];
+            /** Sheet */
+            sheet: string;
+            /** Term */
+            term: string;
+            /** Valid From */
+            valid_from?: string | null;
+            /** Valid Until */
+            valid_until?: string | null;
         };
         /**
          * ErrorCode
@@ -13955,6 +14085,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OperationView"];
+                };
+            };
+            /** @description HTTP 错误返回 ErrorEnvelope 封套或包含 reason 的错误对象。 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessWorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
+    businessWorkbenchKnowledgeDefinitions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space_ref: string;
+                source_ref: string;
+                version_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefinitionView"];
+                };
+            };
+            /** @description HTTP 错误返回 ErrorEnvelope 封套或包含 reason 的错误对象。 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessWorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
+    businessWorkbenchChangeKnowledgeDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space_ref: string;
+                source_ref: string;
+                version_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DefinitionCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefinitionView"];
                 };
             };
             /** @description HTTP 错误返回 ErrorEnvelope 封套或包含 reason 的错误对象。 */

@@ -207,6 +207,7 @@ def register_business_workbench_routes(
         accounts=account_store,
         read_preview_time=controls.read_preview_time if controls is not None else None,
         inspect_active_sources=services.inspect_active_sources,
+        definitions=services.domain_definitions,
     )
     from business_workbench.processing import register_processing_routes
 

@@ -132,6 +132,9 @@ type CatalogResponse = operations['businessWorkbenchKnowledgeCatalog']['response
 export type CatalogPage<View extends CatalogView = CatalogView> = Extract<CatalogResponse, { view: View }>;
 export type CatalogItem<View extends CatalogView = CatalogView> = CatalogPage<View>['items'][number];
 export type ActiveSourcesView = components['schemas']['ActiveSourcesView'];
+export type DefinitionView = components['schemas']['DefinitionView'];
+export type DefinitionCommand = components['schemas']['DefinitionCommand'];
+export type DomainDefinition = components['schemas']['DomainDefinition'];
 export type KnowledgeOperation = components['schemas']['OperationView'];
 export type OperationTaskPage = components['schemas']['OperationTaskPage'];
 export type ProcessingPage = components['schemas']['ProcessingPageV1'];
@@ -1188,6 +1191,18 @@ export class BusinessWorkbenchApiClient {
   async purgeConversation(conversationId: string): Promise<void> {
     const operation = businessWorkbenchOperations.businessWorkbenchPurgeConversation;
     await this.#request<ConversationRecycleEnvelope>(bindOperationPath(operation, { conversationId }), { method: operation.method });
+  }
+
+  async knowledgeDefinitions(spaceRef: string, sourceRef: string, versionRef: string, signal?: AbortSignal): Promise<DefinitionView> {
+    const operation = businessWorkbenchOperations.businessWorkbenchKnowledgeDefinitions;
+    return this.#json(bindOperationPath(operation, { spaceRef, sourceRef, versionRef }), { method: operation.method, signal });
+  }
+
+  async changeKnowledgeDefinition(spaceRef: string, sourceRef: string, versionRef: string,
+    command: DefinitionCommand, signal?: AbortSignal): Promise<DefinitionView> {
+    const operation = businessWorkbenchOperations.businessWorkbenchChangeKnowledgeDefinition;
+    return this.#json(bindOperationPath(operation, { spaceRef, sourceRef, versionRef }),
+      { method: operation.method, body: JSON.stringify(command), signal });
   }
 
   async sourceFiles(spaceRef: string, sourceVersionRef: string, signal?: AbortSignal): Promise<SourceFilesPage> {

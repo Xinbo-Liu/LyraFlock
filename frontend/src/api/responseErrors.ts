@@ -194,6 +194,8 @@ const reasonMessages: Readonly<Record<string, string>> = {
   knowledge_source_not_active: '所选文件未进入空间活动知识版本。请查看该文件的构建状态与空间活动版本。',
   knowledge_source_rights_unavailable: '所选文件已启用，但当前来源或使用条件不可用。请在文件库核对访问状态、使用条件和有效期。',
   knowledge_version_changed: '知识版本已变化，请刷新文件库并重新选择文件。',
+  definitions_unavailable: '业务口径服务暂不可用，请稍后重新读取。',
+  definition_conflict: '口径记录已变化或操作存在冲突。请重新读取，核对状态、重复定义和适用日期。',
   knowledge_active_sources_unavailable: '无法核对活动清单，请稍后刷新文件库。',
 };
 

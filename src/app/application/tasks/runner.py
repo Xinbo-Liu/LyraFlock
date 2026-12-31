@@ -41,6 +41,7 @@ from agent_runtime.errors import (
 )
 from agent_runtime.ports import ModelPort
 from agent_runtime.state import JobStatus, RuntimeSnapshot
+from app.application.answers.definitions import DefinitionReader
 from app.application.model_configuration.service import ModelConfigurationUnavailable, TaskModelConfiguration
 from app.application.storage_errors import StorageCommitOutcomeUnknown, StorageUnavailableError
 from app.application.tasks.authorization_diagnostics import _record_authorization_unavailable
@@ -174,6 +175,7 @@ class TaskRunner:
         authorization: TaskAuthorizationPort,
         *,
         validator: TaskAnswerValidatorPort | None = None,
+        definitions: DefinitionReader | None = None,
         result_authorization: ResultReadAuthorizationPort | None = None,
         clock: Callable[[], datetime] = utc_now,
         model_semaphore: asyncio.Semaphore | None = None,
@@ -184,6 +186,7 @@ class TaskRunner:
         """实际能力、授权和持久化由组合根注入，runtime 不依赖这些具体业务。"""
         self.store, self.model, self.tools, self.authorization = store, model, tools, authorization
         self.validator, self.clock = validator, clock
+        self.definitions = definitions
         self.result_authorization = result_authorization
         if not 0 < model_timeout_seconds <= 600:
             raise ValueError("模型调用截止必须在 0 到 600 秒以内")
@@ -318,6 +321,7 @@ class TaskRunner:
             )
             business = ApplicationRuntimeTools(journal, round_tools,
                                                self.authorization, self.validator,
+                                               definitions=self.definitions,
                                                result_authorization=self.result_authorization)
 
             model, model_timeout = self.model, self.model_timeout_seconds

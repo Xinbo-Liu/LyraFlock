@@ -27,6 +27,7 @@ from agent_contracts.tasks.outputs import PUBLIC_ANSWER_TEXT_MAX_CHARS, Document
 from agent_runtime.state import JobStatus, RuntimeJob, ToolResult
 from app.application.answers.checks import checked_answer
 from app.application.answers.citations import AnswerCitation, parse_cited_body, quote_body
+from app.application.answers.definitions import DefinitionReader
 from app.application.answers.document_requirements import (
     DocumentSections,
     confirm_count_scope,
@@ -121,10 +122,11 @@ class RuntimeAnswers:
     """选择依据、检查声明并在验证通过后结束草稿。"""
 
     def __init__(self, journal: ApplicationRuntimeJournal, evidence: RuntimeEvidence,
-                 validator: TaskAnswerValidatorPort | None) -> None:
+                 validator: TaskAnswerValidatorPort | None, definitions: DefinitionReader | None = None) -> None:
         self.evidence = evidence
         self.journal = journal
         self.validator = validator
+        self.definitions = definitions
         self._drafts: dict[str, AnswerDraftPublisher | None] = {}
 
     def reject(self, job: RuntimeJob, tool_ref: str, arguments: object, *, category: str,
@@ -327,7 +329,8 @@ class RuntimeAnswers:
                     message="请保留仍采用的依据。撤回结论时请在 limitations 写明限制。")
         review = self.evidence.answer_review(job, observations, document=decision.document is not None)
         _, issues = await validate_task_answer(decision, observations=observations,
-                                               is_root=job.parent_ref is None, review=review)
+                                               is_root=job.parent_ref is None, review=review,
+                                               definitions=self.definitions)
         if issues:
             security = any(issue.rule_id for issue in issues)
             if (preparation.rows and not security and len(issues) == 1 and issues[0].index is not None
@@ -735,6 +738,7 @@ class RuntimeAnswers:
         started = try_monotonic_start_ns()
         try:
             branch = self.evidence.branch if root else None
+            clarifications: list[str] = []
             validate = partial(validate_task_answer, observations=observations,
                 branch=branch.summary if branch is not None else None,
                 is_root=job.parent_ref is None, validator=self.validator, knowledge_unavailable=knowledge_unavailable,
@@ -743,7 +747,7 @@ class RuntimeAnswers:
                 knowledge_scope_selected=self.journal.run.knowledge.enabled,
                 knowledge_citation_ids=knowledge_citation_ids, attachment_labels=attachment_labels,
                 attachment_refs=attachment_refs,
-                review=review)
+                review=review, definitions=self.definitions, clarifications=clarifications)
             answer, issues = await validate(decision)
             if answer is None or issues:
                 if (root and available and not review.observed.citations and issues
@@ -769,6 +773,8 @@ class RuntimeAnswers:
                              "请按字段修正。更换来源、引文或计算须重新声明。"))
             if decision.follow_up:
                 return self.ask_user(job, call, TaskAskUser(question=decision.follow_up), report=answer)
+            if clarifications:
+                return self.ask_user(job, call, TaskAskUser(question=clarifications[0]), report=answer)
             if answer.partial_reason:
                 return ToolResult("已保留可核部分，本轮仍有缺项。", outcome=JobStatus.BLOCKED,
                                   reason=answer.partial_reason, outcome_json=_ANSWER.dump_json(answer).decode())

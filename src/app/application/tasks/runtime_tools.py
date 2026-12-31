@@ -33,6 +33,7 @@ from agent_runtime.errors import ModelRequestChanged, RuntimeExecutionInterrupte
 from agent_runtime.state import JobStatus, RuntimeJob, ToolResult
 from agent_runtime.tool_catalog import ToolArgumentIssue, ToolBinding, ToolCatalogError
 from agent_runtime.tool_catalog import ToolSpec as RuntimeToolSpec
+from app.application.answers.definitions import DefinitionReader
 from app.application.collaboration.execution import permits_document
 from app.application.storage_errors import StorageCommitOutcomeUnknown, StorageUnavailableError
 from app.application.tasks.attachment_access import reading_question
@@ -116,6 +117,7 @@ class ApplicationRuntimeTools:
 
     def __init__(self, journal: ApplicationRuntimeJournal, tools: TaskToolBindings,
                  authorization: TaskAuthorizationPort, validator: TaskAnswerValidatorPort | None, *,
+                 definitions: DefinitionReader | None = None,
                  result_authorization: ResultReadAuthorizationPort | None = None) -> None:
         self.journal, self.tools, self.authorization = journal, tools, authorization
         self._result_authorization = result_authorization
@@ -126,7 +128,7 @@ class ApplicationRuntimeTools:
 
         self.evidence = RuntimeEvidence(journal)
         self.context = RuntimeContext(journal, self.evidence, tools, self._inherited_results)
-        self.answers = RuntimeAnswers(journal, self.evidence, validator)
+        self.answers = RuntimeAnswers(journal, self.evidence, validator, definitions)
 
     def initial_job(self) -> RuntimeJob:
         """首批动作由智能体选择，宿主只准备当前允许的上下文。"""

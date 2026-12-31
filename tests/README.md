@@ -234,6 +234,7 @@ CI 检查点只保留跳过状态。一端的 skip 不证明另一端已经执�
     - [test\_api.py](integration/business_workbench/test_api.py) — 业务工作台同源传输边界与 PostgreSQL 会话闭环集成测试。
     - [test\_auto\_collaboration.py](integration/business_workbench/test_auto_collaboration.py) — 自动规划和任务调度共同使用真实会话、工作台成员及持久化操作记录。
     - [test\_collaboration.py](integration/business_workbench/test_collaboration.py) — 工作台通过真实登录、消息租约、PostgreSQL 和任务执行器验证协作图。
+    - [test\_domain\_definitions.py](integration/business_workbench/test_domain_definitions.py) — 通过工作台 HTTP 和 PostgreSQL 核验业务定义的审批、版本与当前授权。
     - [test\_mcp\_preferences.py](integration/business_workbench/test_mcp_preferences.py) — 个人服务选择按当前会话保存；真实 PostgreSQL 验证并发、身份隔离。
     - [test\_ocr\_http.py](integration/business_workbench/test_ocr_http.py) — 真实数据库、PluginManager 和 HTTP 路由贯通；模型响应和入口身份使用合成数据。
     - [test\_ocr\_store.py](integration/business_workbench/test_ocr_store.py) — 用 PostgreSQL 验证 OCR 批次、额度、消费者接管及删除账本恢复。
@@ -299,6 +300,7 @@ CI 检查点只保留跳过状态。一端的 skip 不证明另一端已经执�
     - [test\_conversation\_citations.py](integration/tasks/test_conversation_citations.py) — 会话引用入口仅投影当前任务原引用，使用真实 PostgreSQL 及任务执行链。
     - [test\_conversation\_tasks.py](integration/tasks/test_conversation_tasks.py) — 真实 PostgreSQL 会话受理连到统一任务核心，核答案单 owner 与多轮实际结果回读。
     - [test\_conversation\_titles.py](integration/tasks/test_conversation_titles.py) — 首问消息事务确定会话标题；模型只负责任务结果和补充问题。
+    - [test\_domain\_directory.py](integration/tasks/test_domain_directory.py) — 真实 PostgreSQL 上验证成员候选隔离、试点开关、冲突和修订可追溯性。
     - [test\_execution\_identity.py](integration/tasks/test_execution_identity.py) — 真实任务 PostgreSQL 持久委托的重启、前台重登与 CAS 上限；模型使用受控一步输出。
     - [test\_foreground\_control.py](integration/tasks/test_foreground_control.py) — 真实会话事务验证前台替换、晚到执行和固定新轮回执。
     - [test\_http\_response\_contract.py](integration/tasks/test_http_response_contract.py) — 工作台任务列表与缺失会话的 HTTP 边界。
@@ -347,6 +349,7 @@ CI 检查点只保留跳过状态。一端的 skip 不证明另一端已经执�
     - [test\_material\_delivery.py](unit/answers/test_material_delivery.py) — 以受信补答和完整读取回执交付阶段成果，不根据话术强制索件。
     - [test\_ocr\_quantities.py](unit/answers/test_ocr_quantities.py) — 核对 OCR 的制表符表格能否同时支持行名与显式列名，并拒绝跨行借值。
     - [test\_quantities.py](unit/answers/test_quantities.py) — 数量转述、引文和派生值按实际引用组与完整指标核对。
+    - [test\_semantics.py](unit/answers/test_semantics.py) — 同一条已核实测站记录在不同口径下的采纳、澄清与撤回。
     - [test\_source\_scope.py](unit/answers/test_source_scope.py) — 同会话历史回读保持授权、消息顺序和原字段。
     - [test\_table\_evidence.py](unit/answers/test_table_evidence.py) — 同一条读取回执的行、列、值和坐标。
     - [test\_visual\_evidence.py](unit/answers/test_visual_evidence.py) — 用实际附件工具和任务执行器验证相对位置、画面身份及最终交付。

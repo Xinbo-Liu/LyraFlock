@@ -64,6 +64,7 @@ from app.infrastructure.collaboration_store import PostgresGroupRepository
 from app.infrastructure.conversation_store.attachments import PostgresAttachmentStore
 from app.infrastructure.conversation_store.request_governance import PostgresRequestGovernanceStore
 from app.infrastructure.conversation_store.store import PostgresConversationStore
+from app.infrastructure.domain_definitions import PostgresDefinitionDirectory
 from app.infrastructure.memory_store_adapters import AsyncConversationStoreAdapter, AsyncRequestGovernanceStoreAdapter
 from app.infrastructure.model_configuration import PostgresModelConfigurationStore
 from app.infrastructure.model_registration import compile_model_bindings
@@ -233,6 +234,10 @@ def build_conversation_services(
     attachment_store = (
         PostgresAttachmentStore(active_store.database) if isinstance(active_store, PostgresConversationStore) else None
     )
+    definitions = (
+        PostgresDefinitionDirectory(active_store.database)
+        if isinstance(active_store, PostgresConversationStore) and workbench_execution_identity is not None else None
+    )
     agents = (PostgresAgentDirectory(active_store.database)
               if isinstance(active_store, PostgresConversationStore) and workbench_execution_identity is not None
               else None)
@@ -256,6 +261,7 @@ def build_conversation_services(
     if task_store is not None:
         task_service = build_application_task_runtime(
             recovery_wake=publication_committed,
+            definitions=definitions,
             store=task_store,
             model=gateways[0],
             runtime_configuration=plan.runtime_configuration,
@@ -285,6 +291,7 @@ def build_conversation_services(
     conversation = ConversationService(
         # 停止新受理时，历史任务仍须通过上方的独立授权入口核对原版本及当前访问权。
         agent_directory=agents if plan.conversation.workbench_agents_enabled else None,
+        definitions=definitions,
         attachment_store=attachment_store,
         store=active_async_store,
         references=references,

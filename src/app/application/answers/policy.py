@@ -8,7 +8,8 @@ from pydantic import JsonValue
 from agent_contracts.tasks.models import TaskAnswer, TaskDirectQuote
 from app.application.answers.citations import contains_direct_quote
 from app.application.answers.evidence import AnswerEvidence
-from app.application.answers.quantity_units import display_units_for
+from app.application.answers.quantity_units import display_units_from
+from app.application.answers.settings import accepted_settings
 
 
 @dataclass(frozen=True)
@@ -44,12 +45,13 @@ class AnswerReview:
 
 @dataclass(frozen=True, slots=True)
 class AnswerPolicy:
-    """原始消息与补答按顺序保留。服务端仅处理已经明确给出的计量单位。"""
+    """按原始消息与补答顺序保留明示的显示单位和同会话约定。"""
 
     statements: tuple[str, ...]
     display_units: dict[str, str]
     previous_report: TaskAnswer | None
     previous_inputs: tuple[str, ...] | None
+    settings: tuple[tuple[str, str, str | None], ...] = ()
 
     @classmethod
     def from_statements(cls, statements: tuple[str, ...], *, history: JsonValue = None,
@@ -60,7 +62,8 @@ class AnswerPolicy:
                                               for m in history):
             previous_inputs = tuple(text for m in history if isinstance(m, dict) and m.get("role") == "user"
                                     and "agreement_sequence" not in m and isinstance(text := m.get("text"), str))
-        return cls(statements, display_units_for(statements, history), previous_report, previous_inputs)
+        settings = tuple(accepted_settings(statements, history))
+        return cls(statements, display_units_from(settings), previous_report, previous_inputs, settings)
 
     def review(self, observed: AnswerEvidence, *, unread_attachments: dict[str, str] | None = None) -> AnswerReview:
         """同一轮的文稿、问题和最终消息共同核对同一份观察。"""

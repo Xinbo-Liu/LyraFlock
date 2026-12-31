@@ -120,7 +120,9 @@ uv run lint-imports --config .importlinter
     - [attachment\_coverage.py](application/answers/attachment_coverage.py) — 按附件及其内容版本汇总实际阅读范围，并披露采用的内容与缺口。
     - [checks.py](application/answers/checks.py) — 校验智能体明确采用的逐项原文声明。核验不会按提问措辞自动增删项目。
     - [citations.py](application/answers/citations.py) — 按 Markdown 行内引用绑定原片段身份，并只替换引用标记生成公开展示编号。
+    - [definitions.py](application/answers/definitions.py) — 只向原始引用绑定的空间、资料及版本查询业务口径。
     - [document\_requirements.py](application/answers/document_requirements.py) — 核对文档声明绑定的原始数量与最终正文，不解析用户写作意图。
+    - [duration\_evidence.py](application/answers/duration_evidence.py) — 从授权附件的原格和普通正文中核对时长用语。不从文件名推断共享定义。
     - [evidence.py](application/answers/evidence.py) — 答复核验使用的来源索引、已选正文片段与核查要求。
     - [inline\_sources.py](application/answers/inline_sources.py) — 将作者的正文或逐项判断绑定到本次可见的原片段，生成独立于展示编号的引用声明。
     - [instructions.py](application/answers/instructions.py) — 分隔原始文字、引文与代码，供历史检索和计量核验定位原话。
@@ -128,6 +130,7 @@ uv run lint-imports --config .importlinter
     - [quantities.py](application/answers/quantities.py) — 把交付正文中的数量断言与同一来源、同一口径的已读事实或计算结果比较。
     - [quantity\_captions.py](application/answers/quantity_captions.py) — 识别引出原文的栏目，并用被引数量所在原句核对其中明示的出处和主题。
     - [quantity\_units.py](application/answers/quantity_units.py) — 数量的精确换算、计价分母和受理的展示单位约定。
+    - [semantics.py](application/answers/semantics.py) — 按已核验的字段、当前用户约定和本版本的已发布口径判断能否作答。
     - [settings.py](application/answers/settings.py) — 为同会话历史检索生成候选键，保留显式单位和期间。
     - [source\_statements.py](application/answers/source_statements.py) — 按原文标点定位完整陈述，保留上下文。
     - [table\_evidence.py](application/answers/table_evidence.py) — 用解析器记录的单元格区间核验原行，模型只选地址。
@@ -322,6 +325,7 @@ uv run lint-imports --config .importlinter
   - [attachment\_claims.py](infrastructure/attachment_claims.py) — 会话附件的可见范围与事务内认领。调用方负责把消息、任务和认领一起提交。
   - [collaboration\_ddl.py](infrastructure/collaboration_ddl.py) — 协作图随所属会话清理。分支受理回执和任务、消息写在同一事务内。
   - [collaboration\_store.py](infrastructure/collaboration_store.py) — 协作组短租约与不可变受理回执。轮询不持有数据库连接，过期领取不能再提交。
+  - [domain\_definitions.py](infrastructure/domain_definitions.py) — 业务定义的追加式修订记录。每个空间独立串行，发布和停用不改写历史。
   - [erasure\_obligations.py](infrastructure/erasure_obligations.py) — 在线逻辑擦除的持久义务；物理证明只能由独立维护身份推进。
   - [json\_files.py](infrastructure/json_files.py) — 从稳定普通文件描述符有界读取 UTF-8 JSON；语法与数值规则由中立严格解析器拥有。
   - [knowledge\_clock.py](infrastructure/knowledge_clock.py) — 隔离 Linux 知识运行时的同源 UTC 与 CLOCK\_BOOTTIME 采样；不提供可暂停的时钟替代。
@@ -366,6 +370,7 @@ uv run lint-imports --config .importlinter
   - [context.py](schemas/context.py) — 计算稳定会话归属并校验可信主体、组织和权限结构。
   - [conversation.py](schemas/conversation.py) — 定义会话数据、消息交互请求与前端展示结构，校验公开输出边界。
   - [conversation\_recycle.py](schemas/conversation_recycle.py) — 工作台聊天回收目录及状态操作的公开返回值，不包含消息或答案正文。
+  - [domain\_definitions.py](schemas/domain_definitions.py) — 知识空间业务口径。资料身份由入口绑定，字段和适用条件不作为模型指令。
   - [feedback.py](schemas/feedback.py) — 用户可复制的精确反馈引用；不包含正文，也不赋予正文或日志读取权限。
   - [health.py](schemas/health.py) — 定义 liveness 和 readiness 的脱敏响应，只允许服务身份、稳定检查引用、状态与原因码。
   - [identity.py](schemas/identity.py) — 本地执行授权和会话附件共用的严格类型。

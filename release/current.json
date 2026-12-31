@@ -5,7 +5,7 @@
     "identity_schema": 3,
     "upload_schema": 1,
     "ocr_schema": 2,
-    "conversation_schema": 10,
+    "conversation_schema": 11,
     "knowledge_base_contract": "v0.5.0",
     "tool_catalog": "toolcat_current_code_v4"
   },

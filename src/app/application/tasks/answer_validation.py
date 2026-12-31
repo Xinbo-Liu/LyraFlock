@@ -35,6 +35,7 @@ from app.application.answers.citations import (
     parse_cited_body,
     without_cited_quotes,
 )
+from app.application.answers.definitions import DefinitionReader
 from app.application.answers.document_requirements import document_count_issue
 from app.application.answers.evidence import (
     INSUFFICIENT_EVIDENCE,
@@ -45,6 +46,7 @@ from app.application.answers.evidence import (
 )
 from app.application.answers.policy import AnswerReview
 from app.application.answers.quantities import quantity_issue
+from app.application.answers.semantics import review_semantics
 from app.application.answers.table_evidence import read_rows, review_table
 from app.application.answers.visual_evidence import visual_issue, visual_readings
 from app.application.collaboration.delivery import calendar_issue, delivery_limits
@@ -161,6 +163,8 @@ async def validate_task_answer(
     decision: TaskAnswerDeclaration | TaskFinish, *,
     observations: tuple[TaskObservation, ...],
     is_root: bool, validator: TaskAnswerValidatorPort | None = None,
+    definitions: DefinitionReader | None = None,
+    clarifications: list[str] | None = None,
     knowledge_unavailable: bool = False, knowledge_scope_selected: bool = False, knowledge_required: bool = False,
     knowledge_citation_ids: frozenset[str] = frozenset(),
     attachment_refs: tuple[str, ...] = (),
@@ -379,6 +383,15 @@ async def validate_task_answer(
         return None, (issue,)
     if any(q.citation_id in rows for q in decision.direct_quotes):
         disclosures = (*disclosures, "由智能体选列。地址和原值取自原表，有同列参照时一并列出。")
+    meaning = await review_semantics(
+        decision, rows, statements, observations, definitions, requirements.settings if requirements else (),
+    )
+    if meaning.issue:
+        return None, (meaning.issue,)
+    if meaning.note:
+        disclosures = (*disclosures, meaning.note)
+    if meaning.gap:
+        table_gap = " ".join(filter(None, (table_gap, meaning.gap)))
     if plan and (issue := document_count_issue(plan, statements,
                                              normalize_markdown(answer_text) if complete else None)):
         return None, (issue,)
@@ -434,6 +447,8 @@ async def validate_task_answer(
                                          "若实际不采用这些来源，请重新声明所用依据，并如实说明材料未用于结论。"),)
     partial_reason = _delivery_gap(decision, observations, selected, missing_check=bool(gap),
                                    knowledge_missing=missing_knowledge)
+    if meaning.gap and not partial_reason:
+        partial_reason = "evidence_incomplete"
     if not (selected or adopted_calculations or gap) and partial_reason:
         # 只有状态、没有事实时，不让自由正文夹带一个未核结论或伪造的文档。
         if plan and (missing_knowledge or partial_reason == "visual_incomplete"):
@@ -447,6 +462,8 @@ async def validate_task_answer(
     body = normalize_markdown(answer_text)
     if message_gap and body != message_gap:
         body = f"{body}\n\n{message_gap}"
+    if meaning.note:
+        body += "\n\n" + markdown_literal(meaning.note)
     limits = tuple(dict.fromkeys((*declared_limits, *((gap,) if gap else ()), *card_limits, *disclosures,
                                 *value_notes, *delivery_limits(branch))))
     if body != raw_answer:
@@ -479,6 +496,8 @@ async def validate_task_answer(
     if plan is not None:
         validate_published_content(answer.outputs, limitations=answer.limitations, direct_quotes=answer.direct_quotes,
                                    calculations=answer.calculations)
+    if meaning.question and clarifications is not None:
+        clarifications.append(meaning.question)
     errors = () if validator is None else await validator.validate(
         answer, observations,
     )

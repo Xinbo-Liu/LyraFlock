@@ -49,6 +49,21 @@ it('资料目录、操作和上传读取把原取消信号传到 fetch', async (
   for (const call of vi.mocked(fetch).mock.calls) expect(call[1]?.signal).toBe(controller.signal);
 });
 
+it('口径读取与变更都绑定空间、资料和版本，变更沿用登录会话保护', async () => {
+  const view = { enabled: false, revision: 1, entries: [], events: [] };
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json(view)).mockResolvedValueOnce(session('甲账户', 'protection'));
+  vi.stubGlobal('fetch', fetcher);
+  const client = new BusinessWorkbenchApiClient(), { signal } = new AbortController();
+  await client.session();
+  const command = { action: 'enable', expected_revision: 1, operation_ref: 'operation_for_test' } as const;
+  expect(await client.knowledgeDefinitions('space', 'source', 'version', signal)).toEqual(view);
+  expect(await client.changeKnowledgeDefinition('space', 'source', 'version', command, signal)).toEqual(view);
+  const path = '/business-workbench-api/v1/knowledge/spaces/space/definitions/source/version';
+  expect(fetcher.mock.calls[1]).toEqual([path, expect.objectContaining({ method: 'GET', signal })]);
+  expect(fetcher.mock.calls[2]).toEqual([path, expect.objectContaining({ method: 'POST', signal, body: JSON.stringify(command) })]);
+  expect(new Headers(fetcher.mock.calls[2][1]?.headers).get('X-Workbench-CSRF')).toBe('protection');
+});
+
 it('待确认目录按资料筛选和版本游标请求，保留同源各版本及原续页身份', async () => {
   const ref = (value: number) => `01940000-0000-7000-8000-${String(value).padStart(12, '0')}`;
   const items: CatalogItem<'pending_use'>[] = [102, 101].map(value => ({

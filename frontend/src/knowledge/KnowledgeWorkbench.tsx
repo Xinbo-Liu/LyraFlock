@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { newOperationRef, type CatalogItem, type KnowledgeMutation } from '../api/client';
 import { AnalysisResult } from '../materials/AnalysisResult';
 import { SourceVersions } from './SourceVersions';
+import { KnowledgeDefinitions } from './KnowledgeDefinitions';
 import { UseConditions } from '../admin/UseConditions';
 import { UsageBuildPreparation } from '../admin/UsageBuildPreparation';
 import { SpaceRelease } from '../admin/SpaceRelease';
@@ -366,6 +367,11 @@ export function KnowledgeWorkbench({ client, route, visible, operationObserver, 
       onRelease={() => openSpaceRelease(selectedDocument)}
       onUseConditions={() => onRouteChange({ page: 'use-conditions', source: selectedDocument })}
       onChooseFile={() => onChooseFile(spaceRef, selectedDocument.sourceRef)} onRefresh={refreshCurrentPage} />}
+    {visible && configured && route.page === 'document' && route.section === 'versions' && selectedDocument
+      && documentReadiness?.usable && sourceItem && sourceItem.source_ref === selectedDocument.sourceRef
+      && space && space.space_ref === spaceRef && activeSources && !detailError && <KnowledgeDefinitions
+        client={client} space={space} source={sourceItem} active={activeSources} disabled={disabled}
+        versions={detail?.page.view === 'source_versions' ? detail.page.items : []} />}
     {(error || catalogError || detailError) && <div className="error-banner" role="alert">{error || catalogError || detailError}</div>}
     {notice && <div className="notice" role="status"><p>{notice}</p>
       {acceptedOperation && <><span>{acceptedView.operation ? knowledgeState(acceptedView.operation.state) : '正在核对处理进度'}</span>

@@ -113,6 +113,21 @@
 .version-facts dt { color: var(--subtle); font: var(--type-data); }
 .version-facts dd { margin: 0; }
 .document-record .detail-row > strong { font: var(--type-subheading); }
+.knowledge-definitions .section-title, .knowledge-definitions .action-row { justify-content: flex-start; margin-block: 0; }
+.knowledge-definitions .section-title span, .knowledge-definitions p { color: var(--subtle); font: var(--type-ui); }
+.knowledge-definitions p[role=alert] { color: var(--control-danger); }
+.definition-content { min-width: 0; margin: 16px 0 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--line); }
+.definition-content legend { padding-right: 10px; font: var(--type-action); }
+.definition-editor { display: grid; gap: 12px; justify-items: start; }
+.definition-editor > :is(form, label) { width: 100%; }
+.definition-editor > :is(p, h3) { margin: 0; }
+.definition-editor .form-grid, .definition-facts { display: grid; gap: 12px 18px; width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.definition-facts { margin-block: 8px 16px; overflow-wrap: anywhere; }
+.definition-facts dt { color: var(--subtle); font: var(--type-data); }
+.definition-facts dd { margin: 4px 0 0; }
+.knowledge-definitions .detail-row:first-of-type { margin-top: 18px; }
+.knowledge-definitions .detail-row h3 { margin: 0; font: var(--type-action); }
 .document-context-actions:empty { display: none; }
 .document-context-actions .library-menu-content { min-width: 9rem; }
 .source-sharing { max-width: none; scroll-margin-block: 24px; }

@@ -62,6 +62,7 @@ def build_workbench_services(
         readiness=runtime.readiness_service,
         capabilities=runtime.capability_service,
         inspect_active_sources=runtime.inspect_active_sources,
+        domain_definitions=lambda: runtime.conversation_service.definitions,
         knowledge_ready=lambda: runtime.knowledge_available,
         diagnostics=diagnostics,
     )

@@ -5,7 +5,7 @@
 使用 `show --store conversation <完整身份>` 查询下列对象。连接实例的参数和权限见
 [现场检查和同步](README.md#现场检查和同步)。
 
-说明摘要：`sha256:4fd39b9d74e9010bb4050bd52517494d382e670b7b5c13a2ee66b7bc99146057`。已登记对象：319。
+说明摘要：`sha256:4702312f0fc9bc12c6e2a3fc39672602c1ccbf67377189abce838044c2602155`。已登记对象：332。
 
 展开表下的安装定义可查看字段类型、可空性、默认值、约束和索引。未限定名称使用本域命名空间。摘录仅用于查阅，不能单独执行。
 
@@ -791,6 +791,39 @@ CREATE TABLE app_core.workspace_collaborations (
     );
 CREATE INDEX workspace_group_due ON app_core.workspace_collaborations (next_tick) WHERE next_tick IS NOT NULL;
 CREATE INDEX workspace_group_history ON app_core.workspace_collaborations (authorization_space_ref, principal_id, conversation_id, created_at DESC, group_ref DESC);
+```
+
+</details>
+
+### `workspace_definition_events`
+
+按空间顺序追加的业务定义变更与试点启停记录。
+
+定义与读写实现：[domain_definitions.py](../../src/app/infrastructure/domain_definitions.py)。
+
+<details>
+<summary>查看安装定义与关联约束</summary>
+
+```sql
+CREATE TABLE app_core.workspace_definition_events (
+        space_ref TEXT COLLATE "C" NOT NULL,
+        revision BIGINT NOT NULL CHECK (revision > 0),
+        source_ref TEXT COLLATE "C" NOT NULL,
+        version_ref TEXT COLLATE "C" NOT NULL,
+        entry_id BIGINT NOT NULL CHECK (entry_id >= 0),
+        actor_ref TEXT COLLATE "C" NOT NULL,
+        operation_ref TEXT COLLATE "C" NOT NULL,
+        request_digest TEXT NOT NULL,
+        action TEXT NOT NULL,
+        recorded_at TIMESTAMPTZ NOT NULL,
+        entry_json TEXT CHECK (octet_length(entry_json) <= 16384),
+        PRIMARY KEY (space_ref, revision),
+        UNIQUE (space_ref, actor_ref, operation_ref),
+        CHECK ((entry_id = 0) = (entry_json IS NULL)),
+        CHECK ((entry_id = 0) = (action IN ('enable','disable')))
+    );
+CREATE INDEX workspace_definition_latest ON app_core.workspace_definition_events
+        (space_ref,source_ref,version_ref,entry_id,revision DESC);
 ```
 
 </details>
@@ -2124,6 +2157,72 @@ PostgreSQL 自动分配的窗口事件行号；只用于该限流事件表，不
 
 定义与读写实现：[collaboration_ddl.py](../../src/app/infrastructure/collaboration_ddl.py)。
 
+### `workspace_definition_events.action`
+
+候选提交、审核、撤销或空间启停动作。
+
+定义与读写实现：[domain_definitions.py](../../src/app/infrastructure/domain_definitions.py)。
+
+### `workspace_definition_events.actor_ref`
+
+本次操作的已认证工作台账号标识。
+
+定义与读写实现：[domain_definitions.py](../../src/app/infrastructure/domain_definitions.py)。
+
+### `workspace_definition_events.entry_id`
+
+定义首次提交的修订号，零表示空间试点状态。
+
+定义与读写实现：[domain_definitions.py](../../src/app/infrastructure/domain_definitions.py)。
+
+### `workspace_definition_events.entry_json`
+
+当次变更后的定义、出处及审批状态。
+
+定义与读写实现：[domain_definitions.py](../../src/app/infrastructure/domain_definitions.py)。
+
+### `workspace_definition_events.operation_ref`
+
+同一操作者重传时复用的请求标识。
+
+定义与读写实现：[domain_definitions.py](../../src/app/infrastructure/domain_definitions.py)。
+
+### `workspace_definition_events.recorded_at`
+
+数据库事务记录的变更时刻。
+
+定义与读写实现：[domain_definitions.py](../../src/app/infrastructure/domain_definitions.py)。
+
+### `workspace_definition_events.request_digest`
+
+核对重传请求的规范内容与资料范围摘要。
+
+定义与读写实现：[domain_definitions.py](../../src/app/infrastructure/domain_definitions.py)。
+
+### `workspace_definition_events.revision`
+
+空间内单调增加的修订号，防止并发覆盖。
+
+定义与读写实现：[domain_definitions.py](../../src/app/infrastructure/domain_definitions.py)。
+
+### `workspace_definition_events.source_ref`
+
+所绑定的知识资料标识。
+
+定义与读写实现：[domain_definitions.py](../../src/app/infrastructure/domain_definitions.py)。
+
+### `workspace_definition_events.space_ref`
+
+知识口径适用的空间标识。
+
+定义与读写实现：[domain_definitions.py](../../src/app/infrastructure/domain_definitions.py)。
+
+### `workspace_definition_events.version_ref`
+
+审核时确认的资料版本。
+
+定义与读写实现：[domain_definitions.py](../../src/app/infrastructure/domain_definitions.py)。
+
 ### `workspace_planning.authorization_space_ref`
 
 本次协作的账号授权分区。
@@ -2415,6 +2514,12 @@ PostgreSQL 自动分配的窗口事件行号；只用于该限流事件表，不
 按平台、组织和个人分区筛选目录，只返回当前账号可管理或可使用的智能体。
 
 定义与读写实现：[agent_directory_ddl.py](../../src/app/infrastructure/agent_directory_ddl.py)。
+
+### `workspace_definition_latest`
+
+按空间和资料版本找到定义的最新修订。
+
+定义与读写实现：[domain_definitions.py](../../src/app/infrastructure/domain_definitions.py)。
 
 ### `workspace_group_due`
 

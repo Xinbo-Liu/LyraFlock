@@ -4029,6 +4029,203 @@
         ],
         "type": "string"
       },
+      "DefinitionCommand": {
+        "additionalProperties": false,
+        "description": "提交和修订只生成候选。审批、撤销和试点开关不能夹带新定义。",
+        "properties": {
+          "action": {
+            "enum": [
+              "enable",
+              "disable",
+              "submit",
+              "revise",
+              "publish",
+              "reject",
+              "withdraw"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DomainDefinition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entry_id": {
+            "default": 0,
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "expected_revision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "operation_ref": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "title": "Operation Ref",
+            "type": "string"
+          },
+          "origin": {
+            "default": "user",
+            "enum": [
+              "user",
+              "agent"
+            ],
+            "title": "Origin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_ref",
+          "action",
+          "expected_revision"
+        ],
+        "title": "DefinitionCommand",
+        "type": "object"
+      },
+      "DefinitionEntry": {
+        "additionalProperties": false,
+        "description": "当前用户在所选版本内可见的口径修订。",
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/DomainDefinition"
+          },
+          "entry_id": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "mine": {
+            "default": false,
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "origin": {
+            "enum": [
+              "user",
+              "agent"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "revision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "published",
+              "rejected",
+              "withdrawn"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id",
+          "revision",
+          "state",
+          "definition",
+          "origin"
+        ],
+        "title": "DefinitionEntry",
+        "type": "object"
+      },
+      "DefinitionEvent": {
+        "additionalProperties": false,
+        "description": "公开变更摘要，不携带账号、对话内容或原始正文。",
+        "properties": {
+          "action": {
+            "enum": [
+              "enable",
+              "disable",
+              "submit",
+              "revise",
+              "publish",
+              "reject",
+              "withdraw"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "entry_id": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "revision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "entry_id",
+          "action",
+          "recorded_at"
+        ],
+        "title": "DefinitionEvent",
+        "type": "object"
+      },
+      "DefinitionView": {
+        "additionalProperties": false,
+        "description": "试点状态、可见候选及当前版本发布记录。",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/DefinitionEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/DefinitionEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "revision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "enabled",
+          "entries",
+          "events"
+        ],
+        "title": "DefinitionView",
+        "type": "object"
+      },
       "DeploymentModelCatalog": {
         "additionalProperties": false,
         "properties": {
@@ -4703,6 +4900,93 @@
           "kind"
         ],
         "title": "DocumentReference",
+        "type": "object"
+      },
+      "DomainDefinition": {
+        "additionalProperties": false,
+        "description": "经管理员核对的业务概念和表头。时间窗口采用资料业务日期，首尾均包含。",
+        "properties": {
+          "aliases": {
+            "items": {
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[\\p{L}\\p{N} _./（）()·%-]+$",
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Aliases",
+            "type": "array"
+          },
+          "basis": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Basis",
+            "type": "string"
+          },
+          "column": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[\\p{L}\\p{N} _./（）()·%-]+$",
+            "title": "Column",
+            "type": "string"
+          },
+          "excluded": {
+            "items": {
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[\\p{L}\\p{N} _./（）()·%-]+$",
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Excluded",
+            "type": "array"
+          },
+          "sheet": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[\\p{L}\\p{N} _./（）()·%-]+$",
+            "title": "Sheet",
+            "type": "string"
+          },
+          "term": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[\\p{L}\\p{N} _./（）()·%-]+$",
+            "title": "Term",
+            "type": "string"
+          },
+          "valid_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid From"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "term",
+          "column",
+          "sheet",
+          "basis"
+        ],
+        "title": "DomainDefinition",
         "type": "object"
       },
       "ErrorCode": {
@@ -26705,6 +26989,136 @@
           }
         },
         "summary": "Confirm Use"
+      }
+    },
+    "/business-workbench-api/v1/knowledge/spaces/{space_ref}/definitions/{source_ref}/{version_ref}": {
+      "get": {
+        "description": "读取可见的业务定义与试点状态。",
+        "operationId": "businessWorkbenchKnowledgeDefinitions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_ref",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "title": "Space Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "source_ref",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "title": "Source Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_ref",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "title": "Version Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessWorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "HTTP 错误返回 ErrorEnvelope 封套或包含 reason 的错误对象。"
+          }
+        },
+        "summary": "List Definitions"
+      },
+      "post": {
+        "description": "显式提交、审核、修订、撤销定义或切换本空间的试点策略。",
+        "operationId": "businessWorkbenchChangeKnowledgeDefinition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_ref",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "title": "Space Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "source_ref",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "title": "Source Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_ref",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "title": "Version Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinitionCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessWorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "HTTP 错误返回 ErrorEnvelope 封套或包含 reason 的错误对象。"
+          }
+        },
+        "summary": "Change Definition"
       }
     },
     "/business-workbench-api/v1/knowledge/spaces/{space_ref}/evaluation-definitions": {

@@ -29,6 +29,7 @@ from agent_contracts.release_identity import APPLICATION_RELEASE_IDENTITY_DIGEST
 from agent_contracts.runtime.materials import merge_material_domain_requirements
 from agent_contracts.tasks.sources import TaskSourceBinding
 from app.application.agents.directory import AgentDirectoryPort
+from app.application.answers.definitions import DefinitionDirectory
 from app.application.auth.task_identity_models import TaskWorkbenchIdentityPort
 from app.application.capabilities import CapabilityCatalogPort, CapabilityCatalogService, CapabilityContributionProvider
 from app.application.collaboration.service import CollaborationService
@@ -204,6 +205,11 @@ class LazyConversationService(_LazyRuntimeDelegate[ConversationServices]):
     def agent_directory(self) -> AgentDirectoryPort | None:
         """转交运行容器已装配的私有智能体目录。"""
         return self._require_delegate().conversation.agent_directory
+
+    @property
+    def definitions(self) -> DefinitionDirectory | None:
+        """只在运行容器就绪后读取业务口径目录。"""
+        return self._require_delegate().conversation.definitions
 
     @property
     def plugin_directory(self) -> PluginDirectoryService | None:

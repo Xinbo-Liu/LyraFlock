@@ -818,6 +818,48 @@ export const businessWorkbenchOperations = {
       }
     }
   },
+  "businessWorkbenchKnowledgeDefinitions": {
+    "method": "GET",
+    "path": "/business-workbench-api/v1/knowledge/spaces/{space_ref}/definitions/{source_ref}/{version_ref}",
+    "parameters": {
+      "spaceRef": {
+        "name": "space_ref",
+        "in": "path",
+        "required": true
+      },
+      "sourceRef": {
+        "name": "source_ref",
+        "in": "path",
+        "required": true
+      },
+      "versionRef": {
+        "name": "version_ref",
+        "in": "path",
+        "required": true
+      }
+    }
+  },
+  "businessWorkbenchChangeKnowledgeDefinition": {
+    "method": "POST",
+    "path": "/business-workbench-api/v1/knowledge/spaces/{space_ref}/definitions/{source_ref}/{version_ref}",
+    "parameters": {
+      "spaceRef": {
+        "name": "space_ref",
+        "in": "path",
+        "required": true
+      },
+      "sourceRef": {
+        "name": "source_ref",
+        "in": "path",
+        "required": true
+      },
+      "versionRef": {
+        "name": "version_ref",
+        "in": "path",
+        "required": true
+      }
+    }
+  },
   "businessWorkbenchKnowledgeEvaluationDefinitions": {
     "method": "GET",
     "path": "/business-workbench-api/v1/knowledge/spaces/{space_ref}/evaluation-definitions",

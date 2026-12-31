@@ -150,10 +150,13 @@ npm --prefix frontend run test -- src/recycle/MaterialTrash.test.tsx
 
 - [catalog.test-support.ts](catalog.test-support.ts) — 页面端口替身保留 SQL 目录行的全部字段；默认值仅属于测试 fixture。
 - [citationText.ts](citationText.ts) — 按已有引用和回答限制生成整答复制选项，附录只使用当前获准的公开说明。
+- [DefinitionEditor.tsx](DefinitionEditor.tsx) — 业务口径候选只在浏览器内整理和预览，确认后仅交付表单字段。
 - [FileLibrary.css](FileLibrary.css) — 资料主列表沿用工作台的页头、筛选、表格与状态颜色，移动端将同一行重排为一组。
 - [FileProcessingCenter.css](FileProcessingCenter.css) — 处理记录与当前详情使用同一筛选条件。窄屏收起列表，关闭详情后回到原记录。
 - [FileProcessingCenter.tsx](FileProcessingCenter.tsx) — 文件处理中心按地址保存筛选和操作身份，列表与详情共用会话观察器。
 - [KnowledgeActivity.tsx](KnowledgeActivity.tsx) — 会话持有上传任务；只有活动入口和资料工作区订阅上传变化，应用壳不订阅进度。
+- [KnowledgeDefinitions.test.tsx](KnowledgeDefinitions.test.tsx) — 验证活动资料版本、候选预览、确认提交与审批权限的边界。
+- [KnowledgeDefinitions.tsx](KnowledgeDefinitions.tsx) — 只为已核权的活动资料版本按需读取口径。草稿和操作回执不跨账号、空间或版本复用。
 - [knowledgeResources.test.ts](knowledgeResources.test.ts) — 用延迟响应和真实调度竞争验证共享缓存，替身允许忽略取消信号。
 - [knowledgeResources.ts](knowledgeResources.ts) — 会话观察器的查询缓存：资料、处理中心和发布工作区共享同一键的请求及最新确认时间。
 - [knowledgeSession.test-support.tsx](knowledgeSession.test-support.tsx) — 为独立页面用例装配真实会话所有者；业务组件不提供测试专用或重复状态回退。

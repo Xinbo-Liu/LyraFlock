@@ -5,6 +5,7 @@ from app.infrastructure.agent_directory_ddl import AGENT_DDL
 from app.infrastructure.app_core_ddl import ATTACHMENT_DDL
 from app.infrastructure.app_core_ddl import POSTGRES_DDL as BASE_DDL
 from app.infrastructure.collaboration_ddl import COLLABORATION_DDL
+from app.infrastructure.domain_definitions import DEFINITION_DDL
 from app.infrastructure.erasure_obligations import POSTGRES_ERASURE_DDL
 from app.infrastructure.model_configuration import MODEL_CONFIGURATION_DDL
 from app.infrastructure.planning_ddl import PLANNING_DDL
@@ -23,6 +24,7 @@ POSTGRES_DDL = (
     + AGENT_DDL
     + COLLABORATION_DDL
     + PLANNING_DDL
+    + DEFINITION_DDL
     + (
         (
             "INSERT INTO app_core.storage_metadata(metadata_key,metadata_value) VALUES "

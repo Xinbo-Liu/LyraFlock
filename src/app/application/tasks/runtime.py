@@ -8,6 +8,7 @@ from agent_contracts.observability.diagnostics import DiagnosticEmitter
 from agent_contracts.plugins.models import PluginToolContribution
 from agent_runtime.configuration import RuntimeConfiguration
 from agent_runtime.ports import ModelPort
+from app.application.answers.definitions import DefinitionReader
 from app.application.model_configuration.service import TaskModelConfiguration
 from app.application.plugins.manager import PluginManager
 from app.application.tasks.calculator import CalculatorTool
@@ -43,6 +44,7 @@ def build_application_task_runtime(
     clock: Callable[[], datetime] = utc_now,
     maximum_deadline: datetime | None = None,
     recovery_wake: asyncio.Event | None = None,
+    definitions: DefinitionReader | None = None,
     runtime_configuration: RuntimeConfiguration = DEFAULT_RUNTIME_CONFIGURATION,
     model_semaphore: asyncio.Semaphore,
     model_timeout_seconds: float = 30.0,
@@ -62,6 +64,7 @@ def build_application_task_runtime(
         plugin_tool_factory=plugin_tool_factory,
     )
     runner = TaskRunner(store, model, tools, execution_authorization, clock=clock,
+                        definitions=definitions,
                         result_authorization=result_authorization,
                         model_semaphore=model_semaphore, model_timeout_seconds=model_timeout_seconds,
                         diagnostic_emitter=diagnostic_emitter, model_configuration=model_configuration)
