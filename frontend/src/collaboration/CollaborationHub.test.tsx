@@ -95,6 +95,23 @@ it('原样确认自动预览时保留受众和文件目标，重传沿用创建�
   } finally { await act(async () => root.unmount()); }
 });
 
+it.each(['空白调整', '重新规划失败'])('%s后重传同一份预览，仍沿用自动模式和原操作号', async scenario => {
+  const { plan, start, root } = await openPreview();
+  try {
+    await click('开始协作');
+    if (scenario === '空白调整') await typeText('步骤 2 任务', ' 汇总 ');
+    else {
+      plan.mockResolvedValueOnce({ status: 'manual', reason: 'model_unavailable' });
+      await click('自动协作');
+      await click('仅生成计划');
+      await click('手动编排');
+    }
+    await click('开始协作');
+    expect(start.mock.calls[1][1]).toEqual(start.mock.calls[0][1]);
+    expect(start.mock.calls[1][1].mode).toBe('auto');
+  } finally { await act(async () => root.unmount()); }
+});
+
 it('改成只发团队消息时按新目标和末步手动执行，保留原依赖', async () => {
   const { plan, start, root } = await openPreview();
   try {

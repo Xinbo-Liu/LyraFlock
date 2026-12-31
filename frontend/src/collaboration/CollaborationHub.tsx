@@ -12,7 +12,7 @@ import { publishWorkbenchChange } from '../shared/workbenchChanges';
 import { autoGoal, AutoPlanForm, initialOptions, PlanningQuestion, planIssues } from './AutoPlanForm';
 import { decisions, GroupBoard, groupLabelLimit } from './GroupBoard';
 import { StepEditor } from './StepEditor';
-import { groupLabels, newStep, operationId, prepareSteps, validPlan, type DraftStep, type Resources } from './plan';
+import { groupLabels, newStep, operationId, prepareSteps, previewKey, validPlan, type DraftStep, type Resources } from './plan';
 import { useGroups } from './useGroups';
 import './Collaboration.css';
 
@@ -64,8 +64,7 @@ export function CollaborationHub(props: Props) {
     : tab ?? (chosen || !history.ready && !history.error ? 'history' : 'plan');
   const auto = !editing && section === 'auto';
   const objective = auto || options.inPlan ? autoGoal(title, options) : title.trim();
-  // 在上传、去重前比较完整草稿，附件、来源版本和依赖的变化也属于手动调整。
-  const unchangedPreview = section === 'plan' && autoPreview !== undefined && autoPreview === JSON.stringify([objective, steps]);
+  const unchangedPreview = section === 'plan' && autoPreview !== undefined && autoPreview === previewKey(objective, steps);
   const all = { ...resources, files: [...resources.files, ...added] };
   const waiting = history.groups.some(needsAttention);
   const needsAnswer = Boolean(!editing && (section === 'auto' || options.inPlan) && options.question && !options.answer?.trim());
@@ -119,8 +118,7 @@ export function CollaborationHub(props: Props) {
     const issue = editing ? '' : !title.trim() ? '请输入希望交付的成果。'
       : needsAnswer ? '请先回答规划问题。'
       : objective.length > 2400 ? '请将目标和补充内容精简到 2400 字以内。'
-      : unchangedPreview && !canPlan ? '自动协作已停用，请调整分工后按手动方式提交。'
-      : !auto ? validPlan(title, steps, unchangedPreview ? automatic : available)
+      : !auto ? validPlan(title, steps, available)
       : options.fixed ? validPlan(title, steps, automatic) : '';
     if (issue) { setError(issue); return; }
     const request = new AbortController();
@@ -158,8 +156,6 @@ export function CollaborationHub(props: Props) {
         const result = await client.planCollaboration(id, { ...command, operation_id: planning.current.id }, signal);
         if (!valid()) return;
         planning.current = null;
-        setAutoPreview(result.status === 'planned' && result.plan?.mode === 'auto'
-          ? JSON.stringify([result.plan.goal, result.plan.steps]) : undefined);
         if (result.status === 'clarification' && result.question) {
           setGoal(objective); setOptions({ ...options, question: result.question, answer: '', inPlan: false });
           host.current?.querySelector('.coop-content')?.scrollTo?.(0, 0);
@@ -170,6 +166,7 @@ export function CollaborationHub(props: Props) {
           if (result.plan) {
             // 问答与原目标分别编辑，对外提交时只合并一次。
             setOptions({ ...options, inPlan: Boolean(options.question) });
+            setAutoPreview(result.plan.mode === 'auto' ? previewKey(result.plan.goal, result.plan.steps) : undefined);
             setDraft(result.plan.steps);
             select('plan');
           } else setError(result.reason ? planIssues[result.reason] : '无法得到有效计划，请手动编排。');
@@ -179,7 +176,12 @@ export function CollaborationHub(props: Props) {
       } else {
         const ready = await prepareSteps(client, id, steps, all.files, files.current, signal);
         if (!valid()) return;
-        const command: CollaborationPlan = { mode: unchangedPreview ? 'auto' : 'manual', goal: objective, steps: ready };
+        const original = autoPreview !== undefined && autoPreview === previewKey(objective, ready);
+        if (original) {
+          const error = canPlan ? validPlan(objective, ready, automatic) : '自动协作已停用，请调整分工后按手动方式提交。';
+          if (error) { setError(error); return; }
+        }
+        const command: CollaborationPlan = { mode: original ? 'auto' : 'manual', goal: objective, steps: ready };
         const body = JSON.stringify(command);
         if (operation.current?.body !== body) operation.current = { id: operationId(), body };
         next = await client.startCollaboration(id, { ...command, operation_id: operation.current.id }, signal);

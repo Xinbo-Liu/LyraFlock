@@ -73,6 +73,16 @@ export function fileName(item: StagedFile) {
   return item.file ? item.file.name : item.filename;
 }
 
+function submissionStep(step: CollaborationStep, refs = new Set(step.attachment_refs)): CollaborationStep {
+  return { ...step, goal: step.goal.trim(), attachment_refs: [...refs] };
+}
+
+/** 预览与提交使用同一份规范化步骤。未上传的附件还没有可比较的回执。 */
+export function previewKey(goal: string, steps: DraftStep[]) {
+  if (steps.some(step => step.fileKeys?.length)) return undefined;
+  return JSON.stringify([goal.trim(), steps.map(({ fileKeys: _, ...step }) => submissionStep(step))]);
+}
+
 /** 本地文件只有显式分配给某一步才上传。一次操作内按文件键复用，原会话附件不能跨会话。 */
 export async function prepareSteps(client: BusinessWorkbenchApiClient, conversation: string, drafts: DraftStep[],
   files: StagedFile[], uploaded: Map<string, string>, signal: AbortSignal): Promise<CollaborationCreate['steps']> {
@@ -93,7 +103,7 @@ export async function prepareSteps(client: BusinessWorkbenchApiClient, conversat
       }
       refs.add(ref);
     }
-    result.push({ ...step, goal: step.goal.trim(), attachment_refs: [...refs] });
+    result.push(submissionStep(step, refs));
   }
   return result;
 }
