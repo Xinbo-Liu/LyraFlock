@@ -22,6 +22,9 @@ export function TaskQuestionCard({ client, conversationId, taskRef, round, visib
   const options = round?.question_options ?? [];
   // 授权选项由宿主签发。这里只控制表单呈现，授权范围由服务端验证。
   const fileAccess = options.length > 0 && options.every(option => option.option_id.startsWith('file_access_'));
+  // 核查项和文档标题沿用原文，避免 Markdown 链接隐藏选项之间的差异。
+  const scopeConfirmation = options.length > 0 && options.every(option =>
+    option.option_id.startsWith('check_change_') || option.option_id.startsWith('document_change_'));
   const ended = round?.state === 'cancelled';
   const label = options.find(option => option.option_id === selected)?.label;
   useEffect(() => {
@@ -61,7 +64,7 @@ export function TaskQuestionCard({ client, conversationId, taskRef, round, visib
       <Icon name="expand" />
     </button>
     {open && <div className="question-card-body">
-      {fileAccess ? <p className="question-scope">{round.question}</p>
+      {fileAccess || scopeConfirmation ? <p className="question-scope">{round.question}</p>
         : <MarkdownText text={round.question} showBlockCopy={false} />}
       {ended && <p className="muted">任务已结束，原问题和选项保留供查阅。</p>}
       {showEditor ? <form className="question-reply" onSubmit={event => { event.preventDefault(); void answer.submit(); }}>

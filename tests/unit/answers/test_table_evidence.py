@@ -9,7 +9,7 @@ from pydantic import JsonValue
 from agent_contracts.knowledge.table import TABLE_ROW_SCHEMA_V1, table_row_bytes_v1
 from agent_contracts.knowledge.table_reading import parsed_table_row_reading_v1
 from agent_contracts.runtime.native_model import ModelTurn
-from agent_contracts.tasks.models import TaskFinish, TaskObservation
+from agent_contracts.tasks.models import TaskDirectQuote, TaskFinish, TaskObservation
 from agent_contracts.tasks.sources import EvidenceSourceBinding
 from agent_runtime.state import RuntimeLimits
 from app.application.answers.citations import quote_body
@@ -98,6 +98,10 @@ async def test_verified_row_excludes_the_equal_value_in_another_column(tool: str
         finish, observations=observed, user_statements=("YS-51 的宽度",), is_root=True,
         table_selections=(TableSelection(ref, ("A7", "C7"), ("B2",)),))
     assert not wrong and issues[0].code == "table_field_mismatch"
+    ambiguous, issues = await validate_task_answer(
+        finish, observations=observed, user_statements=("YS-51 的宽度 B7 是20厘米？",), is_root=True,
+        table_selections=(TableSelection(ref, ("A7", "C7"), ("C2",)),))
+    assert ambiguous and not issues and ambiguous.partial_reason == "evidence_incomplete"
     all_cells = selected_cells((TableSelection(ref, ("A7", "B7", "C7")),), observed)
     whole, issues = await validate_task_answer(
         replace(finish, answer=quote_body(all_cells), direct_quotes=all_cells),
@@ -191,16 +195,27 @@ async def test_complete_row_needs_no_additional_review() -> None:
 
 
 @pytest.mark.anyio
-async def test_selected_units_must_come_from_the_requested_column() -> None:
+@pytest.mark.parametrize("extra_cell", [True, False])
+async def test_selected_units_must_come_from_the_requested_column(extra_cell: bool) -> None:
     """同一行里另一列数值相等、量纲不同，整行选择也不能借用它的单位。"""
-    frame = _frame()
+    frame = _station_frame() if extra_cell else _frame()
     cells, headers = frame["cells"], frame["headers"]
     assert isinstance(cells, list) and isinstance(headers, list)
     headers[1][1] = "质量"
     cells[1][1] = "20克"
+    headers[2][1] = "宽度"
+    cells[2][1] = "20厘米"
     observed = (_record(frame=frame),)
-    chosen = selected_cells((TableSelection("C1", ("A7", "B7", "C7")),), observed)
+    addresses = ("A7", "B7", "C7", "D7") if extra_cell else ("A7", "B7", "C7")
+    chosen = selected_cells((TableSelection("C1", addresses),), observed)
     finish = TaskFinish(answer=quote_body(chosen), citation_ids=("C1",), direct_quotes=chosen)
+    for question, valid in (("YS-51 的 B7 多少克？YS-51 的 C7 多少厘米？", True),
+                            ("YS-51 的 B7 多少厘米？YS-51 的 C7 多少克？", False)):
+        result, issues = await validate_task_answer(
+            finish, observations=observed, is_root=True, user_statements=(question,))
+        assert bool(result) == valid
+        if not valid:
+            assert issues[0].code == "table_unit_mismatch"
     for field, unit, accepted in (("质量", "厘米", False), ("质量", "克", True), ("B2", "厘米", False),
                                   ("B7", "克", True), ("C7", "克", False)):
         result, issues = await validate_task_answer(
@@ -382,6 +397,28 @@ async def test_partial_selection_cannot_finish_when_review_budget_is_exhausted()
     runner, store, _, _, run = await setup_run(model, tool=Tool(read), limits=RuntimeLimits(model_calls=2))
     task = await runner.run(store._save_run(run.model_copy(update={"goal": "YS-51 的采样时长和预计时长都要"})))
     assert len(model.requests) == 2 and task.state is TaskState.WAITING_INPUT and task.result is None
+
+
+@pytest.mark.anyio
+async def test_explicit_table_scope_cannot_turn_inline_text_into_reviewed_cells() -> None:
+    """选定单个来源后，手写的原格正文也必须先交选格，再经部分选格复核。"""
+    item = _record(frame=_station_frame())
+    source = item.citations[0]
+
+    async def read(_: TaskToolContext) -> TaskObservation:
+        return item
+
+    quotes = selected_cells((TableSelection("C1", ("A7", "C7")),), (item,))
+    model = ScriptModel(native_tool_turn(("knowledge.search", {})), native_assistant_turn(quote_body(quotes)),
+                        _selection_turn("C"), _selection_turn("BC"))
+    runner, store, _, _, run = await setup_run(model, tool=Tool(read))
+    result = await runner.run(store._save_run(run.model_copy(update={
+        "source_scope": (source.source_ref,), "goal": "YS-51 的预计时长和采样时长",
+        "metadata": {**run.metadata, "space_ref": source.space_ref, "explicit_source_selection": True},
+    })))
+    assert len(model.requests) == 4
+    assert "尚未交付" in model.requests[3].messages[-1].content_text
+    assert result.state is TaskState.COMPLETED and result.result and "B7 · 25" in result.result.text
 
 
 @pytest.mark.anyio
@@ -631,6 +668,41 @@ async def test_public_row_feedback_only_addresses_writable_parameters(
 
 
 @pytest.mark.anyio
+async def test_measurement_alone_cannot_identify_an_object() -> None:
+    """问题中的计量读数不能取代该行对象，纯数字编号仍可定位原行。"""
+    for header, goal, valid in (("采样时长（秒）", "西站的预计时长是 18 秒吗？", False),
+                                ("站号", "18 的预计时长是多少秒？", True)):
+        frame = _station_frame()
+        headers = frame["headers"]
+        assert isinstance(headers, list)
+        headers[2][1] = header
+        observed = (_record(frame=frame),)
+        rows = (TableSelection("C1", ("C7", "B7"), ("B2",)),)
+        quotes = selected_cells(rows, observed)
+        finish = TaskFinish(answer=quote_body(quotes), citation_ids=("C1",), direct_quotes=quotes)
+        result, issues = await validate_task_answer(
+            finish, observations=observed, is_root=True, table_selections=rows, user_statements=(goal,))
+        if valid:
+            assert result and not issues
+        else:
+            assert not result and issues[0].code == "table_subject_mismatch"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("tool", ["agent.read", "agent.wait"])
+async def test_delegated_sheet_citation_requires_the_original_row(tool: str) -> None:
+    """子任务返回的引用不带原行区间。上级不能从整行任意摘值，读回原件后才可选格。"""
+    original = _record(frame=_station_frame())
+    handoff = replace(original, tool_ref=tool, data={})
+    quote = TaskDirectQuote(citation_id="C1", text="D7 · 东站")
+    finish = TaskFinish(answer=quote_body((quote,)), citation_ids=("C1",), direct_quotes=(quote,))
+    result, issues = await validate_task_answer(
+        finish, observations=(handoff,), is_root=True, user_statements=("YS-51 保存位置",))
+    assert not result and issues[0].code == "table_context_required"
+    assert read_rows((handoff, original)) == read_rows((original, handoff)) == read_rows((original,))
+
+
+@pytest.mark.anyio
 async def test_separately_addressed_rows_do_not_share_units() -> None:
     """两句各指一格时按原格核对单位。共同询问或未定位的单位仍约束各行。"""
     reader, context, _ = _setup(_workbook([table_row_bytes_v1(_station_frame(row=row)) for row in (7, 8)]))
@@ -640,7 +712,12 @@ async def test_separately_addressed_rows_do_not_share_units() -> None:
     quotes = selected_cells(selection, observed)
     finish = TaskFinish(answer=quote_body(quotes), citation_ids=(first, second), direct_quotes=quotes)
     for rows in (selection, ()):
+        result, issues = await validate_task_answer(
+            finish, observations=observed, user_statements=("YS-52 的 C7 多少秒？YS-51 的 D8 存在哪里？",),
+            is_root=True, table_selections=rows)
+        assert not result and issues[0].code == "table_subject_mismatch"
         for question in ("YS-51 的 C7 多少秒？YS-52 的 D8 存在哪里？",
+                         "YS-51 的 C7 多少秒；YS-52 的 D8 存在哪里？",
                          "YS-52 的 d8 存在哪里？YS-51 的 c7 多少秒？"):
             result, issues = await validate_task_answer(
                 finish, observations=observed, user_statements=(question,), is_root=True, table_selections=rows)

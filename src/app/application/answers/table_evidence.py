@@ -163,10 +163,14 @@ def _row_identities(
 def read_rows(observations: Iterable[TaskObservation]) -> dict[str, ReadRow | None]:
     """只用本轮成功的知识读取回执。缺区间、重复地址或版本冲突一律不能绑定。"""
     records: dict[str, ReadRow | None] = {}
+    forwarded: set[str] = set()
     latest: dict[tuple[str | None, str, str, int | None], tuple[str, object]] = {}
     for item in observations:
-        if (item.status != "success" or item.tool_ref not in {"knowledge.search", "knowledge.read"}
-                or not any(c.sheet for c in item.citations)):
+        if item.status != "success" or not any(c.sheet for c in item.citations):
+            continue
+        if item.tool_ref not in {"knowledge.search", "knowledge.read"}:
+            # 转交的引用保留表格身份，但没有本级可用的原行区间，也不作废本级有效读取。
+            forwarded.update(c.citation_id for c in item.citations if c.sheet)
             continue
         units = item.data.get("units" if item.tool_ref == "knowledge.read" else "evidence_views")
         views: dict[str, dict[str, JsonValue]] = {}
@@ -195,6 +199,8 @@ def read_rows(observations: Iterable[TaskObservation]) -> dict[str, ReadRow | No
                 latest[key] = ref, identity
             if records.setdefault(ref, row) != row:
                 records[ref] = None
+    for ref in forwarded:
+        records.setdefault(ref, None)
     return records
 
 
@@ -294,32 +300,30 @@ def _field_selection(
     return targets or answers, "原行有多列无法区分。请确认所问字段对应的位置（" + "、".join(references[:8]) + "）。"
 
 
-def _separate_dimensions(
+def _cell_questions(
     text: str, coordinates: set[str], records: list[ReadRow],
-) -> dict[str, set[str]]:
-    """仅在分句、数据格和引用行一一对应时，分别核对各句明确写出的单位。"""
-    if len(records) < 2:
+) -> dict[str, str]:
+    """仅为独立分句中唯一、无歧义的数据格绑定原话。共问和未定位的约束仍按整问核对。"""
+    if len(coordinates) < 2:
         return {}
-    by_cell: dict[str, set[str]] = {}
-    for part in evidence_statements(text):
+    by_cell: dict[str, str] = {}
+    for part in evidence_statements(text, split_semicolons=True):
         addresses = identifier_tokens(part.casefold()) & coordinates
         if len(addresses) != 1:
             return {}
         cell = addresses.pop().upper()
         if cell in by_cell:
             return {}
-        by_cell[cell] = explicit_dimensions(part)
-    if len(by_cell) != len(records):
-        return {}
+        by_cell[cell] = part
     seen: set[str] = set()
     for row in records:
         selected = row.values.keys() & by_cell.keys()
-        if len(selected) != 1 or seen & selected or any(
+        if not selected or seen & selected or any(
             literal.partition(" · ")[2].strip().upper() in by_cell for literal in row.values.values()
         ):
             return {}
         seen.update(selected)
-    return by_cell
+    return by_cell if seen == by_cell.keys() else {}
 
 
 def review_table(
@@ -339,7 +343,7 @@ def review_table(
     records = [record for ref in decision.citation_ids if (record := rows.get(ref))]
     coordinates = codes & {literal.partition(" · ")[0].casefold()
                            for record in records for _, literal in record.excerpts}
-    separate = _separate_dimensions(original, coordinates, records) if requested and len(statements) == 1 else {}
+    separate = _cell_questions(original, coordinates, records) if len(statements) == 1 else {}
     adopted: list[TaskDirectQuote] = []
     for index, ref in enumerate(decision.citation_ids):
         if ref not in rows:
@@ -368,13 +372,17 @@ def review_table(
         # 原格值恰为坐标形态时仍按对象编号核对。
         positions = coordinates - set(keys.values())
         identifiers = object_codes - positions
-        subjects = {c for c in matching if not identifiers or keys[c] in identifiers}
-        if not subjects.intersection(cells):
+        subjects = {c for c in matching if (not identifiers or keys[c] in identifiers)
+                    and not cell_dimensions(row.values[c].partition(" · ")[2], fields[c])}
+        selected_subjects = subjects.intersection(cells)
+        if not selected_subjects:
             hint = "请核对同一条记录的对象和答案。"
             if subjects:
                 hint = "请核对本行与原问一致的地址 " + "、".join(sorted(subjects)[:8]) + "，确认后重新选格。"
             return TaskValidationIssue(code="table_subject_mismatch", field="direct_quotes", index=index,
                 message="所选原行缺少与问题对应的对象格。" + hint), ""
+        # 未选中的同值格仍须参与歧义检查，不能因为读数出现在问题里就排除它。
+        matching.intersection_update(cells)
         answers = set(cells) - matching
         addressed = {cell for cell, header in fields.items() if cell.casefold() in positions
                      or header.partition(" · ")[0].casefold() in positions}
@@ -387,6 +395,7 @@ def review_table(
             return TaskValidationIssue(code="table_field_mismatch", field="direct_quotes", index=index,
                 message="所选记录未覆盖问题明示的地址。请核对本行数据格和同列参照的位置。"), ""
         targets, uncertainty = _field_selection(fields, answers, keys, matching, question, addressed)
+        local = bool(answers) and answers <= separate.keys()
         dimensions: set[str] = set()
         for cell in cells:
             header = fields[cell]
@@ -397,9 +406,17 @@ def review_table(
                 return TaskValidationIssue(code="table_unit_mismatch", field="direct_quotes", index=index,
                     message="原格与表头标明的单位不一致。请核对原始记录，不能借用其他列的单位。"), ""
             if cell in targets:
+                if cell in separate:
+                    part = separate[cell]
+                    objects = identifier_tokens(part.casefold()) & identifiers
+                    if objects and not any(keys[c] in objects for c in selected_subjects):
+                        return TaskValidationIssue(code="table_subject_mismatch", field="direct_quotes", index=index,
+                            message="同一分句的对象编号和数据格不属于同一条记录。请核对原行。"), ""
+                    if not explicit_dimensions(part) <= measured:
+                        return TaskValidationIssue(code="table_unit_mismatch", field="direct_quotes", index=index,
+                            message="明示地址的读数及同列参照缺少该句的计量单位。"), ""
                 dimensions.update(measured)
-        units = separate.get(next(iter(answers)), requested) if len(answers) == 1 else requested
-        if not units <= dimensions:
+        if not local and not requested <= dimensions:
             return TaskValidationIssue(code="table_unit_mismatch", field="direct_quotes", index=index,
                 message="所选读数或其同列参照缺少对应的计量单位。请核对所问字段。"), ""
         gap = gap or uncertainty

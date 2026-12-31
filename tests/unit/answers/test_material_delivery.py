@@ -136,7 +136,7 @@ async def test_model_cannot_offer_a_host_withdrawal_option() -> None:
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("change", [
-    "withdraw", "ordinal", "supplement", "invented", "keep", "free", "replay", "readd", "restore",
+    "withdraw", "ordinal", "supplement", "invented", "keep", "keep_note", "free", "replay", "readd", "restore",
 ])
 async def test_accepted_user_revision_can_withdraw_one_requested_item(change: str) -> None:
     """只有选择本次撤回选项才能缩减范围。收到新的业务补答前，智能体不得自行恢复已撤回项。"""
@@ -157,6 +157,11 @@ async def test_accepted_user_revision_can_withdraw_one_requested_item(change: st
     if change != "supplement":
         turns.append(native_tool_turn(("task.prepare_answer", {
             **draft, "scope_revision": withdrawal if change == "invented" else revision})))
+    if change == "keep_note":
+        # 系统选项的标签不能拿来登记事项，用户随选择另填的说明可以。
+        turns.append(native_tool_turn(("task.prepare_answer", {
+            **draft, "checks": [required, {"name": "保留原核查范围", "quotes": []}]})))
+        draft["checks"] = [required, {"name": "湿度", "quotes": []}, {"name": "风速", "quotes": []}]
     if change in ("readd", "restore"):
         if change == "restore":
             turns.append(task_ask_user_turn(TaskAskUser(question="还有哪些核查要求？")))
@@ -194,10 +199,11 @@ async def test_accepted_user_revision_can_withdraw_one_requested_item(change: st
             assert final.question and "湿度" in final.question and "北岸大学的距离" not in final.question
             assert len(final.question_options) == 2
             keep, approve = final.question_options
-            choice = None if change == "free" else (keep if change == "keep" else approve).option_id
+            choice = None if change == "free" else (keep if change in ("keep", "keep_note") else approve).option_id
+            note = {"free": approve.label, "keep_note": "还要核对风速。", "readd": "湿度暂不核实。"}.get(change, "")
             await service.answer_input(OWNER, first.task_ref, expected_revision=final.revision, request_key="decision",
                 round_number=final.round.number, question_step_ref=final.question_step_ref,
-                answer=approve.label if change == "free" else "", selected_option_id=choice)
+                answer=note, selected_option_id=choice)
             final = await service.wait(OWNER, first.task_ref, timeout_seconds=10)
         if change == "restore":
             assert final.question_step_ref and final.question == "还有哪些核查要求？"
@@ -216,6 +222,9 @@ async def test_accepted_user_revision_can_withdraw_one_requested_item(change: st
             assert not final.result.limitations
         else:
             assert final.reason == final.result.partial_reason == "evidence_incomplete"
-            assert "尚未核实湿度。" in final.result.text and not task_result(final).available_formats
+            if change == "keep_note":
+                assert "check_outside_request" in model.requests[-1].messages[-1].content_text
+            missing = "湿度、风速" if change == "keep_note" else "湿度"
+            assert f"尚未核实{missing}。" in final.result.text and not task_result(final).available_formats
     finally:
         await service.aclose()

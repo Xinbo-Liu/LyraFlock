@@ -212,7 +212,7 @@ class ApplicationRuntimeTools:
                                            "仅在顶层提供时使用。")
                 elif issue.rule == "oneOf" and call.tool_ref == "task.prepare_document":
                     detail["message"] = ("提交 document。另存历史原件才单独提交 reuse_document。"
-                                         if self.evidence.documents and not self.evidence.document_pending(job)
+                                         if self.evidence.offers_document_reuse(job)
                                          else "请提交 document 对象。")
                 control_issues.append(detail)
             return self.answers.reject(job, call.tool_ref, read_json_object(call.arguments_json),

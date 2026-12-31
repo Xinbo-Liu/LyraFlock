@@ -720,8 +720,7 @@ class RuntimeContext:
         ):
             # 纯记录交付由宿主按回执排版。没有可随声明提交的聊天正文。
             deferred |= {("task.prepare_answer", "body_complete")}
-        reuse = ("task.prepare_document" in available and bool(self.evidence.documents)
-                 and not self.evidence.document_pending(job) and not self.evidence.check_scope(job))
+        reuse = "task.prepare_document" in available and self.evidence.offers_document_reuse(job)
         if "task.prepare_document" in available and not reuse:
             deferred |= {("task.prepare_document", "reuse_document")}
         return _Parameters(

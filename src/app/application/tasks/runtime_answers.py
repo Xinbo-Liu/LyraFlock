@@ -18,6 +18,7 @@ from agent_contracts.tasks.models import (
     TASK_QUESTION_MAX_LENGTH,
     TaskAnswer,
     TaskAnswerDeclaration,
+    TaskAnswerEvidence,
     TaskAskUser,
     TaskFinish,
     TaskObservation,
@@ -254,6 +255,20 @@ class RuntimeAnswers:
         return self.reject(job, call.tool_ref, {}, category="answer_declaration", issues=[detail],
                             message=message, attempt=attempt, input_field=str(field))
 
+    def _require_row_selection(
+        self, job: RuntimeJob, tool: str, claim: TaskAnswerEvidence, observations: tuple[TaskObservation, ...],
+    ) -> ToolResult | None:
+        """新引文和正文自动绑定都不能代替选格。已按原行生成的声明按原协议回放。"""
+        if not claim.direct_quotes:
+            return None
+        rows = read_rows(observations)
+        if not any(quote.citation_id in rows for quote in claim.direct_quotes):
+            return None
+        field = "answer" if tool == "assistant.text" else "rows" if tool == "task.prepare_answer" else "direct_quotes"
+        return self.reject(job, tool, {}, category="answer_declaration",
+            issues=[{"code": "table_record_required", "field": field}],
+            message="表格原值须从完整原行用 task.prepare_answer 的 rows 选取对象格和数据格。")
+
     async def prepare_answer(
         self, job: RuntimeJob, preparation: TaskAnswerPreparation, call: ToolCall,
         fields: Callable[[], SchemaFields],
@@ -284,10 +299,9 @@ class RuntimeAnswers:
             waiting = self.wait_for_input(job, call, TaskQuestionOutcome(question=question, options=options))
             return replace(waiting, rejected=True)
         if isinstance(preparation, TaskDocumentPreparation) and preparation.reuse_document is not None:
-            if self.evidence.document_pending(job) or self.evidence.check_scope(job):
+            if conflict := self.evidence.document_reuse_issue(job):
                 return self.reject(job, call.tool_ref, {}, category="answer_declaration",
-                                    issues=[{"code": "document_required", "field": "reuse_document"}],
-                                    message="本次文档或核查事项仍需核对，不能直接以历史原件替代。")
+                                    issues=[{"code": conflict.code, "field": conflict.field}], message=conflict.message)
             document = self.evidence.documents.get(preparation.reuse_document) if job.parent_ref is None else None
             if (document is None or preparation.document is not None or preparation.citation_ids
                     or preparation.checks or preparation.direct_quotes or preparation.calculations
@@ -296,20 +310,11 @@ class RuntimeAnswers:
                 return self.reject(job, call.tool_ref, {}, category="answer_declaration",
                     issues=[{"code": "document_selection_invalid", "field": "reuse_document"}],
                     message="请从当前会话候选中选择原报告地址并单独提交，不附正文或新的依据。")
-            if self.evidence.branch is not None and self.evidence.branch.missing:
-                return self.reject(job, call.tool_ref, {}, category="answer_declaration",
-                    issues=[{"code": "partial_document_required", "field": "reuse_document"}],
-                    message="本步有缺失输入，请按现有材料重新生成部分报告，不能直接把历史原件作为本次交付。")
             return ToolResult("原报告可供下载。", outcome=JobStatus.COMPLETED,
                               outcome_json=_ANSWER.dump_json(TaskAnswer(outputs=(document,))).decode())
         observations = self.journal.observations(job)
-        # 历史声明可回放逐格引文。新取值必须经选格入口，不能用同文引句跳过部分选格复核。
-        if preparation.direct_quotes and read_rows(observations).keys() & {
-            quote.citation_id for quote in preparation.direct_quotes
-        }:
-            return self.reject(job, call.tool_ref, {}, category="answer_declaration",
-                issues=[{"code": "table_record_required", "field": "rows"}],
-                message="表格原值请通过 rows 选取同一行的对象格和数据格。")
+        if rejected := self._require_row_selection(job, call.tool_ref, preparation, observations):
+            return rejected
         try:
             if (preparation.rows or preparation.quotes_only) and job.messages[-1].content_text.strip():
                 raise ValueError("selection_mixed")
@@ -687,6 +692,10 @@ class RuntimeAnswers:
             if isinstance(resolved, ToolResult):
                 return resolved
             body_text, answer_text, declaration = resolved
+            if declaration and (rejected := self._require_row_selection(
+                    job, "assistant.text", declaration, observations)):
+                self._drafts.pop(reference, None)
+                return rejected
         declared = declaration is not None
         declaration = declaration or TaskAnswerDeclaration()
         requirements = review.requirements

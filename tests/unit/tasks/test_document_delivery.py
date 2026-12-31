@@ -11,6 +11,7 @@ from pydantic import JsonValue
 from agent_contracts.runtime.native_model import ModelRequest, ModelTurn, StructuredModelRequest
 from agent_contracts.tasks.models import (
     PUBLIC_ANSWER_TEXT_MAX_CHARS,
+    AnswerCheck,
     SourceCitation,
     TaskAnswer,
     TaskDirectQuote,
@@ -699,6 +700,51 @@ def test_markdown_file_keeps_disclosures_outside_source_code(body: str, separato
         "[^1]: 样例原件 · 第 2 页\n\n## 限制说明\n\n- 仅限已披露材料")
     unannotated = replace(document, citation_ids=(), limitation_indexes=())
     assert export_output(unannotated, TaskAnswer(outputs=(unannotated,)), "md").content == document.markdown.encode()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("body", "allowed"), [
+    ('[查看](https://example.org "原句") [^C1]', False),
+    ('原句[^C2] [查看](https://example.org "原句") [^C1]', False),
+    ("[查看][原句] [^C1]\n\n[原句]: https://example.org", False),
+    ("![原句](https://example.org) [^C1]", False),
+    ('1) [查看](https://example.org "原句") [^C1]', False),
+    ("1) [原句](https://example.org) [^C1]", True),
+    ("[原句](https://example.org) [^C1]", True),
+    ('> [查看](https://example.org "原句") 原句 [^C1]', True),
+    ('`[查看](https://example.org "原句")` [^C1]', True),
+])
+async def test_document_check_requires_visible_words_in_the_cited_passage(body: str, allowed: bool) -> None:
+    """链接属性、引用标签和图片替代文本不能替代用户在同一脚注下能读到的原句。"""
+    original = "退款期限以通知为准。"
+    sources = (replace(CITATION, quote=original), replace(CITATION, citation_id="C2", quote=original))
+    observation = TaskObservation(tool_ref="knowledge.read", status="success", text=original, citations=sources)
+    finish = TaskFinish(answer="# 核查\n\n" + body.replace("原句", original),
+                        document=DocumentPlan(title="核查", headings=()), citation_ids=("C1", "C2"),
+                        direct_quotes=(TaskDirectQuote(citation_id="C1", text=original),),
+                        checks=(AnswerCheck(name="退款期限", quotes=(0,)),))
+    answer, issues = await validate_task_answer(finish, observations=(observation,), is_root=True,
+                                               user_statements=("请核对退款期限。",))
+    if allowed:
+        assert answer and not issues
+    else:
+        assert not answer and any(i.field == "direct_quotes" and i.code == "citation_required" for i in issues)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("message", "allowed"), [
+    ("核对完成。[^1]", False), ("另见原文。[^C1]", False), ("示例 `[^1]`。", True), (r"示例 \[^1]。", True),
+    ("说明。\n\n[^C1]: 假来源", False),
+])
+async def test_document_message_cannot_claim_the_documents_sources(message: str, allowed: bool) -> None:
+    """会话附言没有独立来源表，不沿用文档的脚注。示例和转义文本保留。"""
+    plan = DocumentPlan(title="核查", headings=(), message=message)
+    finish = TaskFinish(answer="# 核查\n\n正文。", document=plan)
+    answer, issues = await validate_task_answer(finish, observations=(), is_root=True)
+    if allowed:
+        assert answer and not issues
+    else:
+        assert not answer and any(i.field == "document.message" and i.code == "citation_unknown" for i in issues)
 
 
 def test_existing_document_uses_original_round_without_another_model_body() -> None:

@@ -8,7 +8,8 @@ from itertools import groupby
 
 from markdown_it import MarkdownIt
 from markdown_it.common.utils import normalizeReference
-from markdown_it.rules_inline import StateInline, backtick
+from markdown_it.helpers import parseLinkLabel
+from markdown_it.rules_inline import StateInline, backtick, image, link
 from markdown_it.utils import EnvType
 
 from agent_contracts.tasks.models import (
@@ -117,16 +118,71 @@ def _code_span(state: StateInline, silent: bool) -> bool:
     return matched
 
 
+def _link_span(state: StateInline, silent: bool) -> bool:
+    """保留链接显示文字，记录链接目标、标题或第二个引用标签占用的原文位置。"""
+    start = state.pos
+    matched = link(state, silent)
+    if matched and not silent and state.env.get("quote_source"):
+        label_end = parseLinkLabel(state, start, True)
+        if label_end >= 0 and label_end + 1 < state.pos:
+            state.tokens[-1].meta["hidden"] = (label_end, state.pos)
+    return matched
+
+
+def _image_span(state: StateInline, silent: bool) -> bool:
+    """工作台不显示图片语法内的替代文字。"""
+    start = state.pos
+    matched = image(state, silent)
+    if matched and not silent and state.env.get("quote_source"):
+        state.tokens[-1].meta["hidden"] = (start, state.pos)
+    return matched
+
+
 _MARKDOWN = _CitationParser("commonmark")
 _MARKDOWN.inline.ruler.at("backticks", _code_span)
+_MARKDOWN.inline.ruler.at("link", _link_span)
+_MARKDOWN.inline.ruler.at("image", _image_span)
 _MARKDOWN.inline.ruler.after("link", "source_citation", parse_source_citation)
 CITED_ORIGIN = r"(?:取自|来自|来源于|引自|出自)"
 _SOURCE_DEFINITION = re.compile(r"^ {0,3}\[\^([^\]\r\n]{1,256})\]:[ \t]*(\S[^\r\n]*)", re.M)
-_TICK = re.compile("`")
+_DELIMITERS = re.compile(r"[`!\])]")
 
 
 def _line_starts(text: str) -> list[int]:
     return [0, *(match.end() for match in re.finditer(r"\r\n?|\n", text)), len(text)]
+
+
+def _delimiters(text: str, start: int, end: int, inline: str) -> dict[int, int]:
+    """列表和块引文可能去掉行首前缀，按原顺序将行内分隔符对应回正文位置。"""
+    local = [m.start() for m in _DELIMITERS.finditer(inline)]
+    original = [m.start() for m in _DELIMITERS.finditer(text, start, end)]
+    # 有序列表会从行内文本前移除 1) 等前缀，末尾的链接右括号仍按原位置匹配。
+    original = original[max(0, len(original) - len(local)):]
+    if len(local) != len(original) or any(inline[i] != text[j] for i, j in zip(local, original, strict=True)):
+        return {}
+    return dict(zip(local, original, strict=True))
+
+
+def quote_source_text(text: str) -> str:
+    """只在引文核对视图中等长遮去隐藏内容。全文解析保留段外定义和同源脚注原始偏移。"""
+    if not any(marker in text for marker in ("](", "][", "]:")):
+        return text
+    env: EnvType = {"quote_source": True}
+    lines = _line_starts(text)
+    chars = list(text)
+    for token in _MARKDOWN.parse(text, env):
+        hidden = [child.meta["hidden"] for child in token.children or () if "hidden" in child.meta]
+        if token.map and hidden:
+            positions = _delimiters(text, lines[token.map[0]], lines[token.map[1]], token.content)
+            if not positions:
+                raise ValueError("Markdown 链接无法定位")
+            for begin, stop in hidden:
+                start, end = positions[begin], positions[stop - 1] + 1
+                chars[start:end] = "\0" * (end - start)
+    for definition in (*env.get("references", {}).values(), *env.get("duplicate_refs", ())):
+        start, end = (lines[i] for i in definition["map"])
+        chars[start:end] = "\0" * (end - start)
+    return "".join(chars)
 
 
 def answer_literal_ranges(text: str, *, blockquotes: bool = False) -> Iterator[tuple[str, int, int]]:
@@ -141,12 +197,8 @@ def answer_literal_ranges(text: str, *, blockquotes: bool = False) -> Iterator[t
         if token.type in {"fence", "code_block"} or (blockquotes and token.type == "blockquote_open"):
             yield token.type, start, end
         elif spans := [item.meta["span"] for item in token.children or () if item.type == "code_inline"]:
-            # 引文与列表会移除行首前缀，反引号仍按原序一一对应。
-            inline = [m.start() for m in _TICK.finditer(token.content)]
-            original = [m.start() for m in _TICK.finditer(text, start, end)]
-            if len(inline) != len(original):
+            if not (ticks := _delimiters(text, start, end, token.content)):
                 continue
-            ticks = dict(zip(inline, original, strict=True))
             for begin, stop in spans:
                 yield "code_inline", ticks[begin], ticks[stop - 1] + 1
 

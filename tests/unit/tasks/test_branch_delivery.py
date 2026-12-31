@@ -1,6 +1,7 @@
 """协作交付不能默默丢失缺项说明，也不能继续采用相冲突的日历断言。"""
 
 import asyncio
+import json
 from dataclasses import asdict
 
 import pytest
@@ -112,6 +113,7 @@ async def test_required_gap_prevents_document_reuse_and_stage_download(follow_up
                                  output_ref=original.output_ref, source=original)
     question = "请补充场地安排。"
     model = ScriptModel(
+        native_tool_turn(("task.prepare_document", {})),
         native_tool_turn(("task.prepare_document", {"reuse_document": asdict(original)})),
         native_tool_turn(("task.prepare_document", {
             "document": {"title": "活动通知", "counts": [], "headings": []},
@@ -128,7 +130,12 @@ async def test_required_gap_prevents_document_reuse_and_stage_download(follow_up
     }
     admitted = run.model_copy(update={"metadata": metadata, "goal": "请将本周六的活动通知保存为文件。"})
     done = await runner.run(store._save_run(admitted))
-    assert any("partial_document_required" in item.content_text for item in model.requests[1].messages)
+    tool = next(item for item in model.requests[0].tools if item.tool_ref == "task.prepare_document")
+    assert "reuse_document" not in json.loads(tool.parameters_json)["properties"]
+    assert not any('"documents":' in m.content_text for m in model.requests[0].messages)
+    feedback = model.requests[1].messages[-1].content_text
+    assert "document" in feedback and "reuse_document" not in feedback
+    assert any("partial_document_required" in item.content_text for item in model.requests[2].messages)
     if follow_up:
         assert done.state == TaskState.WAITING_INPUT and done.question == question and done.result is None
     else:

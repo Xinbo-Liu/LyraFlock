@@ -35,6 +35,7 @@ from app.application.answers.citations import (
     contains_direct_quote,
     number_answer_citations,
     parse_cited_body,
+    quote_source_text,
     without_cited_quotes,
 )
 from app.application.answers.document_requirements import document_count_issue
@@ -190,6 +191,16 @@ async def validate_task_answer(
         validate_task_answer_content(answer=plan.message or "",
                                      limitations=(plan.title, *plan.headings),
                                      direct_quotes=(), calculations=())
+        # 会话附言单独交付，不继承文档来源。沿用正文解析，保留代码和转义示例。
+        if plan.message and "[^" in plan.message:
+            try:
+                _, references = parse_cited_body(plan.message, {}, frozenset())
+                unsupported = bool(references)
+            except ValueError:
+                unsupported = True
+            if unsupported:
+                issues.append(TaskValidationIssue(code="citation_unknown", field="document.message",
+                    message="会话附言不含独立来源。请将引用和对应陈述写入文档正文。"))
     if conflicting_citations:
         issues.append(TaskValidationIssue(code="citation_conflict", field="observations.citations",
             message="来源引用号发生冲突，请重新读取并选择唯一来源。"))
@@ -233,6 +244,7 @@ async def validate_task_answer(
             required.update(observed.citation_ids)
     selected = tuple(dict.fromkeys(decision.citation_ids))
     answer_text = raw_answer
+    quote_source = ""
     quote_passages: dict[str, list[tuple[int, int]]] = {}
     try:
         protected = frozenset(citations).union(selected, conflicting_citations)
@@ -255,6 +267,7 @@ async def validate_task_answer(
             selected = tuple(reference for reference in selected if reference in marked or reference in required)
             answer_text = number_answer_citations(citation_body, markers, selected)
             if decision.direct_quotes:
+                quote_source = quote_source_text(citation_body)
                 for marker in markers:
                     quote_passages.setdefault(marker.reference, []).append(marker.passage)
     except ValueError as error:
@@ -288,10 +301,10 @@ async def validate_task_answer(
                         "请保留已承诺的逐字原文和相应脚注。"))
         # 跨段引文可以从更早的区块开始，末字必须落在该来源标记所指的正文内。
         elif (passages := quote_passages.get(quote.citation_id)) and not contains_direct_quote(
-            raw_answer, quote.text, passages,
+            quote_source, quote.text, passages,
         ):
             issues.append(TaskValidationIssue(code="citation_required", field="direct_quotes", index=index,
-                message="请在逐字引文之后、同一正文区块内标记该引文的原 citation_id。"
+                message="请在可见正文中列出逐字引文，紧随其后在同一区块标记该引文的原 citation_id。"
                         "核对重复陈述的事实，使每处标记都指向支持该陈述的片段。"))
     clocks = tuple(obs for obs in observations if obs.tool_ref == "calendar.query" and obs.status == "success")
     if branch is not None or clocks:

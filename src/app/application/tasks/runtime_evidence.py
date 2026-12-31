@@ -18,6 +18,7 @@ from agent_contracts.tasks.models import (
     TaskCallTool,
     TaskObservation,
     TaskUserInput,
+    TaskValidationIssue,
 )
 from agent_contracts.tasks.outputs import DocumentPlan, DocumentReference, OutputAddress
 from agent_runtime.state import RuntimeJob
@@ -340,7 +341,7 @@ class RuntimeEvidence:
 
     @cached_property
     def _user_replies(self) -> tuple[TaskUserInput, ...]:
-        """系统选项只改变相应选择，不作为新的业务原话或下一次改稿的授权。"""
+        """系统选项及其补充说明均不授权再次撤回或恢复核查项。"""
         return tuple(reply for reply in self.record.run.user_inputs
                      if not (reply.selected_option_id or "").startswith(RESERVED_DECISIONS))
 
@@ -348,9 +349,17 @@ class RuntimeEvidence:
     def answers(self) -> AnswerPolicy:
         """按原问、业务补答和最近的阶段报告构造核验依据。"""
         run = self.record.run
-        statements = (run.goal, *(reply.answer for reply in self._user_replies))
+        statements = [run.goal]
+        for reply in run.user_inputs:
+            choice = reply.selected_option_id or ""
+            if choice.startswith(CHECK_DECISION):
+                if note := reply.confirmation_note():
+                    statements.append(note)
+            elif not choice.startswith(RESERVED_DECISIONS):
+                statements.append(reply.answer)
         previous = next((q.report for _, q, _ in reversed(self.answered) if q.report is not None), None)
-        return AnswerPolicy.from_statements(statements, history=run.metadata.get("history"), previous_report=previous)
+        return AnswerPolicy.from_statements(tuple(statements), history=run.metadata.get("history"),
+                                            previous_report=previous)
 
     def check_scope(self, job: RuntimeJob, *, withdrawn: bool = False) -> tuple[str, ...]:
         """按受理顺序恢复本成员的核查范围。withdrawn 仅取上次业务补答后明确撤回的事项。"""
@@ -562,6 +571,20 @@ class RuntimeEvidence:
     def document_pending(self, job: RuntimeJob) -> bool:
         """新稿已受理或正在复核时，旧稿复用与直接展示单图均不可替代交稿。"""
         return job.parent_ref is None and (self.accepted_document(job) is not None or self.unresolved_document())
+
+    def offers_document_reuse(self, job: RuntimeJob) -> bool:
+        """工具目录、上下文和参数纠错只向有合格候选的根任务提供原件复用。"""
+        return job.parent_ref is None and bool(self.documents) and self.document_reuse_issue(job) is None
+
+    def document_reuse_issue(self, job: RuntimeJob) -> TaskValidationIssue | None:
+        """原件不带本步新增的说明。候选展示与提交时按同一组交付约束判断。"""
+        if self.document_pending(job) or self.check_scope(job):
+            return TaskValidationIssue(code="document_required", field="reuse_document",
+                message="本次文档或核查事项仍需核对，不能直接以历史原件替代。")
+        if self.branch and (self.branch.missing or self.branch.required_missing):
+            return TaskValidationIssue(code="partial_document_required", field="reuse_document",
+                message="本步有缺失输入，请按现有材料重新生成部分报告，不能直接把历史原件作为本次交付。")
+        return None
 
     def sent_schema(self, reference: str, expected: str) -> bool:
         """按本次实际发出的请求判断结构，容量不足退回工具协议时不解析普通 JSON 正文。"""
