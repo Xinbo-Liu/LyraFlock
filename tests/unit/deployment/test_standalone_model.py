@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import os
+import secrets
 import sys
 from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
@@ -257,7 +258,7 @@ def test_rejects_existing_model_busy_database_and_uncontrolled_environment(
 def test_secret_stays_in_private_files_and_never_enters_status_or_logs(
     isolated: OciWorkbenchConfiguration, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    token = "fixture-private-value"
+    token = secrets.token_urlsafe(24)
     args = _VLLM + ["--credential-stdin"]
     for value in (b"", b"two\nlines", b"x" * 8193):
         monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(value), isatty=lambda: False))

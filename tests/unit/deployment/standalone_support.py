@@ -1,6 +1,7 @@
 """单机安装与维护测试共享的隔离卷和首装事务替身。"""
 
 import io
+import secrets
 import sys
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -16,7 +17,7 @@ from scripts.operations.workbench_compose import setup, volumes
 
 COMMIT = "a" * 40
 SYSTEM = "7012345678901234567"
-PASSWORD = "fixture only 一次性安装口令"
+PASSWORD = secrets.token_hex(16) + " 临时口令"
 
 
 def set_input(monkeypatch: pytest.MonkeyPatch, raw: bytes, *, terminal: bool = False) -> None:
