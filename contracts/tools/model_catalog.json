@@ -1,5 +1,5 @@
 {
-  "definition_hash": "669628e27d6417d6c1b2831b0fb94f26277d7624d23d76e5ae854c1b3b094a12",
+  "definition_hash": "0a58135ba5c793b38803b9099f43a783d268b7a11f39fa64c005dae02bb4868f",
   "result_schemas": {
     "runtime_result": {
       "$defs": {
@@ -2352,7 +2352,7 @@
           },
           "scope_revision": {
             "default": "",
-            "description": "仅在用户本轮明确撤回已登记事项时，逐字填写本次补答全文，并在 checks 保留其余事项。普通补充材料不缩减范围。",
+            "description": "仅在用户本轮要求缩小核查范围时，逐字填写本次补答全文，在 checks 保留其余事项。系统列出拟撤回项供用户选择。普通补充、已确认的调整不填。",
             "type": "string"
           }
         },
@@ -2640,7 +2640,7 @@
           },
           "scope_revision": {
             "default": "",
-            "description": "仅在用户本轮明确撤回已登记事项时，逐字填写本次补答全文，并在 checks 保留其余事项。普通补充材料不缩减范围。",
+            "description": "仅在用户本轮要求缩小核查范围时，逐字填写本次补答全文，在 checks 保留其余事项。系统列出拟撤回项供用户选择。普通补充、已确认的调整不填。",
             "type": "string"
           }
         },

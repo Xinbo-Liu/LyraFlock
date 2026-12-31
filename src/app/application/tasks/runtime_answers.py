@@ -15,6 +15,7 @@ from agent_contracts.runtime.native_model import (
 )
 from agent_contracts.runtime.schema_fields import SchemaFields
 from agent_contracts.tasks.models import (
+    TASK_QUESTION_MAX_LENGTH,
     TaskAnswer,
     TaskAnswerDeclaration,
     TaskAskUser,
@@ -25,7 +26,7 @@ from agent_contracts.tasks.models import (
 )
 from agent_contracts.tasks.outputs import PUBLIC_ANSWER_TEXT_MAX_CHARS, DocumentPlan
 from agent_runtime.state import JobStatus, RuntimeJob, ToolResult
-from app.application.answers.checks import checked_answer
+from app.application.answers.checks import checked_answer, omitted_checks
 from app.application.answers.citations import AnswerCitation, parse_cited_body, quote_body
 from app.application.answers.document_requirements import (
     DocumentSections,
@@ -87,10 +88,12 @@ from app.application.tasks.ports import (
     TaskAnswerValidatorPort,
 )
 from app.application.tasks.runtime_evidence import (
+    CHECK_DECISION,
     COUNT_SCOPE,
     DOCUMENT_DECISION,
     NAME_FILTER_GUIDANCE,
     PARAPHRASE_ONLY,
+    RESERVED_DECISIONS,
     STATEMENT_FORMS,
     RuntimeEvidence,
     after_document_read,
@@ -101,6 +104,7 @@ from app.application.tasks.runtime_evidence import (
     revise_evidence,
     selectable_rows,
     uses_check_layout,
+    withdrawal_option,
 )
 from app.application.tasks.runtime_journal import ApplicationRuntimeJournal
 from app.application.tasks.upload_questions import (
@@ -206,8 +210,7 @@ class RuntimeAnswers:
             if self.evidence.answered and self.evidence.answered[-1][0] == last and last.question == question:
                 if last.selected_option_id == approve:
                     return None
-            elif (call.tool_ref in PREPARATIONS and not (last.selected_option_id or "").startswith(
-                    (ATTACHMENT_DECISION, DOCUMENT_DECISION))):
+            elif call.tool_ref in PREPARATIONS and not (last.selected_option_id or "").startswith(RESERVED_DECISIONS):
                 options = (TaskQuestionOption(option_id=DOCUMENT_DECISION + "keep", label="保留原要求"),
                            TaskQuestionOption(option_id=approve, label="按新要求调整"))
                 waiting = self.wait_for_input(job, call, TaskQuestionOutcome(question=question, options=options))
@@ -263,12 +266,17 @@ class RuntimeAnswers:
                 issues=[{"code": "document_not_available", "field": "document"}],
                 message="此步骤只提交聊天正文。请按本步要求交付可供后续使用的内容。")
         if revision := preparation.scope_revision:
-            removed = set(self.evidence.check_scope(job)).difference(item.name for item in preparation.checks)
-            if (revision != self.evidence.scope_revision(job) or not removed
-                    or any(name not in revision for name in removed)):
+            removed = omitted_checks(self.evidence.check_scope(job), preparation.checks)
+            question = "是否从本次核查中撤回以下事项？\n" + "\n".join("· " + name for name in removed)
+            if revision != self.evidence.scope_revision(job) or not removed or len(question) > TASK_QUESTION_MAX_LENGTH:
                 return self.reject(job, call.tool_ref, {}, category="answer_declaration",
                     issues=[{"code": "scope_revision_invalid", "field": "scope_revision"}],
-                    message="仅首次声明可逐字引用本轮用户补答，撤回其中明确点名的事项。其他事项请保留。")
+                    message="仅首次声明可逐字引用本轮补答提议撤回事项。请保留其他事项，范围过长时请拆分。")
+            step_ref = self.journal.tool_step_ref(job, call.call_ref)
+            options = (TaskQuestionOption(option_id=CHECK_DECISION + "keep", label="保留原核查范围"),
+                       TaskQuestionOption(option_id=withdrawal_option(step_ref), label="撤回所列事项"))
+            waiting = self.wait_for_input(job, call, TaskQuestionOutcome(question=question, options=options))
+            return replace(waiting, rejected=True)
         if isinstance(preparation, TaskDocumentPreparation) and preparation.reuse_document is not None:
             if self.evidence.document_pending(job) or self.evidence.check_scope(job):
                 return self.reject(job, call.tool_ref, {}, category="answer_declaration",
@@ -788,7 +796,7 @@ class RuntimeAnswers:
         self, job: RuntimeJob, call: ToolCall, question: TaskAskUser, *, report: TaskAnswer | None = None,
     ) -> ToolResult:
         """核验模型直接提出的问题、采用的数字及原文出处。"""
-        if any(opt.option_id.startswith((ATTACHMENT_DECISION, DOCUMENT_DECISION)) for opt in question.options):
+        if any(opt.option_id.startswith(RESERVED_DECISIONS) for opt in question.options):
             return self.reject(job, call.tool_ref, {}, category="parameters",
                 issues=[{"code": "reserved_option", "field": "options"}], message="请使用普通追问选项。")
         text = question.question

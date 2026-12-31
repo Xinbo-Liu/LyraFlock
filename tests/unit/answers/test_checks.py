@@ -67,6 +67,21 @@ async def test_each_requested_measure_requires_its_own_sentence(refs: tuple[int,
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("text", ["湿度计与北岸大学的距离为25米。", "湿度暂未记录，测量点与北岸大学的距离为25米。"])
+async def test_distance_quote_cannot_resolve_an_omitted_measurement(text: str) -> None:
+    """改稿只重新声明距离。引用提及其他事项，不能替代逐项关联。"""
+    goal = ("请核查距离和湿度。",)
+    draft = checked_answer(declaration({"距离": (0,)}, text), goal)
+    assert isinstance(draft, TaskFinish)
+    read = TaskObservation(tool_ref="archive.read", status="success", text="已读",
+                           citations=(replace(CITATION, quote=text),))
+    result, issues = await validate_task_answer(draft, observations=(read,), is_root=True, user_statements=goal,
+                                                check_scope=("距离", "湿度"))
+    assert not issues and result and result.partial_reason == "evidence_incomplete"
+    assert text in result.text and result.text.count("尚未核实湿度。") == 1
+
+
+@pytest.mark.anyio
 async def test_all_unverified_items_share_one_visible_gap() -> None:
     goal = ("核查距离和湿度。",)
     draft = checked_answer(declaration({"距离": ()}), goal)

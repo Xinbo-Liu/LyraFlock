@@ -546,7 +546,9 @@ async def test_document_scope_survives_revision_and_reselection(revision: str) -
         assert task_result(run).available_formats and not run.result.limitations
         return
     assert run.reason == run.result.partial_reason == "evidence_incomplete"
-    assert run.state is TaskState.WAITING_INPUT and document.markdown.count("尚未核实湿度。") == 1
+    # 普通正文清空了所有逐项关联，保留原句也不能替智能体判断它回答了哪些项。
+    gap = "尚未核实北岸大学的距离、湿度。" if revision == "prose" else "尚未核实湿度。"
+    assert run.state is TaskState.WAITING_INPUT and document.markdown.count(gap) == 1
     assert len(run.result.citations) == len(run.result.direct_quotes) == 1 and "60%" not in document.markdown
     service = TaskService(store, runner, auth, clock=clock)
     try:

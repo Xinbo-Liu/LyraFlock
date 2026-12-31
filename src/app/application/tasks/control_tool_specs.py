@@ -33,8 +33,8 @@ class TaskAnswerPreparation(TaskAnswerEvidence):
     body_complete: bool = field(default=False, metadata={"description":
         "同次助手正文已独立回答原问题时为true；否则为false，已有正文作为答复开头保留并续写"})
     scope_revision: str = field(default="", metadata={"description":
-        "仅在用户本轮明确撤回已登记事项时，逐字填写本次补答全文，并在 checks 保留其余事项。"
-        "普通补充材料不缩减范围。"})
+        "仅在用户本轮要求缩小核查范围时，逐字填写本次补答全文，在 checks 保留其余事项。"
+        "系统列出拟撤回项供用户选择。普通补充、已确认的调整不填。"})
 
     def declaration(self, observations: tuple[TaskObservation, ...] = ()) -> TaskAnswerDeclaration:
         """仅补全明确选用的原句和计算回执中的来源号。完整来源、数值与正文仍由宿主核验。"""

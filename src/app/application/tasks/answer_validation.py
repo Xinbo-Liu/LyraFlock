@@ -414,7 +414,7 @@ async def validate_task_answer(
         return None, (TaskValidationIssue(code="knowledge_evidence_required", field="citation_ids",
             message="本次要求使用知识库。请读取并引用可核原文，确实没有依据时说明未核实项，不能用其他来源代替。"),)
     scope = tuple(dict.fromkeys((*check_scope, *(item.name for item in decision.checks))))
-    omitted = omitted_checks(scope, decision, citations)
+    omitted = omitted_checks(check_scope, decision.checks)
     gap = " ".join(x for x in (check_gap(decision.checks, omitted), table_gap) if x)
     if omitted and not plan and answer_text == markdown_literal(check_gap(decision.checks)):
         # 全部未核实时，逐项排版的正文只有原缺项。直接补全该行，避免重复列出已有缺项。

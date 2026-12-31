@@ -26,15 +26,6 @@ def _contains_name(text: str, name: str) -> bool:
     return bool(name and re.search(left + re.escape(name) + right, text))
 
 
-def _supports(name: str, item: TaskDirectQuote, citations: Mapping[str, SourceCitation]) -> bool:
-    """只认本次选用的完整原句。转述、摘要和画面解读不能充当逐字凭据。"""
-    source = citations.get(item.citation_id)
-    return bool(source and source.quote and not source.requires_context and not source.interpretation
-                and _contains_name(item.text, name)
-                and any(contains_direct_quote(item.text, sentence) and _contains_name(sentence, name)
-                        for sentence in evidence_statements(source.quote)))
-
-
 def verify_checks(
     declaration: TaskAnswerDeclaration, statements: tuple[str, ...], citations: Mapping[str, SourceCitation],
 ) -> TaskValidationIssue | None:
@@ -54,7 +45,13 @@ def verify_checks(
             if pos >= len(quotes):
                 return TaskValidationIssue(code="check_quote_unknown", field="checks", index=index,
                     message="quotes 仅可选取本次 direct_quotes 中存在的原句序号，从 0 开始。")
-            if not _supports(check.name, quotes[pos], citations):
+            item = quotes[pos]
+            source = citations.get(item.citation_id)
+            if (not source or not source.quote or source.requires_context or source.interpretation
+                    or not _contains_name(item.text, check.name)
+                    or not any(contains_direct_quote(item.text, sentence)
+                               and _contains_name(sentence, check.name)
+                               for sentence in evidence_statements(source.quote))):
                 return TaskValidationIssue(code="check_source_missing", field="checks", index=index,
                     message="事项与原句必须来自同一条原文，保留原句条件与限定。依据不足时留空该项 quotes。")
             used.add(pos)
@@ -64,13 +61,10 @@ def verify_checks(
     return None
 
 
-def omitted_checks(
-    scope: tuple[str, ...], decision: TaskAnswerDeclaration, citations: Mapping[str, SourceCitation],
-) -> tuple[str, ...]:
-    """改稿漏列的旧事项须由新稿已核实的逐字原句支持，不能靠旧引文号或一般来源声明销项。"""
-    declared = {item.name for item in decision.checks}
-    return tuple(name for name in scope if name not in declared
-                 and not any(_supports(name, item, citations) for item in decision.direct_quotes))
+def omitted_checks(scope: tuple[str, ...], checks: tuple[AnswerCheck, ...]) -> tuple[str, ...]:
+    """仅按明确登记的事项核对范围。引文里出现同名文字不代表已回答该项。"""
+    declared = {item.name for item in checks}
+    return tuple(name for name in scope if name not in declared)
 
 
 def check_gap(checks: tuple[AnswerCheck, ...], omitted: tuple[str, ...] = ()) -> str:
