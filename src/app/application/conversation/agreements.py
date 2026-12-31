@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from dataclasses import dataclass
 from hashlib import sha256
 
 from app.application.answers.citations import identifier_tokens
@@ -47,8 +48,16 @@ def term_prefixes(text: str, keys: set[str]) -> tuple[str, ...]:
                  for term in (*terms, *sorted(keys)))
 
 
-def agreement_fields(message: StoredMessage) -> set[str] | None:
-    """显式设置返回字段键，普通原话候选返回空集，排除的消息返回 None。"""
+@dataclass(frozen=True, slots=True)
+class AgreementCandidate:
+    """只让可检索的陈述参与建索引和计分，交付仍回读原消息。"""
+
+    text: str
+    fields: set[str]
+
+
+def agreement_candidate(message: StoredMessage) -> AgreementCandidate | None:
+    """取同一组无引文、无问句的陈述和显式字段键。普通原话只供检索。"""
     text = message.content_text
     if (message.role is not MessageRole.USER or message.finish_reason is not MessageFinishReason.COMPLETED
             or message.display.attachments or message.reply_to_question or not text
@@ -57,13 +66,11 @@ def agreement_fields(message: StoredMessage) -> set[str] | None:
     statements = [s for s in user_instructions(text, split_clauses=False, retain_question_prefix=True)
                   if not _QUESTION.search(s)]
     changed = {setting_key(scope, field) for scope, field, _ in setting_sequence(statements)}
-    if changed:
-        return changed
     # 编号能定位原话，无需用户另写登记指令。没有字段键的候选不提供可直接沿用的字段值。
-    for statement in statements:
-        if (_DECLARATION.search(re.split("[,，]", statement, maxsplit=1)[0])
-                or any(c.isalpha() for token in identifier_tokens(statement) for c in token)):
-            return set()
+    if changed or any(_DECLARATION.search(re.split("[,，]", statement, maxsplit=1)[0])
+                      or any(c.isalpha() for token in identifier_tokens(statement) for c in token)
+                      for statement in statements):
+        return AgreementCandidate("\n".join(statements), changed)
     return None
 
 
@@ -82,12 +89,12 @@ def version_fields(query: str, requested: set[str]) -> tuple[tuple[str, ...], ..
     return tuple(candidates)
 
 
-def related_agreements(query: str, sources: list[tuple[AgreementSource, set[str]]],
+def related_agreements(query: str, sources: list[tuple[AgreementSource, AgreementCandidate]],
                        requested: set[str], versions: tuple[tuple[str, ...], ...]) -> tuple[AgreementSource, ...]:
     """按相关度与提交顺序选取原话；询问沿革时单独保留所问字段的首末版本。"""
     initial: dict[str, AgreementSource] = {}
     if versions:
-        registered = {key for _, fields in sources for key in fields}
+        registered = {key for _, candidate in sources for key in candidate.fields}
         matched = {next(key for key in group if key in registered)
                    for group in versions if registered.intersection(group)}
         requested = requested | matched
@@ -96,9 +103,9 @@ def related_agreements(query: str, sources: list[tuple[AgreementSource, set[str]
     terms = set(recall_terms(query))
     scored = []
     latest: dict[str, AgreementSource] = {}
-    for source, changed in sources:
-        if requested and changed:
-            matching = {key for key in changed if matches_setting(key, requested, query)}
+    for source, candidate in sources:
+        if requested and candidate.fields:
+            matching = {key for key in candidate.fields if matches_setting(key, requested, query)}
             if not matching:
                 continue
             for key in matching:
@@ -106,7 +113,7 @@ def related_agreements(query: str, sources: list[tuple[AgreementSource, set[str]
                     initial[key] = source
                 if key not in latest or latest[key].sequence < source.sequence:
                     latest[key] = source
-        overlap = terms.intersection(recall_terms(source.text))
+        overlap = terms.intersection(recall_terms(candidate.text))
         score = sum(len(term) for term in overlap)
         if score >= 5 and any(len(term) >= 3 for term in overlap):
             scored.append((score, source.sequence, source))

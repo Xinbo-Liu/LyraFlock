@@ -12,10 +12,12 @@ from app.application.conversation.agreements import AGREEMENT_INDEX_KIND, INDEX_
 from app.application.conversation.errors import ConversationServiceError
 from app.application.conversation.finalization import content_hash
 from app.application.conversation.session_facts import ConversationSessionFact
+from app.application.tasks.models import TaskInputReceipt
 from app.infrastructure.conversation_store.store import PostgresConversationStore
 from app.infrastructure.postgres import PostgresTransaction
 from app.schemas.common import now_utc
 from tests.business_audit_test_support import build_test_creation_audit, build_test_deletion_audit
+from tests.integration.tasks.support import _OWNER, _run, _store
 from tests.unit.conversation.conversation_api_test_support import _stored_conversation, _stored_user_message
 
 
@@ -78,6 +80,43 @@ async def test_concurrent_agreement_index_rebuild_without_cursor_crosses_pages(
         deletion_audit=build_test_deletion_audit(**scope, trace_id="trace_delete_agreement"))
     with pytest.raises(ConversationServiceError):
         await reopened.recall_user_agreements(**scope, query=query)
+
+
+@pytest.mark.anyio
+async def test_replies_do_not_consume_either_end_of_the_agreement_window(
+    conversation_database: PostgresConversationStore,
+) -> None:
+    """最前一条和最后八条为补答，原始设定还在独立更正的最近八条之外。"""
+    conversation = _stored_conversation("conversation_agreement_replies")
+    replies = ["early_reply", *(f"reply_{i}" for i in range(8))]
+    changes = [f"change_{i}" for i in range(8)]
+    for i, mid in enumerate((replies[0], "initial", *changes, *replies[1:]), 1):
+        conversation.messages.append(_stored_user_message(mid, f"观测期间改为{i}个月。"))
+    await conversation_database.add_conversation(conversation, build_test_creation_audit(conversation))
+    scope = dict(authorization_space_ref=conversation.authorization_space_ref,
+                 conversation_id=conversation.conversation_id)
+    recall = conversation_database.recall_user_agreements
+    # 先建完整索引，再投影补答回执。只在建索引时过滤无法处理这类已有词项。
+    assert (await recall(**scope, query="观测期间是多少？"))[-1].message_id == replies[-1]
+    owner = _OWNER.model_copy(update={"namespace": conversation.authorization_space_ref})
+    task = await _store(conversation_database.database).admit(_run(owner=owner).model_copy(
+        update={"metadata": {"conversation_id": conversation.conversation_id}, "source_scope": ()},
+    ))
+    async with conversation_database.database.transaction() as connection:
+        # 不带消息的回执也会共存，不能让 NULL 排除所有独立陈述。
+        for number, message_id in enumerate((*replies, None), 1):
+            receipt = TaskInputReceipt(task_ref=task.task_ref, request_key=f"input_{number}",
+                input_digest="a" * 64, question_step_ref=None, answered_round_number=number,
+                accepted_round_number=number + 1, accepted_revision=number + 1, user_message_id=message_id)
+            await connection.execute(
+                "INSERT INTO agent_task_input_receipts(task_ref,request_key,receipt_json) VALUES (%s,%s,%s)",
+                (task.task_ref, receipt.request_key, receipt.model_dump_json()),
+            )
+    current = await recall(**scope, query="观测期间是多少？")
+    history = await recall(**scope, query="观测期间有什么变化？")
+    assert current[-1].message_id == history[-1].message_id == changes[-1]
+    assert history[0].message_id == "initial"
+    assert not set(replies).intersection(source.message_id for source in (*current, *history))
 
 
 @pytest.mark.anyio

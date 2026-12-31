@@ -114,6 +114,28 @@ async def test_identifier_candidates_exclude_questions_hypotheses_and_quotations
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("excluded", [
+    "本次演练的项目核对码是 LM-100 吗？",
+    "假如本次演练的项目核对码 LM-200，请暂停登记。",
+    "“本次演练的项目核对码 LM-300”是什么意思？",
+    "示例：本次演练的项目核对码 LM-400。",
+])
+async def test_excluded_parts_cannot_make_an_unrelated_identifier_match(excluded: str) -> None:
+    """同消息中另有真实编号时，被排除的词项也不能触发召回。命中后仍可回读整条原文。"""
+    conversation = _stored_conversation("conversation_mixed_identifiers")
+    text = "设备巡检记录 EB-774。" + excluded
+    conversation.messages.append(_stored_user_message("mixed", text))
+    backend = InMemoryConversationStore()
+    await _add_test_conversation(backend, conversation)
+    store = _async_test_store(backend)
+    scope = dict(authorization_space_ref=conversation.authorization_space_ref,
+                 conversation_id=conversation.conversation_id)
+    assert not await store.recall_user_agreements(**scope, query="本次演练的项目核对码是什么？")
+    sources = await store.recall_user_agreements(**scope, query="设备巡检记录呢？")
+    assert [source.text for source in sources] == [text]
+
+
+@pytest.mark.anyio
 async def test_timeline_delivers_first_and_latest_scoped_messages_to_the_model() -> None:
     conversation = _stored_conversation("revision_timeline")
     updates = [f"北区现场的温度单位改为刻度{i:02}。" for i in range(13)]
