@@ -105,6 +105,11 @@ def test_fan_in_commit_replay_and_branch_retry(
         assert client.get(path)["items"] == [result]
         assert client.submit(group + "/control", {"expected_revision": 1, "action": "retry",
                                                    "step_key": "a"}).status_code == 409
+        stale = plan["steps"][1] | {"agent": {"agent_id": "writing", "version": 2}}
+        rejected = client.submit(group + "/control", {"expected_revision": result["revision"], "action": "revise",
+                                                      "step_key": "b", "replacement": stale})
+        assert rejected.status_code == 409
+        assert rejected.json() == {"reason": "agent_version_changed", "step_number": 2}
         edit = plan["steps"][0] | {"goal": "整理编号d"}
         client.post(group + "/control", expected_revision=result["revision"], action="revise",
                     step_key="a", replacement=edit)

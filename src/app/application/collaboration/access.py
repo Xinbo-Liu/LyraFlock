@@ -41,20 +41,24 @@ class CollaborationAccess:
             raise AgentError("collaboration_unavailable", 403)
         return await self.conversations.prepare_message_execution(conversation, trusted_context=trusted)
 
-    async def validate_steps(self, context: TrustedContext, conversation: str,
-                             mode: str, steps: list[CollaborationStep]) -> list[CollaborationNode]:
-        """按界面顺序核验整份分工，固定步骤也从第一步开始计数。"""
+    async def validate_steps(
+        self, context: TrustedContext, conversation: str, mode: str, steps: list[CollaborationStep],
+        *, affected: set[str] | None = None,
+    ) -> list[CollaborationNode]:
+        """按计划顺序核验分工。重试或调整时只复核受影响的步骤，位置仍按完整计划计数。"""
         nodes = []
         for number, step in enumerate(steps, 1):
+            if affected is not None and step.key not in affected:
+                continue
             try:
-                agent = await self.validate_step(context, conversation, mode, step)
+                agent = await self._validate_step(context, conversation, mode, step)
             except AgentError as error:
                 raise CollaborationStepError(error, number, step.agent) from error
             nodes.append(CollaborationNode(key=step.key, agent=agent))
         return nodes
 
-    async def validate_step(self, context: TrustedContext, conversation: str,
-                            mode: str, step: CollaborationStep) -> AgentIdentity:
+    async def _validate_step(self, context: TrustedContext, conversation: str,
+                             mode: str, step: CollaborationStep) -> AgentIdentity:
         """检查执行入口和允许协作模式，资料与模型的实际使用受已有入口二次约束。"""
         request = WorkbenchMessageCreate(
             message_text=step.goal, agent=step.agent, attachment_refs=step.attachment_refs, knowledge=step.knowledge,

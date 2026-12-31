@@ -54,10 +54,12 @@ it('选材不相容时按步骤和本次指定的可见参与者提示调整，�
   const plan = vi.spyOn(client, 'planCollaboration').mockResolvedValue(issue);
   const start = vi.spyOn(client, 'startCollaboration');
   const root = createRoot(document.createElement('div'));
-  try {
-    await act(async () => root.render(<CollaborationHub client={client} open conversationId="" cards={[reviewer, reporter]}
+  const render = (agent: AgentCard) => act(async () => root.render(
+    <CollaborationHub client={client} open conversationId="" cards={[reviewer, agent]}
       resources={{ files: [], knowledge: { mode: 'auto' } }} input={step.goal} onClose={vi.fn()} onChanged={vi.fn()}
       onWaiting={vi.fn()} onCreated={vi.fn()} onOpen={vi.fn()}/>));
+  try {
+    await render(reporter);
     await click('自动协作');
     const [first, second] = document.querySelectorAll<HTMLInputElement>('.coop-people input');
     await act(async () => second.click());
@@ -71,8 +73,12 @@ it('选材不相容时按步骤和本次指定的可见参与者提示调整，�
     expect(first.checked && second.checked && selection.checked).toBe(true);
     expect(start).not.toHaveBeenCalled();
     const participants = plan.mock.calls[0][1].participants!;
-    expect(planIssue(issue, participants, [{ ...reporter, can_use: false }])).not.toContain('汇总员');
-    expect(planIssue(issue, participants, [{ ...reporter, published_version: 3 }])).not.toContain('汇总员');
+    for (const agent of [{ ...reporter, can_use: false }, { ...reporter, published_version: 3 }]) {
+      await render(agent);
+      const alert = document.querySelector('[role=alert]')!.textContent;
+      expect(alert).toContain('第 2 步');
+      expect(alert).not.toContain('汇总员');
+    }
     expect(planIssue({ status: 'manual', reason: 'agent_changed' }, participants, [reporter])).toMatch(/权限.*重新选择/);
   } finally { await act(async () => root.unmount()); }
 });

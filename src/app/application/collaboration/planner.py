@@ -28,6 +28,7 @@ class AutomaticPlanner:
     """每次发起至多一次无工具调用，已确认的历史计划按原操作读取，模型不可递归创建任务。"""
 
     def __init__(self, journal: PlanningJournal, access: CollaborationAccess, model: PlanningModel) -> None:
+        """台账记录每次规划，派发前后共用同一套访问校验。"""
         self._journal = journal
         self._access = access
         self._model = model
@@ -37,8 +38,9 @@ class AutomaticPlanner:
         digest = sha256(json.dumps(command.model_dump(mode="json"), sort_keys=True,
                                    separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
         key = PlanningKey(task_owner(context), conversation, command.operation_id, digest)
-        candidates = await self._candidates(context, command)
+        # 先按步骤核对保留分工，避免目录筛选掩盖具体的版本或选材冲突。
         files = await self._inputs(context, conversation, command)
+        candidates = await self._candidates(context, command)
         result = await self._journal.begin(key)
         if result is None:
             result = await self._generate(key, context, command, candidates, files)
@@ -73,7 +75,7 @@ class AutomaticPlanner:
         return candidates[:24]
 
     async def _inputs(self, context: TrustedContext, conversation: str, command: PlanningRequest) -> list[str]:
-        """提前验证附件和已完成任务。模型仅看见名称，不读取文件内容或隐式历史。"""
+        """校验保留步骤、已有任务结果和附件。返回供规划使用的文件名，不读取原件正文。"""
         names = []
         await self._access.validate_steps(context, conversation, "auto", command.fixed)
         try:
@@ -103,10 +105,10 @@ class AutomaticPlanner:
             await self._access.authorization.snapshot(key.owner, {
                 "identity_ref": task_identity_reference(context), "trace_id": context.trace_id,
             })
-            if await self._candidates(context, command) != choices:
-                raise AgentError("agent_version_changed")
             if await self._inputs(context, key.conversation, command) != files:
                 raise AgentError("collaboration_attachment_unavailable")
+            if await self._candidates(context, command) != choices:
+                raise AgentError("agent_version_changed")
             await self._journal.dispatch(key, call)
             sent = True
 

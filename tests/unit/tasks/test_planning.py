@@ -145,7 +145,8 @@ async def test_planning_rechecks_preserve_step_denial(fixed: bool, denial: str, 
     config = AgentConfiguration(name="核对员", description="核对手册", instructions="确认版本", collaboration="auto")
     card = SimpleNamespace(agent_id=_WRITER.agent_id, published_version=_WRITER.version, can_use=True,
                            published_profile=config.profile(), published_usage=None)
-    directory = Mock(catalog=AsyncMock(return_value=[card]))
+    refreshed = [] if fixed and denial == "agent_version_changed" else [card]
+    directory = Mock(catalog=AsyncMock(side_effect=[[card], refreshed]))
     failure = config.model_copy(update={"knowledge": []}) if denial == "agent_knowledge_denied" else AgentError(denial)
     directory.resolve = AsyncMock(side_effect=[config, failure] if fixed else [failure])
     access = CollaborationAccess(Mock(agent_directory=directory), Mock(), Mock(snapshot=AsyncMock()))

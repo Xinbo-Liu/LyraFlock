@@ -209,9 +209,10 @@ def test_knowledge_scope_conflict_and_revocation_have_distinct_step_diagnostics(
         ):
             change(identity, revision, action="save", configuration=config | update)
             change(identity, revision + 1, action="publish")
-            response = client.submit(path, manual | {"operation_id": "coop_" + uuid4().hex, "steps": steps})
-            assert response.status_code == status
-            assert response.json() == {"reason": reason, "step_number": 2}
+            for target, body in ((path, manual | {"steps": steps}), (path + "/plan", command | {"fixed": steps})):
+                response = client.submit(target, body | {"operation_id": "coop_" + uuid4().hex})
+                assert response.status_code == status
+                assert response.json() == {"reason": reason, "step_number": 2}
         assert model.generate_turn.await_count == 3
         assert not client.get(path)["items"] and not client.get("/tasks")["items"]
 

@@ -104,9 +104,11 @@ class CollaborationService:
             record.grant = issue_grant(context, group)
             record.failures = 0
         if decision.action in {"retry", "revise"} and decision.step_key:
-            for key in sorted(affected_keys(record.view, decision.step_key)):
-                record.node(key).agent = await self._access.validate_step(context, conversation, record.view.plan.mode,
-                                                                  record.step(key))
+            plan = record.view.plan
+            affected = affected_keys(record.view, decision.step_key)
+            nodes = await self._access.validate_steps(context, conversation, plan.mode, plan.steps, affected=affected)
+            for node in nodes:
+                record.node(node.key).agent = node.agent
             # 用户明确重新发起才允许使用当前会话确认的有限委托。
             if record.grant.deadline_at <= datetime.now(UTC):
                 record.grant = issue_grant(context, group)

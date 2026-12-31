@@ -4,7 +4,7 @@ import { HelpPopover } from '../shared/HelpPopover';
 import { createPortal } from 'react-dom';
 import { prepareAttachmentSelection } from '../api/attachmentFiles';
 import { newMessageKey, type AgentCard, type AgentCatalog, type AgentChoice, type BusinessWorkbenchApiClient,
-  type CollaborationControl, type CollaborationNode, type CollaborationView } from '../api/client';
+  type CollaborationControl, type CollaborationNode, type CollaborationView, type PlanningResult } from '../api/client';
 import { requestFailureMessage } from '../api/responseErrors';
 import type { StagedFile } from '../chat/ChatAttachments';
 import { Icon } from '../shared/Icon';
@@ -43,7 +43,7 @@ export function CollaborationHub(props: Props) {
   const [draft, setDraft] = useState<DraftStep[]>();
   const [added, setAdded] = useState<StagedFile[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<string | { result: PlanningResult; participants: AgentChoice[] }>('');
   const pendingChat = useRef(conversationId);
   const files = useRef(new Map<string, string>());
   const operation = useRef<{ id: string; body: string } | null>(null);
@@ -167,7 +167,7 @@ export function CollaborationHub(props: Props) {
             setOptions({ ...options, inPlan: Boolean(options.question) });
             setDraft(result.plan.steps);
             select('plan');
-          } else setError(planIssue(result, command.participants, automatic));
+          } else setError({ result, participants: command.participants });
           return;
         }
         next = result.group;
@@ -274,7 +274,9 @@ export function CollaborationHub(props: Props) {
         </div>
       </fieldset>}
     </div>}
-    {error && <div role="alert" className="coop-alert">{error}</div>}
+    {error && <div role="alert" className="coop-alert">
+      {typeof error === 'string' ? error : planIssue(error.result, error.participants, automatic)}
+    </div>}
     <footer className="coop-footer">
       {!busy && !editing && section === 'auto' && <label className="coop-execute">
         <input type="checkbox" checked={options.execute}

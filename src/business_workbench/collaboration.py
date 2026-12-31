@@ -42,7 +42,7 @@ def register_collaboration_routes(
 
     @app.exception_handler(CollaborationStepError)
     async def step_error(request: Request, error: CollaborationStepError) -> JSONResponse:
-        """预检或建组被拒时，仅在原错误上追加步骤位置。"""
+        """步骤校验被拒时返回公开原因和计划中的位置，保留原状态码。"""
         return JSONResponse({"reason": error.reason, "step_number": error.step_number}, status_code=error.status,
                             headers={"X-Trace-Id": request.state.trace_id})
 
