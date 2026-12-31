@@ -1,5 +1,5 @@
 {
-  "definition_hash": "3679cafe440c7d2812344faaeb8fdb9d1f1fce4a692375b5784772e4b0f389df",
+  "definition_hash": "669628e27d6417d6c1b2831b0fb94f26277d7624d23d76e5ae854c1b3b094a12",
   "result_schemas": {
     "runtime_result": {
       "$defs": {
@@ -2170,7 +2170,7 @@
     },
     {
       "category": "task_control",
-      "contract_version": 9,
+      "contract_version": 10,
       "description": "提交选用的依据。仅摘录、原表、图像和逐项核查由系统按所选记录排版，不另写正文。",
       "lifecycle": "active",
       "operations": [
@@ -2349,6 +2349,11 @@
               "$ref": "#/$defs/TableSelection"
             },
             "type": "array"
+          },
+          "scope_revision": {
+            "default": "",
+            "description": "仅在用户本轮明确撤回已登记事项时，逐字填写本次补答全文，并在 checks 保留其余事项。普通补充材料不缩减范围。",
+            "type": "string"
           }
         },
         "type": "object"
@@ -2359,7 +2364,7 @@
     },
     {
       "category": "task_control",
-      "contract_version": 5,
+      "contract_version": 6,
       "description": "交付可下载的 Markdown 文档。新建时 document 内填 title、headings、counts 和可选的 message。附加依据和正文状态按当前工具的顶层字段填写。headings 按序列出约定的标题，可带层级。",
       "lifecycle": "active",
       "operations": [
@@ -2632,6 +2637,11 @@
               "output_ref"
             ],
             "type": "object"
+          },
+          "scope_revision": {
+            "default": "",
+            "description": "仅在用户本轮明确撤回已登记事项时，逐字填写本次补答全文，并在 checks 保留其余事项。普通补充材料不缩减范围。",
+            "type": "string"
           }
         },
         "type": "object"
