@@ -73,14 +73,28 @@ export function fileName(item: StagedFile) {
   return item.file ? item.file.name : item.filename;
 }
 
-function submissionStep(step: CollaborationStep, refs = new Set(step.attachment_refs)): CollaborationStep {
+function submissionStep(step: CollaborationStep, refs: Set<string>): CollaborationStep {
   return { ...step, goal: step.goal.trim(), attachment_refs: [...refs] };
 }
 
-/** 预览与提交使用同一份规范化步骤。未上传的附件还没有可比较的回执。 */
-export function previewKey(goal: string, steps: DraftStep[]) {
-  if (steps.some(step => step.fileKeys?.length)) return undefined;
-  return JSON.stringify([goal.trim(), steps.map(({ fileKeys: _, ...step }) => submissionStep(step))]);
+/** 本地文件与预览原件可能指向同一份上传回执。仅在当前会话内合并。 */
+export function attachmentRef(conversation: string, file: StagedFile, uploaded: Map<string, string>) {
+  return file.uploaded?.conversationId === conversation ? file.uploaded.attachmentRef : uploaded.get(conversation + '/' + file.key);
+}
+
+/** 预览与提交按同一组实际附件比较。尚未上传的文件视为新增输入。 */
+export function previewKey(goal: string, steps: DraftStep[], resolve?: (key: string) => string | undefined) {
+  const ready = [];
+  for (const { fileKeys, ...step } of steps) {
+    const refs = new Set(step.attachment_refs);
+    for (const key of fileKeys ?? []) {
+      const ref = resolve?.(key);
+      if (!ref) return undefined;
+      refs.add(ref);
+    }
+    ready.push(submissionStep(step, refs));
+  }
+  return JSON.stringify([goal.trim(), ready]);
 }
 
 /** 本地文件只有显式分配给某一步才上传。一次操作内按文件键复用，原会话附件不能跨会话。 */
@@ -93,13 +107,12 @@ export async function prepareSteps(client: BusinessWorkbenchApiClient, conversat
       signal.throwIfAborted();
       const entry = files.find(file => file.key === key);
       if (!entry) throw new Error('已选择的附件不在当前草稿中，请重新选择。');
-      const cacheKey = conversation + '/' + key;
-      let ref = entry.uploaded?.conversationId === conversation ? entry.uploaded.attachmentRef : uploaded.get(cacheKey);
+      let ref = attachmentRef(conversation, entry, uploaded);
       if (!ref) {
         const issue = await firstAttachmentIssue([entry]);
         if (issue || !entry.file) throw new Error(issue?.message || '请在原会话使用附件。');
         ref = await client.uploadAttachment(conversation, entry.file, key, signal);
-        uploaded.set(cacheKey, ref);
+        uploaded.set(conversation + '/' + key, ref);
       }
       refs.add(ref);
     }

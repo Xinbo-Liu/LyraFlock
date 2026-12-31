@@ -112,6 +112,19 @@ it.each(['空白调整', '重新规划失败'])('%s后重传同一份预览，�
   } finally { await act(async () => root.unmount()); }
 });
 
+it('预览中重复选择同一份原件，提示与实际提交均保持自动模式', async () => {
+  const { start, root } = await openPreview(true);
+  try {
+    await click('开始协作');
+    const local = [...document.querySelectorAll<HTMLLabelElement>('[aria-label="步骤 1"] label')]
+      .find(label => label.textContent === '指南.pdf');
+    await act(async () => local!.click());
+    expect(document.querySelector('.coop-form > small')?.textContent).toContain('按协作目标自动执行');
+    await click('开始协作');
+    expect(start.mock.calls[1][1]).toEqual(start.mock.calls[0][1]);
+  } finally { await act(async () => root.unmount()); }
+});
+
 it('改成只发团队消息时按新目标和末步手动执行，保留原依赖', async () => {
   const { plan, start, root } = await openPreview();
   try {

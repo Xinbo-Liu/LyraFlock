@@ -12,7 +12,8 @@ import { publishWorkbenchChange } from '../shared/workbenchChanges';
 import { autoGoal, AutoPlanForm, initialOptions, PlanningQuestion, planIssues } from './AutoPlanForm';
 import { decisions, GroupBoard, groupLabelLimit } from './GroupBoard';
 import { StepEditor } from './StepEditor';
-import { groupLabels, newStep, operationId, prepareSteps, previewKey, validPlan, type DraftStep, type Resources } from './plan';
+import { attachmentRef, groupLabels, newStep, operationId, prepareSteps, previewKey, validPlan,
+  type DraftStep, type Resources } from './plan';
 import { useGroups } from './useGroups';
 import './Collaboration.css';
 
@@ -64,8 +65,11 @@ export function CollaborationHub(props: Props) {
     : tab ?? (chosen || !history.ready && !history.error ? 'history' : 'plan');
   const auto = !editing && section === 'auto';
   const objective = auto || options.inPlan ? autoGoal(title, options) : title.trim();
-  const unchangedPreview = section === 'plan' && autoPreview !== undefined && autoPreview === previewKey(objective, steps);
   const all = { ...resources, files: [...resources.files, ...added] };
+  const unchangedPreview = section === 'plan' && autoPreview !== undefined && autoPreview === previewKey(objective, steps, key => {
+    const file = all.files.find(item => item.key === key);
+    return file && attachmentRef(pendingChat.current, file, files.current);
+  });
   const waiting = history.groups.some(needsAttention);
   const needsAnswer = Boolean(!editing && (section === 'auto' || options.inPlan) && options.question && !options.answer?.trim());
   const { onWaiting } = props;
