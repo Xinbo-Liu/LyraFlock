@@ -158,7 +158,9 @@ class RuntimeAnswers:
                 "最终正文应回应原目标或解释限制，不能只回放原问题。",
             repetition_key=answered.question_step_ref)
 
-    def _guard_document(self, job: RuntimeJob, call: ToolCall, plan: DocumentPlan | None) -> ToolResult | None:
+    def _guard_document(
+        self, job: RuntimeJob, call: ToolCall, plan: DocumentPlan | None, background: tuple[str, ...] = (),
+    ) -> ToolResult | None:
         """改稿不能遗失原要求。变更已有结构须有后续用户输入和与变更范围相符的真实选择。"""
         accepted = self.evidence.accepted_document(job)
         run = self.journal.run
@@ -166,7 +168,7 @@ class RuntimeAnswers:
             if job.parent_ref is not None:
                 return None
             agreed = self.evidence.confirmed_count_scope
-            missing = unaddressed_counts(plan, self.evidence.answers.statements) if plan is not None else ""
+            missing = unaddressed_counts(plan, self.evidence.answers.statements, background) if plan is not None else ""
             ambiguous = plan is not None and confirm_count_scope(plan)
             if (not agreed and not ambiguous and not missing
                     and (plan is not None or not self.evidence.unresolved_document())):
@@ -175,7 +177,8 @@ class RuntimeAnswers:
                 return self.reject(job, call.tool_ref, {}, category="answer_declaration",
                     issues=[{"code": "document_count_unaddressed", "field": "document.counts"}],
                     message=f"原话含{missing}，计划尚未涉及。请核对原文并补齐明确要求及范围。"
-                            "背景、近似量和已取消要求不要填入。仍有未决项时再次提交计划，由用户确认。")
+                            "背景数量请把对应原话分句放入 background_counts，不填入 counts。"
+                            "仍有未决项时再次提交计划，由用户确认。")
             scope = json.dumps(
                 (run.task_ref, structure(plan), missing, self.evidence.answers.statements), ensure_ascii=False,
             )
@@ -336,7 +339,8 @@ class RuntimeAnswers:
             return self.reject(job, call.tool_ref, read_json_object(call.arguments_json),
                 category="output_security" if security else "answer_declaration",
                 issues=[asdict(issue) for issue in issues], message="回答依据需要修正，请按字段核对原来源与计算。")
-        if change := self._guard_document(job, call, decision.document):
+        background = preparation.background_counts if isinstance(preparation, TaskDocumentPreparation) else ()
+        if change := self._guard_document(job, call, decision.document, background):
             return change
         if only_unmatched_names(observations):
             if (decision != TaskAnswerDeclaration() or preparation.body_complete

@@ -224,6 +224,33 @@ async def test_omitted_scope_cannot_be_bypassed_by_replaying_the_draft_as_chat()
     assert "document_count_scope" in str(model.requests[-1].messages)
 
 
+def test_background_count_cannot_remove_a_separate_clause() -> None:
+    """只排除原文中的完整背景分句，其他分句里的同值要求仍要核对。"""
+    from app.application.answers.document_requirements import unaddressed_counts
+
+    plan = replace(_PLAN, counts=())
+    statements = ("来稿有 9 段，全文写 9 段。",)
+    for background in ("来稿有 9 段", "9 段", "原稿分成九段"):
+        assert unaddressed_counts(plan, statements, (background,)) == "段数"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("background", ["来稿有 9 段", "比较三段线路"])
+async def test_background_count_is_not_an_output_requirement(background: str) -> None:
+    """智能体标明原话中的背景，服务端不再把材料的数量当成输出限制。"""
+    declaration = native_tool_turn(("task.prepare_document", {
+        "document": {"title": "晨间简报", "headings": ["近况", "安排"], "counts": []},
+        "background_counts": [background],
+    }))
+    model = ScriptModel(declaration, native_assistant_turn(_RAW))
+    runner, store, _, _, admitted = await setup_run(model, limits=RuntimeLimits(model_calls=2))
+    goal = f"{background}。写成晨间简报，分两节。"
+    final = await runner.run(store._save_run(admitted.model_copy(update={"goal": goal})))
+    assert final.state is TaskState.COMPLETED and final.result and not final.question
+    assert isinstance(final.result.outputs[0], DocumentOutput) and final.result.outputs[0].markdown == _RAW
+    assert len(model.requests) == 2
+
+
 @pytest.mark.anyio
 async def test_non_structural_numbers_do_not_require_a_decision() -> None:
     model = ScriptModel(_prepare(keep=False), native_assistant_turn(_RAW))

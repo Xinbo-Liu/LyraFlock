@@ -7,6 +7,7 @@ from unicodedata import normalize
 from agent_contracts.foundation.strict_json import dumps_canonical_json, loads_strict_json
 from agent_contracts.tasks.models import TaskValidationIssue
 from agent_contracts.tasks.outputs import DOCUMENT_COUNT_SOURCE_MAX_CHARS, DocumentCount, DocumentPlan
+from app.application.answers.instructions import USER_CLAUSE
 from app.policies.markdown_output import document_heading_spec, document_paragraphs, markdown_literal
 
 # 原文的结构量只供绑定与查漏。不能凭数值或单位推断用途、作用范围或用户同意。
@@ -54,13 +55,21 @@ def _structural_unit(token: re.Match[str]) -> str | None:
     return next((name for name in ("sections", "paragraphs") if word in (name, name[:-1])), None)
 
 
-def unaddressed_counts(plan: DocumentPlan, statements: tuple[str, ...]) -> str:
+def unaddressed_counts(
+    plan: DocumentPlan, statements: tuple[str, ...], background: tuple[str, ...] = (),
+) -> str:
     """查找提纲未涉及的结构维度。原文也可能描述背景或近似值，不能据此补写要求。"""
     covered = {rule.kind.partition("_")[0] for rule in plan.counts}
     if len(covered) == 2:
         return ""
     # 明列的主节标题也能逐项对照。不能用标题数量代替段数或充当已确认的定量要求。
     headings = sum(document_heading_spec(h)[0] in (None, "h2") for h in plan.headings)
+    # 只忽略智能体标出的完整原话分句，防止从多个相同数量中抹掉另一个输出要求。
+    ignored = set(background)
+    if ignored:
+        statements = tuple(USER_CLAUSE.sub(
+            lambda part: " " + part[2] if part[1].strip() in ignored else part[0], text,
+        ) for text in statements)
     units = {unit for text in statements for m in _NUMBER.finditer(normalize("NFKC", text))
              if (value := _integer(m[0])) and (unit := _structural_unit(m))
              and (unit != "sections" or value != headings)}

@@ -78,9 +78,14 @@ class TaskDocumentPreparation(TaskAnswerPreparation):
 
     document: DocumentPlan | None = None
     reuse_document: OutputAddress | None = None
+    background_counts: tuple[str, ...] = field(default=(), metadata={
+        "description": "仅新文档可填。若用户提及的节数或段数描述背景而非输出要求，逐字列出相应完整分句，不含句末标点。"
+    })
 
     def __post_init__(self) -> None:
         TaskAnswerEvidence.__post_init__(self)
+        if self.background_counts and self.reuse_document:
+            raise ValueError("复用原文档时不能重新解释文档要求")
         if self.quotes_only or (self.document is None) == (self.reuse_document is None):
             raise ValueError("请选择生成文档或复用原文档")
 
