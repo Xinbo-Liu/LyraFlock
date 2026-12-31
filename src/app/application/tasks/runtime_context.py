@@ -95,6 +95,8 @@ _SELECTED_KNOWLEDGE_GUIDANCE = (
 _INSTRUCTIONS = (
     "最后一条用户消息给出当前任务。此前的请求和答复用于理解本轮指代、约定与更正。"
     "发现误解时按用户更正调整答复。\n"
+    "多项请求先按原问和后续修订梳理必需项、条件项、可选项和排除项。逐项回答必需和已满足条件的事项，"
+    "在核查报告中直接说明核查范围及适用条件，排除项不列结果。缺少依据时保留有出处的事实，明确写出未核实项。"
     "达到交付条件后，默认在聊天中答复。用户要求解释、补充或细化时，沿用最近交付的对象和约束，直接给出所需增量。"
     "用户明确要下载、保存或修订独立文件时才交付文档。"
     "推导须有计算依据。"
@@ -104,6 +106,8 @@ _INSTRUCTIONS = (
 _WAIT_FOR_USER = (
     "先判断是否需要等待用户。用户要求先确认、等他补充或缺少必要选择时，"
     "必须单独调用 task.ask_user，参数 question 写一个具体问题。不要先写草稿、猜测或用占位符。"
+    "不同解释会改变结论时，在 question 中先列已核实的事实及出处 [^原citation_id]，再询问具体选择，不附报告。"
+    "意图明确而资料缺失时直接说明缺口，不要求用户补事实。只有交付阶段成果且确需用户决定或按约定索件时才用 follow_up。"
     "直接输出正文会结束任务，在正文里提问无法等待补答。已确认的内容不再问，普通问答和可选偏好无需等待。"
 )
 
@@ -234,6 +238,8 @@ def _preparation_guidance(
         guidance.append("查证后先用 task.prepare_answer 选择本轮依据。取得新资料后重新选择。"
                         "自行解读时在事实后注明 [^原citation_id]，仅改正文可沿用已核依据。")
         if any(c.field == "direct_quotes" and c.values for c in parameters.evidence):
+            guidance.append("逐项核对原句时，checks 列全必需项，缺证项保留 name 且 quotes 留空。"
+                            "转述用普通正文并注明出处，不冒充逐字引文。")
             guidance.append("只需原文及出处时设 quotes_only=true，整条用 citation_ids，"
                             "节选用 direct_quotes。不要重写正文，脚注及已知页码随来源显示。")
     return guidance
@@ -686,6 +692,8 @@ class RuntimeContext:
         source_ids = tuple(sorted({ref for item in observations if item.tool_ref in _SOURCE_FILTERS
                                 and item.status == "success" for ref in item.source_refs}))
         deferred = knowledge_parameter_visibility(sources_known=prior_sources or bool(source_ids))
+        if not self.evidence.scope_revision(job):
+            deferred |= {(tool, "scope_revision") for tool in PREPARATIONS}
         if not any(o.status == "success" and o.citations for o in observations):
             deferred |= {("knowledge.read", "citation_id")}
         if "calculator.compute" in available:
@@ -708,7 +716,7 @@ class RuntimeContext:
             # 纯记录交付由宿主按回执排版。没有可随声明提交的聊天正文。
             deferred |= {("task.prepare_answer", "body_complete")}
         reuse = ("task.prepare_document" in available and bool(self.evidence.documents)
-                 and not self.evidence.document_pending(job))
+                 and not self.evidence.document_pending(job) and not self.evidence.check_scope(job))
         if "task.prepare_document" in available and not reuse:
             deferred |= {("task.prepare_document", "reuse_document")}
         return _Parameters(

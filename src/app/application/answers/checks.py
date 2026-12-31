@@ -15,7 +15,7 @@ from agent_contracts.tasks.models import (
 from app.application.answers.citations import contains_direct_quote
 from app.application.answers.quantities import checked_quote_display
 from app.application.answers.source_statements import evidence_statements
-from app.policies.markdown_output import markdown_literal
+from app.policies.markdown_output import markdown_append_separator, markdown_literal, markdown_paragraph_texts
 
 
 def _contains_name(text: str, name: str) -> bool:
@@ -24,6 +24,15 @@ def _contains_name(text: str, name: str) -> bool:
     left = f"(?<!{token})" if re.match(token, name[:1]) else ""
     right = f"(?!{token})" if re.match(token, name[-1:]) else ""
     return bool(name and re.search(left + re.escape(name) + right, text))
+
+
+def _supports(name: str, item: TaskDirectQuote, citations: Mapping[str, SourceCitation]) -> bool:
+    """只认本次选用的完整原句。转述、摘要和画面解读不能充当逐字凭据。"""
+    source = citations.get(item.citation_id)
+    return bool(source and source.quote and not source.requires_context and not source.interpretation
+                and _contains_name(item.text, name)
+                and any(contains_direct_quote(item.text, sentence) and _contains_name(sentence, name)
+                        for sentence in evidence_statements(source.quote)))
 
 
 def verify_checks(
@@ -45,13 +54,7 @@ def verify_checks(
             if pos >= len(quotes):
                 return TaskValidationIssue(code="check_quote_unknown", field="checks", index=index,
                     message="quotes 仅可选取本次 direct_quotes 中存在的原句序号，从 0 开始。")
-            item = quotes[pos]
-            source = citations.get(item.citation_id)
-            if (not source or not source.quote or source.requires_context or source.interpretation
-                    or not _contains_name(item.text, check.name)
-                    or not any(contains_direct_quote(item.text, sentence)
-                               and _contains_name(sentence, check.name)
-                               for sentence in evidence_statements(source.quote))):
+            if not _supports(check.name, quotes[pos], citations):
                 return TaskValidationIssue(code="check_source_missing", field="checks", index=index,
                     message="事项与原句必须来自同一条原文，保留原句条件与限定。依据不足时留空该项 quotes。")
             used.add(pos)
@@ -61,10 +64,36 @@ def verify_checks(
     return None
 
 
-def check_gap(checks: tuple[AnswerCheck, ...]) -> str:
-    """仅披露实际提交但没有可核依据的事项。"""
-    missing = [item.name for item in checks if not item.quotes]
+def omitted_checks(
+    scope: tuple[str, ...], decision: TaskAnswerDeclaration, citations: Mapping[str, SourceCitation],
+) -> tuple[str, ...]:
+    """改稿漏列的旧事项须由新稿已核实的逐字原句支持，不能靠旧引文号或一般来源声明销项。"""
+    declared = {item.name for item in decision.checks}
+    return tuple(name for name in scope if name not in declared
+                 and not any(_supports(name, item, citations) for item in decision.direct_quotes))
+
+
+def check_gap(checks: tuple[AnswerCheck, ...], omitted: tuple[str, ...] = ()) -> str:
+    """合并本次明确缺证及改稿漏列的事项，保留各自的声明顺序。"""
+    missing = [*(item.name for item in checks if not item.quotes), *omitted]
     return "尚未核实" + "、".join(missing) + "。" if missing else ""
+
+
+def with_check_notes(body: str, *, scope: tuple[str, ...], gap: str, document: bool) -> str:
+    """将报告范围及缺项放入可见正文。文档使用列表，避免改变已确认的自然段数。"""
+    notes = []
+    if scope and (document or len(scope) > 1):
+        notes.append("核查范围包括" + "、".join(scope) + "。")
+    if gap:
+        notes.append(gap)
+    if not notes:
+        return body
+    existing = markdown_paragraph_texts(body)
+    added = [text for item in notes if (text := markdown_literal(item)) not in existing]
+    if not added:
+        return body
+    extra = "\n".join("- " + text for text in added) if document else "\n\n".join(added)
+    return body + markdown_append_separator(body) + extra
 
 
 def cited_quote_body(

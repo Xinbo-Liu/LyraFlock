@@ -81,5 +81,5 @@ def present_task_result(
     return WorkbenchTaskResult(**result.model_dump(),
         citation_presentations=present_citations(result.citations, bindings),
         output_evidence={output.output_ref: select_output_evidence(output, outputs=result.outputs,
-            citation_ids=citation_ids, limitation_count=len(result.limitations))
+            citation_ids=citation_ids, limitations=result.limitations)
             for output in result.outputs if not isinstance(output, DocumentReference)})

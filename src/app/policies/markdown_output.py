@@ -39,6 +39,14 @@ def markdown_literal(text: str) -> str:
     return text.translate(_LITERAL_ESCAPES)
 
 
+def markdown_paragraph_texts(value: str) -> set[str]:
+    """取顶层正文段和列表项的原始行内文本，用于去重独立说明。代码和引述不能代替披露。"""
+    tokens = _PARSER.parse(value)
+    return {inline.content for index, inline in enumerate(tokens)
+            if inline.type == "inline" and index and tokens[index - 1].type == "paragraph_open"
+            and (inline.level == 1 or inline.level == 3 and tokens[index - 2].type == "list_item_open")}
+
+
 class _MarkdownParser(MarkdownIt):
     def validateLink(self, url: str) -> bool:
         """先识别链接结构；是否公开目标由与前端一致的 URI 边界决定。"""

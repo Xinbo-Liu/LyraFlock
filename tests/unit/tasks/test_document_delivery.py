@@ -33,14 +33,21 @@ from app.application.answers.evidence import AnswerEvidence
 from app.application.answers.policy import AnswerPolicy
 from app.application.tasks.answer_validation import validate_task_answer
 from app.application.tasks.attachment_tool import AttachmentTool
+from app.application.tasks.errors import TaskConflict
 from app.application.tasks.exports import export_output
 from app.application.tasks.models import TaskState
+from app.application.tasks.ports import TaskToolContext
+from app.application.tasks.service import TaskService
 from app.application.tasks.tools import TaskToolBindings
+from app.application.tasks.user import task_result
 from app.policies.markdown_output import document_outline_mismatch, markdown_projection
 from app.schemas.agents import AgentChoice
+from business_workbench.citations import present_task_result
 from tests.unit.tasks.support import (
     CITATION,
+    OWNER,
     ScriptModel,
+    Tool,
     native_assistant_turn,
     native_tool_turn,
     setup_run,
@@ -482,12 +489,82 @@ async def test_document_rewrite_keeps_checked_items_until_a_new_declaration(rede
     assert run.state is TaskState.WAITING_INPUT and run.reason == run.result.partial_reason == "evidence_incomplete"
     assert not run.result.citations
     document, = run.result.outputs
-    assert isinstance(document, DocumentOutput) and document.markdown == body
-    gap = "资料限于访谈。" if redeclare else f"尚未核实{item}。"
-    assert run.result.limitations == (gap,) and document.limitation_indexes == (0,)
+    gap = f"尚未核实{item}。"
+    assert isinstance(document, DocumentOutput) and document.markdown.startswith(body)
+    assert markdown_projection(document.markdown).text.count(gap) == 1
+    assert run.result.limitations == (("资料限于访谈。", gap) if redeclare else (gap,))
     file = export_output(document, run.result, "md").content.decode()
-    assert file.startswith(body + "\n\n## 限制说明\n\n- ") and markdown_projection(file).text.count(gap) == 1
+    assert file.startswith(body) and markdown_projection(file).text.count(gap) == 1
     assert run.round.model_calls == 4 and run.round.tool_calls == (3 if redeclare else 2)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("revision", ["drop", "reread", "prose", "follow_up", "complete"])
+async def test_document_scope_survives_revision_and_reselection(revision: str) -> None:
+    """已受理的两项要求随修订保留。补读只采用新声明的事实，缺项报告可回看但不能导出或复用。"""
+    distance, humidity = "北岸大学的距离为25米。", "北岸大学的湿度为60%。"
+
+    async def read(_: TaskToolContext) -> TaskObservation:
+        sources = [replace(CITATION, quote=distance, citation_id=f"C{tool.calls}")]
+        if (revision, tool.calls) in (("reread", 1), ("complete", 2)):
+            sources.append(replace(CITATION, quote=humidity, citation_id="humidity"))
+        return TaskObservation(tool_ref="knowledge.search", status="success", text="已读", citations=tuple(sources))
+
+    def draft(*, first: bool) -> ModelTurn:
+        ref = "C2" if not first and revision in ("reread", "complete") else "C1"
+        checks: list[JsonValue] = [{"name": "北岸大学的距离", "quotes": [0]}]
+        quotes: list[JsonValue] = [{"citation_id": ref, "text": distance}]
+        args: dict[str, JsonValue] = {"document": {"title": "核查结果", "headings": [], "counts": []},
+                                      "checks": checks, "direct_quotes": quotes, "body_complete": True}
+        body = ("# 误题" if first else "# 核查结果") + f"\n\n{distance}[^{ref}]"
+        if (revision, first) in (("reread", True), ("complete", False)):
+            checks.append({"name": "湿度", "quotes": [1]})
+            quotes.append({"citation_id": "humidity", "text": humidity})
+            body += f"\n\n{humidity}[^humidity]"
+        elif first:
+            checks.append({"name": "湿度", "quotes": []})
+        elif revision == "prose":
+            args.update(checks=[], limitations=["资料限本次核查。"])
+        elif revision == "follow_up":
+            args["follow_up"] = "是否再核对一次？"
+        turn = native_tool_turn(("task.prepare_document", args))
+        return replace(turn, message=replace(turn.message, content_text=body))
+
+    tool = Tool(read)
+    more = (native_tool_turn(("knowledge.search", {})),) if revision in ("reread", "complete") else ()
+    model = ScriptModel(native_tool_turn(("knowledge.search", {})), draft(first=True), *more, draft(first=False))
+    runner, store, auth, clock, admitted = await setup_run(model, tool=tool)
+    goal = "北岸大学的距离是多少米？湿度呢？生成核查报告。"
+    run = await runner.run(store._save_run(admitted.model_copy(update={"goal": goal})))
+    assert run.result and run.round.model_calls == 3 + len(more) and not run.question
+    document, = run.result.outputs
+    assert isinstance(document, DocumentOutput) and distance in document.markdown
+    assert "核查范围" in document.markdown and "湿度" in document.markdown
+    assert run.result.citations[0].citation_id == ("C2" if more else "C1")
+    if revision == "complete":
+        assert run.state is TaskState.COMPLETED and humidity in document.markdown
+        assert task_result(run).available_formats and not run.result.limitations
+        return
+    assert run.reason == run.result.partial_reason == "evidence_incomplete"
+    assert run.state is TaskState.WAITING_INPUT and document.markdown.count("尚未核实湿度。") == 1
+    assert len(run.result.citations) == len(run.result.direct_quotes) == 1 and "60%" not in document.markdown
+    service = TaskService(store, runner, auth, clock=clock)
+    try:
+        snapshot = (await service.read_round(OWNER, run.task_ref, 1)).snapshot
+        for result in (run, snapshot):
+            public = present_task_result(task_result(result), {})
+            assert not public.available_formats
+            assert public.outputs == (document,) and public.citations
+            indexes = public.output_evidence[document.output_ref].limitation_indexes
+            assert [public.limitations[i] for i in indexes] == (["资料限本次核查。"] if revision == "prose" else [])
+        address = OutputAddress(task_ref=run.task_ref, round_number=1, output_ref=document.output_ref)
+        with pytest.raises(TaskConflict, match="output_unpublished"):
+            await service.read_output(OWNER, address)
+        entry = await service.history_entry(OWNER, run.task_ref, scope=None, space_ref=None, source_refs=(),
+                                            round_number=1)
+        assert entry and entry.state_only and distance not in entry.text and not entry.documents
+    finally:
+        await service.aclose()
 
 @pytest.mark.anyio
 async def test_new_document_corrects_claims_of_an_unreceived_selected_file() -> None:

@@ -37,6 +37,7 @@ from app.application.tasks.control_tool_specs import (
     DOCUMENT_PREPARATION,
     EXPAND_TOOLS,
     PREPARATIONS,
+    TaskAnswerPreparation,
     read_task_answer_declaration,
 )
 from app.application.tasks.delegation import delegation_anchor_ref
@@ -172,6 +173,19 @@ def receipt_revision(
 def uses_check_layout(declaration: TaskAnswerDeclaration | None) -> bool:
     """普通消息可按核查项排版；文档的核查项随实际源稿进入全文核验。"""
     return bool(declaration and declaration.checks and declaration.document is None)
+
+
+def prior_preparation(step: TaskStep, receipt: TaskObservation) -> TaskAnswerPreparation:
+    """回读已受理的原始选择。未能绑定任何引文的自动稿被退回后，普通转述仍可沿用已选来源。"""
+    call = TASK_CALL.validate_json(step.input_json)
+    if call.tool_ref != receipt.tool_ref:
+        raise ValueError("task_answer_preparation_invalid")
+    preparation = PREPARATIONS[call.tool_ref].validate_json(json.dumps(call.arguments), strict=True)
+    if (call.tool_ref == "task.prepare_answer" and preparation.checks and preparation.citation_ids
+            and not preparation.direct_quotes):
+        # 自动稿仅能由原句和缺项生成。所选来源没有一句能进入正文时，整份逐项稿必然因未使用来源退回。
+        return replace(preparation, checks=(), scope_revision="")
+    return preparation
 
 
 def selectable_rows(evidence: AnswerEvidence, rows: dict[str, ReadRow | None]) -> dict[str, ReadRow]:
@@ -313,13 +327,50 @@ class RuntimeEvidence:
         return tuple(records)
 
     @cached_property
+    def _user_replies(self) -> tuple[TaskUserInput, ...]:
+        """授权和结构确认只改变其对应选择，不作为用户重定核查范围的输入。"""
+        return tuple(reply for reply in self.record.run.user_inputs
+                     if not (reply.selected_option_id or "").startswith((ATTACHMENT_DECISION, DOCUMENT_DECISION)))
+
+    @cached_property
     def answers(self) -> AnswerPolicy:
+        """将原问及受理的补答按原顺序交给智能体判断当前要求。"""
         run = self.record.run
-        choices = (ATTACHMENT_DECISION, DOCUMENT_DECISION)
-        statements = (run.goal, *(reply.answer for reply in run.user_inputs
-                                  if not (reply.selected_option_id or "").startswith(choices)))
+        statements = (run.goal, *(reply.answer for reply in self._user_replies))
         previous = next((q.report for _, q, _ in reversed(self.answered) if q.report is not None), None)
         return AnswerPolicy.from_statements(statements, history=run.metadata.get("history"), previous_report=previous)
+
+    def check_scope(self, job: RuntimeJob) -> tuple[str, ...]:
+        """按受理顺序汇集同一成员的事项。只有已核对的用户修订能缩小范围，补读不带回原引文。"""
+        names: dict[str, None] = {}
+        parent = delegation_anchor_ref(job)
+        # 附件范围重置后，业务回执不再可用。这里只从准备步骤保留已核对过的用户原话。
+        for step in self.record.steps:
+            if (step.parent_step_ref != parent or step.kind != "tool"
+                    or step.state != "completed" or step.result_json is None):
+                continue
+            receipt = self.record.step_observation(step)
+            if receipt.status != "success" or receipt.reread_of or receipt.tool_ref not in PREPARATIONS:
+                continue
+            preparation = prior_preparation(step, receipt)
+            if preparation.scope_revision:
+                names.clear()
+            for item in preparation.checks:
+                names[item.name] = None
+        return tuple(names)
+
+    def scope_revision(self, job: RuntimeJob) -> str | None:
+        """根任务可在收到有效补答后的首次声明中引用该原话，后续改稿不能重放同一授权。"""
+        if job.parent_ref is not None or not self._user_replies:
+            return None
+        number = self.record.run.round.number
+        reply = self._user_replies[-1]
+        if reply.round_number != number - 1 or any(
+            step.round_number == number and receipt.status == "success" and receipt.tool_ref in PREPARATIONS
+            for step, receipt in self.record.member_observations(None)
+        ):
+            return None
+        return reply.answer if self.check_scope(job) else None
 
     def answer_requirements(self, job: RuntimeJob) -> AnswerPolicy:
         """成员仅按自身目标选取核查事项，根任务沿用已受理的补答和更正。"""

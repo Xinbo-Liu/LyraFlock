@@ -12,14 +12,14 @@ from app.policies.assistant_output import (
     validate_public_assistant_content_fields,
     validate_public_assistant_content_join,
 )
-from app.policies.markdown_output import markdown_literal
+from app.policies.markdown_output import markdown_literal, markdown_paragraph_texts
 
 
 def stage_report_text(report: TaskAnswer, question: str, options: Sequence[TaskQuestionOption]) -> str:
     """展示等待补件轮已核验的正文及披露，保留问题与报告之间的公开边界。"""
     validate_task_question_content(question=question, options=options, report_body=report.text,
                                    limitations=report.limitations)
-    paragraphs = set(report.text.split("\n\n"))
+    paragraphs = markdown_paragraph_texts(report.text) if report.limitations else set()
     limits = (text for item in report.limitations if (text := markdown_literal(item)) not in paragraphs)
     return "\n\n".join((report.text, *limits))
 
