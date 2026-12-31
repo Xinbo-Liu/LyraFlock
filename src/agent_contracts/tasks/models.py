@@ -41,6 +41,7 @@ def _text(value: str, *, maximum: int, empty: bool = False) -> None:
 
 CITATION_QUOTE_MAX_CHARS: Final = 16000
 ANSWER_CITATIONS_MAX: Final = 256
+ANSWER_CHECKS_MAX: Final = 32
 CITATION_INTERPRETATION_MAX_CHARS: Final = 16000
 ANSWER_DIRECT_QUOTES_MAX: Final = 32
 
@@ -503,7 +504,7 @@ class TaskAnswerEvidence:
                 or len(self.limitations) > 32 or len(self.direct_quotes) > ANSWER_DIRECT_QUOTES_MAX
                 or len(self.calculations) > 32):
             raise ValueError("最终事实声明超过容量")
-        if len(self.checks) > 32 or len({check.name for check in self.checks}) != len(self.checks):
+        if len(self.checks) > ANSWER_CHECKS_MAX or len({check.name for check in self.checks}) != len(self.checks):
             raise ValueError("核查事项重复或超过容量")
 
 

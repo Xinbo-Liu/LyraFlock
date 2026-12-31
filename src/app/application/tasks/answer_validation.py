@@ -7,6 +7,7 @@ from hashlib import sha256
 
 from agent_contracts.foundation.strict_json import canonical_json_bytes, dumps_canonical_json
 from agent_contracts.tasks.models import (
+    ANSWER_CHECKS_MAX,
     PUBLIC_ANSWER_TEXT_MAX_CHARS,
     CalculationRecord,
     TaskAnswer,
@@ -384,6 +385,11 @@ async def validate_task_answer(
         return None, (issue,)
     if issue := verify_checks(decision, statements, citations):
         return None, (issue,)
+    # 补答只声明新增项时也要保留已受理范围，否则最终可能无法在同一份声明中逐项核对。
+    scope = tuple(dict.fromkeys((*check_scope, *(item.name for item in decision.checks))))
+    if len(scope) > max(ANSWER_CHECKS_MAX, len(check_scope)):
+        return None, (TaskValidationIssue(code="check_scope_full", field="checks",
+            message=f"本次核查累计最多 {ANSWER_CHECKS_MAX} 项。请保留已受理事项，将新增事项另行核查。"),)
     if not complete:
         return None, ()
     if (not (decision.follow_up or selected or decision.calculations)
@@ -411,7 +417,6 @@ async def validate_task_answer(
     if missing_knowledge and not decision.follow_up and not (decision.limitations and observations):
         return None, (TaskValidationIssue(code="knowledge_evidence_required", field="citation_ids",
             message="本次要求使用知识库。请读取并引用可核原文，确实没有依据时说明未核实项，不能用其他来源代替。"),)
-    scope = tuple(dict.fromkeys((*check_scope, *(item.name for item in decision.checks))))
     omitted = omitted_checks(check_scope, decision.checks)
     gap = " ".join(x for x in (check_gap(decision.checks, omitted), table_gap) if x)
     if omitted and not plan and answer_text == markdown_literal(check_gap(decision.checks)):

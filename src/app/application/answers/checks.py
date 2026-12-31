@@ -38,9 +38,10 @@ def verify_checks(
             message="按原句列示的答复不包含推算结果。请在普通正文中说明计算和依据。")
     used: set[int] = set()
     for index, check in enumerate(declaration.checks):
-        if check.name != check.name.strip() or not any(_contains_name(text, check.name) for text in statements):
+        if (check.name != check.name.strip() or len(check.name.splitlines()) != 1
+                or not any(_contains_name(text, check.name) for text in statements)):
             return TaskValidationIssue(code="check_outside_request", field="checks", index=index,
-                message="事项名须选自本轮用户消息。无法对应时可改用有出处的普通正文。")
+                message="事项名须选自本轮用户消息中的单行文字。无法对应时可改用有出处的普通正文。")
         for pos in check.quotes:
             if pos >= len(quotes):
                 return TaskValidationIssue(code="check_quote_unknown", field="checks", index=index,

@@ -51,7 +51,7 @@ from app.application.answers.inline_sources import (
 )
 from app.application.answers.policy import AnswerReview
 from app.application.answers.quantities import may_contain_quantity, quantity_issue
-from app.application.answers.table_evidence import TableSelection, TableSelectionError, read_rows
+from app.application.answers.table_evidence import TableSelection, TableSelectionError, needs_table_review, read_rows
 from app.application.answers.visual_evidence import visual_body, visual_readings
 from app.application.collaboration.execution import permits_document
 from app.application.tasks.answer_draft import (
@@ -333,8 +333,9 @@ class RuntimeAnswers:
             return self.reject(job, call.tool_ref, {}, category="parameters",
                 issues=[{"code": "child_follow_up", "field": "follow_up"}],
                 message="需要澄清的内容应作为子任务的问题交给协调者。")
-        previous = self._last_preparation(job, current_step=self.journal.tool_step_ref(job, call.call_ref))
-        if previous:
+        prior = self._last_preparation(job, current_step=self.journal.tool_step_ref(job, call.call_ref))
+        if prior:
+            previous = prior.declaration(observations)
             supplied = read_json_object(call.arguments_json)
             # 核查事项跨多次修订汇集，在全文校验时逐项披露未核部分。
             for name in ("direct_quotes", "calculations", "follow_up"):
@@ -349,7 +350,8 @@ class RuntimeAnswers:
                     message="请保留仍采用的依据。撤回结论时请在 limitations 写明限制。")
         review = self.evidence.answer_review(job, observations, document=decision.document is not None)
         _, issues = await validate_task_answer(decision, observations=observations, table_selections=preparation.rows,
-                                               is_root=job.parent_ref is None, review=review)
+                                               is_root=job.parent_ref is None, review=review,
+                                               check_scope=self.evidence.check_scope(job) if decision.checks else ())
         if issues:
             security = any(issue.rule_id for issue in issues)
             if (preparation.rows and not security and len(issues) == 1 and issues[0].index is not None
@@ -373,15 +375,10 @@ class RuntimeAnswers:
             return self.reject(job, call.tool_ref, {}, category="answer_declaration",
                                 issues=[{"code": "visual_selection_only", "field": "citation_ids"}],
                                 message="采用图像条目时由系统按引用和定位生成正文，请勿另附文字。")
-        if preparation.rows and (not previous or not previous.direct_quotes
-                                 or set(previous.citation_ids) != set(decision.citation_ids)):
-            # 部分摘录只能证明原格属实。采用范围交由智能体根据完整原行和原问再核对一次。
-            rows = read_rows(observations)
-            if any(row.values.keys() - set(item.cells) for item in preparation.rows
-                   if (row := rows.get(item.citation_id))):
-                return ToolResult("选格与原行一致，尚未交付。请从用户原问重新逐项核对每个对象、比较项、排除项"
-                                  "和计量口径，再与整行表头及已选格对照。遗漏、多选或错选时请纠正。"
-                                  "确认后用 task.prepare_answer 重新提交完整 rows，不附正文。口径不明时请追问。")
+        if preparation.rows and needs_table_review(preparation.rows, prior.rows if prior else (), observations):
+            return ToolResult("选格与原行一致，尚未交付。请从用户原问重新逐项核对每个对象、比较项、排除项"
+                              "和计量口径，再与整行表头及已选格对照。遗漏、多选或错选时请纠正。"
+                              "确认后用 task.prepare_answer 重新提交完整 rows，不附正文。口径不明时请追问。")
         if uses_check_layout(decision) or preparation.rows or preparation.quotes_only or picture:
             return ToolResult("依据已登记，进入交付核验。",
                               response_context_json=ANSWER_DECLARATION.dump_json(decision).decode())
@@ -444,8 +441,8 @@ class RuntimeAnswers:
 
     def _last_preparation(
         self, job: RuntimeJob, *, current_step: str | None = None,
-    ) -> TaskAnswerDeclaration | None:
-        """回读本成员本轮已采纳的声明。导航沿用声明，取得新的结果页或业务观察后重新选据。"""
+    ) -> TaskAnswerPreparation | None:
+        """回读本成员本轮成功的准备调用，保留原始选列。取得新的结果页或业务观察后重新选据。"""
         for step in reversed(self.journal.steps):
             if (step.kind not in {"tool", "delegation"} or step.step_ref == current_step
                     or step.round_number != self.journal.run.round.number
@@ -462,7 +459,7 @@ class RuntimeAnswers:
                 continue
             if receipt.status != "success" or receipt.tool_ref not in PREPARATIONS:
                 return None
-            return prior_preparation(step, receipt).declaration(self.journal.observations(job))
+            return prior_preparation(step, receipt)
         return None
 
     def _render_draft(self, layout: DocumentSections, reference: str, source: str) -> str:
@@ -630,8 +627,8 @@ class RuntimeAnswers:
         """核验正文与已声明的依据。上传根任务可随正文提交所选版本的原文引用。"""
         observations = self.journal.observations(job)
         root = job.parent_ref is None
-        reusable = (self._last_preparation(job)
-                    if job.response_context_json is None else None)
+        prior = self._last_preparation(job) if job.response_context_json is None else None
+        reusable = prior.declaration(observations) if prior else None
         if reusable and reusable.direct_quotes and read_rows(observations).keys() & set(reusable.citation_ids):
             return self.reject(job, "assistant.text", {}, category="completion_protocol",
                                issues=[{"code": "table_review_required", "field": "answer"}],

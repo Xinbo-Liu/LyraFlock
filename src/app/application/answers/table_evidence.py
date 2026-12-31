@@ -14,6 +14,7 @@ from agent_contracts.knowledge.reauthorization import (
     KnowledgeHistoricalEvidenceBindingV1,
     KnowledgeHistoricalMaterialBindingV1,
 )
+from agent_contracts.knowledge.table_reading import single_row_excerpts_v1
 from agent_contracts.runtime.spreadsheet_coordinates import xlsx_cell_origin_v1
 from agent_contracts.tasks.models import (
     ANSWER_DIRECT_QUOTES_MAX,
@@ -74,35 +75,25 @@ class ReadRow:
         return tuple(quotes)
 
 
-def _read_row(source: SourceCitation, ranges: JsonValue) -> ReadRow | None:
+def _read_row(source: SourceCitation, view: Mapping[str, JsonValue]) -> ReadRow | None:
     """只接受完整、非合并、可唯一定位的原始记录。坐标按解析器区间核对，不重新切分单元格文本。"""
+    ranges = view.get("row_cells")
     if not (source.quote and source.sheet and source.row and not source.requires_context and not source.interpretation
-            and isinstance(ranges, list)):
+            and isinstance(ranges, list) and not view.get("requires_context") and not view.get("omitted_characters")
+            and view.get("included_characters", len(source.quote)) == len(source.quote)):
+        return None
+    spans = single_row_excerpts_v1(source.quote, source.sheet, source.row, ranges)
+    if not spans:
         return None
     values: dict[str, str] = {}
     headers: dict[int, str] = {}
-    previous = 0
     excerpts = []
-    for cell in ranges:
-        if not isinstance(cell, list) or len(cell) != 3:
-            return None
-        address, first, last = cell
-        if (not isinstance(address, str) or not (pos := xlsx_cell_origin_v1(address))
-                or type(first) is not int or type(last) is not int):
-            return None
-        start = first - len(address) - 3
-        if (not previous <= start < first <= last <= len(source.quote)
-                or source.quote[start:first] != f"{address} · "
-                or start and source.quote[start - 1] != "\n"):
-            return None
-        previous = last
-        if not source.quote[first:last].strip():
-            continue
+    for address, start, last in spans:
+        pos = xlsx_cell_origin_v1(address)
+        assert pos is not None
         literal = source.quote[start:last]
         excerpts.append((start, literal))
         if pos[0] == source.row:
-            if address in values:
-                return None
             values[address] = literal
         elif pos[0] < source.row and pos[1] not in headers:
             headers[pos[1]] = literal
@@ -186,7 +177,7 @@ def read_rows(observations: Iterable[TaskObservation]) -> dict[str, ReadRow | No
             if not source.sheet:
                 continue
             ref = source.citation_id
-            row = _read_row(source, views.get(ref, {}).get("row_cells"))
+            row = _read_row(source, views.get(ref, {}))
             if row is not None:
                 key = source.space_ref, source.source_ref, source.sheet, source.row
                 identity = keys.get(ref)
@@ -227,6 +218,20 @@ def selected_cells(
     return tuple(quotes)
 
 
+def needs_table_review(
+    selections: tuple[TableSelection, ...], previous: tuple[TableSelection, ...],
+    observations: tuple[TaskObservation, ...],
+) -> bool:
+    """只让本次新增的部分摘录进入复核。整行、旧版无选列记录和普通引文都不能代替初选。"""
+    rows = read_rows(observations)
+
+    def partial(items: tuple[TableSelection, ...]) -> set[str]:
+        return {item.citation_id for item in items
+                if (row := rows.get(item.citation_id)) and row.values.keys() - set(item.cells)}
+
+    return bool(partial(selections) - partial(tuple(item for item in previous if item.columns)))
+
+
 _HEADER_UNIT = re.compile(r"[（(]\s*(" + UNIT + r")\s*[）)]$")
 
 
@@ -262,13 +267,19 @@ def _field_selection(
         if not (selected := columns & answers):
             continue
         if len(columns) > 1:
-            located = columns & addressed or {c for c in columns if names[c] and names[c].casefold() in question}
-            if len(located) != 1 or not located & selected:
+            # 多个同名列可以按各自坐标比较。仅定位其中一列，不能消除其他已选列的歧义。
+            if selected <= addressed:
+                continue
+            located = {c for c in columns if names[c] and names[c].casefold() in question}
+            if len(located) != 1 or not selected <= located | addressed:
                 competing.update(columns)
             named.update(located & selected)
         elif name and name in question:
             named.update(selected)
     targets = named | (addressed & answers)
+    # 明示地址可能是排除项。只有既未选中任何所指数据列，也无对应列名时，才保留位置疑问。
+    if not targets and addressed - matching:
+        competing.update(answers | (addressed - matching))
     # 无表头也有真实坐标。判断候选列看整条原行，不能通过少选或多选制造唯一性。
     if any(not names[c] and c not in addressed for c in answers) and len(values.keys() - matching) > 1:
         competing.update(values.keys() - matching)
@@ -295,6 +306,9 @@ def review_table(
     object_codes = {key for key in codes if any(c.isalpha() for c in key)}
     if selections and tuple(s.citation_id for s in selections) != decision.citation_ids:
         raise ValueError("task_answer_selection_mismatch")
+    # 同一问题可按坐标分别询问多行。仅识别本次引用原行中的真实地址，选列仍逐行核对。
+    coordinates = codes & {literal.partition(" · ")[0].casefold() for ref in decision.citation_ids
+                           if (record := rows.get(ref)) for _, literal in record.excerpts}
     adopted: list[TaskDirectQuote] = []
     for index, ref in enumerate(decision.citation_ids):
         if ref not in rows:
@@ -320,7 +334,10 @@ def review_table(
         keys = {addr: text.partition(" · ")[2].strip().casefold() for addr, text in row.values.items()}
         matching = {addr for addr, value in keys.items() if addr not in required
                     if value in (codes if identifier_tokens(value) == {value} else question)}
-        subjects = {c for c in matching if not object_codes or keys[c] in object_codes}
+        # 原格值恰为坐标形态时仍按对象编号核对。
+        positions = coordinates - set(keys.values())
+        identifiers = object_codes - positions
+        subjects = {c for c in matching if not identifiers or keys[c] in identifiers}
         if not subjects.intersection(cells):
             hint = "请核对同一条记录的对象和答案。"
             if subjects:
@@ -328,15 +345,12 @@ def review_table(
             return TaskValidationIssue(code="table_subject_mismatch", field="direct_quotes", index=index,
                 message="所选原行缺少与问题对应的对象格。" + hint), ""
         answers = set(cells) - matching
-        positions = codes - set(keys.values())
         addressed = {cell for cell, header in fields.items() if cell.casefold() in positions
                      or header.partition(" · ")[0].casefold() in positions}
         if scope:
             if len(required) != len(scope) or required != answers:
                 return TaskValidationIssue(code="table_field_mismatch", field="direct_quotes", index=index,
                     message="所问列与本行数据格不一致。请逐项核对 columns 的表头与 cells 的同列原格。"), ""
-            # 坐标也可能指排除项或其他对象，仅用于区分已选列。
-            addressed.intersection_update(answers)
         elif not addressed.issubset(cells):
             # 没有逐行声明的历史摘录仍须覆盖问题中明示的原格地址。
             return TaskValidationIssue(code="table_field_mismatch", field="direct_quotes", index=index,

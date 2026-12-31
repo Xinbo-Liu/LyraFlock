@@ -266,29 +266,38 @@ def test_only_same_request_success_proves_recovery(same_request: bool) -> None:
 @pytest.mark.parametrize("resume", (False, True))
 async def test_corrected_search_projects_rows_from_the_current_receipt(resume: bool) -> None:
     """检索入参拒绝后纠正，续轮重查同一表格时按当前观察绑定原始行。"""
+    from agent_contracts.knowledge.table_reading import parsed_table_row_reading_v1
+    from agent_contracts.tasks.sources import EvidenceSourceBinding
     from agent_runtime.state import RuntimeLimits
+    from tests.unit.knowledge_base.agent_tools.query_support import _dependency_group, _Query
 
     class Rows(Tool):
         @property
         def definition(self) -> ToolSpec:
             return knowledge_tool_spec("search")
 
-    from agent_contracts.tasks.sources import EvidenceSourceBinding
-    from tests.unit.knowledge_base.agent_tools.query_support import _dependency_group, _Query
-
     async def find_rows(context: TaskToolContext) -> TaskObservation:
         query = _Query(change_before_write=False)
         order = (1, 0) if lookup.calls == 2 else (0, 1)
         group = _dependency_group(query, order)
-        rows = tuple(replace(CITATION, space_ref=group.space_ref, source_ref=e.source_ref,
-            source_version_ref=e.source_version_ref, citation_id=f"r{lookup.calls}_{i}",
-            sheet="清单", row=2, quote=f"A2 · 0071\nB2 · {place}", source_label=f"{place}.xlsx",
-            locator=json.dumps(e.locator.to_object()), content_digest=e.content_digest)
-            for i in order for e, place in [(query.evidence[i], ("东区", "西区")[i])])
+        rows = []
+        views: list[JsonValue] = []
+        for i in order:
+            source, place = query.evidence[i], ("东区", "西区")[i]
+            ref = f"r{lookup.calls}_{i}"
+            reading = parsed_table_row_reading_v1({
+                "sheet": "清单", "row_start": 2, "row_end": 2, "headers": [],
+                "cells": [["A2", "0071", None, "General", False, 1, 1],
+                          ["B2", place, None, "General", False, 1, 1]],
+            })
+            rows.append(replace(CITATION, space_ref=group.space_ref, source_ref=source.source_ref,
+                source_version_ref=source.source_version_ref, citation_id=ref,
+                sheet="清单", row=2, quote=reading.text, source_label=f"{place}.xlsx",
+                locator=json.dumps(source.locator.to_object()), content_digest=source.content_digest))
+            views.append({"citation_id": ref, "row_cells": [list(cell) for cell in reading.cell_text_ranges]})
         return TaskObservation(tool_ref="knowledge.search", status="success", text="已取得以下原文。",
             source_bindings=(EvidenceSourceBinding.from_group(group),),
-            source_refs=tuple(c.source_ref for c in rows), citations=rows, data={"evidence_views": [
-                {"citation_id": c.citation_id, "row_cells": [["A2", 5, 9], ["B2", 15, 17]]} for c in rows]})
+            source_refs=tuple(c.source_ref for c in rows), citations=tuple(rows), data={"evidence_views": views})
 
     def deliver(request: ModelRequest) -> ModelTurn:
         schema = next(json.loads(item.parameters_json) for item in request.tools

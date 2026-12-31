@@ -6,6 +6,7 @@ from dataclasses import replace
 import pytest
 
 from agent_contracts.tasks.models import (
+    ANSWER_CHECKS_MAX,
     AnswerCheck,
     TaskAnswer,
     TaskAnswerDeclaration,
@@ -27,6 +28,24 @@ def declaration(checks: Mapping[str, tuple[int, ...]], *texts: str) -> TaskAnswe
     quotes = tuple(TaskDirectQuote(citation_id=f"C{index}", text=text) for index, text in enumerate(texts, start=1))
     return TaskAnswerDeclaration(citation_ids=tuple(q.citation_id for q in quotes), direct_quotes=quotes,
                                  checks=tuple(AnswerCheck(name=name, quotes=refs) for name, refs in checks.items()))
+
+
+@pytest.mark.anyio
+async def test_preparation_cannot_expand_scope_beyond_one_complete_declaration() -> None:
+    """补答可复核原项目或补满剩余位置，不能使最终清单超过单次声明容量。"""
+    names = tuple(f"项目{n}" for n in range(ANSWER_CHECKS_MAX))
+    goal = ("、".join((*names, "新增项目")),)
+    for name, previous, full in ((names[0], names, False), ("新增项目", names[:-1], False),
+                                 ("新增项目", names, True)):
+        _, issues = await validate_task_answer(declaration({name: ()}), observations=(), is_root=True,
+                                               user_statements=goal, check_scope=previous)
+        assert [issue.code for issue in issues] == (["check_scope_full"] if full else [])
+
+
+def test_one_name_cannot_add_another_line_to_withdrawal_confirmation() -> None:
+    name = "距离\n· 湿度"
+    issue = verify_checks(declaration({name: ()}), (name,), {})
+    assert issue and issue.code == "check_outside_request"
 
 
 @pytest.mark.parametrize("subject", ("北岸大学", "博物馆", "沿海医院", "A-5", "北岸公司"))

@@ -289,20 +289,25 @@ def test_authorization_boundaries_emit_safe_diagnostic_and_preserve_error_chain(
 
 def test_retrieved_row_in_a_new_round_still_requires_the_original_access_revision() -> None:
     """同一原行重排后只使用当前引用，访问修订或知识版本改变不能沿用行级候选。"""
+    from agent_contracts.knowledge.table_reading import parsed_table_row_reading_v1
     from agent_contracts.tasks.models import SourceCitation, TaskObservation
     from app.application.answers.table_evidence import read_rows
 
     query = _Query(change_before_write=False)
     group = _dependency_group(query)
     doc = group.targets[0].material_binding
+    reading = parsed_table_row_reading_v1({
+        "sheet": "发放", "row_start": 3, "row_end": 3, "headers": [],
+        "cells": [["A3", "LA-51", None, "General", False, 1, 1]],
+    })
 
     def lookup(value: KnowledgeDependencyGroupV1, ref: str) -> TaskObservation:
         row = SourceCitation(citation_id=ref, source_ref=doc.source_ref, source_version_ref=doc.source_version_ref,
-            space_ref=group.space_ref, quote="A3 · LA-51", sheet="发放", row=3,
+            space_ref=group.space_ref, quote=reading.text, sheet="发放", row=3,
             locator=json.dumps(query.evidence[0].locator.to_object()), content_digest=query.evidence[0].content_digest)
         return TaskObservation(tool_ref="knowledge.search", status="success", text="已读", observation_ref=ref,
             source_refs=(doc.source_ref,), source_bindings=(EvidenceSourceBinding.from_group(value),), citations=(row,),
-            data={"evidence_views": [{"citation_id": ref, "row_cells": [["A3", 5, 10]]}]})
+            data={"evidence_views": [{"citation_id": ref, "row_cells": [list(c) for c in reading.cell_text_ranges]}]})
 
     prior = lookup(group, "old")
 
