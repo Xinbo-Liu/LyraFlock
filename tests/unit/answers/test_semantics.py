@@ -63,6 +63,11 @@ async def test_estimate_is_not_an_actual_reading_and_sampling_is_not_a_total() -
     answer, issues = await validate_task_answer(_finish(item, "B7"), observations=(item,),
                                                 user_statements=(QUESTION,), is_root=True)
     assert not answer and issues[0].code == "domain_field_mismatch"
+    chosen = selected_cells((TableSelection("C1", ("A7", "C7")),), (item,))
+    missing_location = TaskFinish(answer=quote_body(chosen), citation_ids=("C1",), direct_quotes=chosen)
+    answer, issues = await validate_task_answer(missing_location, observations=(item,), user_statements=(QUESTION,),
+                                                is_root=True)
+    assert not answer and issues[0].code == "domain_field_mismatch" and "位置" in issues[0].message
     sampling = _finish(item, "C7")
     answer, issues = await validate_task_answer(sampling, observations=(item,), is_root=True,
                                                 user_statements=(QUESTION,))

@@ -30,6 +30,8 @@ _NEGATIVE = re.compile(r"(?:不要|排除|不用|无需|不查|不看|不含|取
 _CLAIM = re.compile(r"(?:实际(?:采集|采样)?|完整(?:作业)?|全程(?:作业)?)"
                     r"(?:用时|耗时|时长|用了|花了)?\s*(?:为|是|[:：])?\s*\d")
 _CHOICE = re.compile(r"^(?:请|只|就|选择|我指的?是|按|看|要|算|查|的|用)*(?:采样|采集|全程|完整|全部|从准备到结束)")
+_LOCATION = re.compile(r"(?:存|保存|存放|存储)(?:在|到|于)?(?:哪里|哪儿|何处|哪个站)")
+_POSITION = {"保存位置", "存放位置", "存储位置", "保存地点", "存放地点"}
 _QUESTION = "你指的是采样环节的用时，还是从准备到结束的全部作业用时？"
 _INCOMPLETE = "尚未核实完整作业耗时。"
 _NEAR = "原表可确认采样时长，尚不能据此确定完整作业耗时。"
@@ -196,6 +198,13 @@ async def review_semantics(
                 loaded[scope] = await reader.published(scope)
             rules = tuple(rule for rule in loaded[scope] if _applicable(rule, source)
                           and any(_matches(term, question) for term in [rule.term, *rule.aliases]))
+        # 同行还有用户明确追问的地点时，澄清用时不能顺带丢失已能确认的事实。
+        if _actual_time(question) and _LOCATION.search(question):
+            positions = _POSITION.intersection(labels)
+            if not positions:
+                results.append(SemanticReview(gap="当前原表尚未核实保存位置。"))
+            elif not positions.intersection(chosen):
+                return _wrong("用户还询问了保存位置，请保留同一条记录中的位置原格。")
         results.append(_judge(question, labels, chosen, rules, _personal(personal, question, source.sheet), reply))
     if _actual_time(question) or re.search(r"用了多久|耗时多久|用了多少秒", question):
         for labels, chosen in duration_evidence(observations, set(decision.citation_ids) - rows.keys()):
