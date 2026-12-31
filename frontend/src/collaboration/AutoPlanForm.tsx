@@ -19,7 +19,7 @@ export const planIssues: Record<NonNullable<PlanningResult['reason']>, string> =
   agent_changed: '智能体或权限已变化，请重新选择。', model_changed: '模型配置已更新，请核对所选档位。',
   model_unavailable: '暂时无法调用规划模型，可以手动安排步骤。', planning_unknown: '原调用结果尚不明确，未自动重试。',
   plan_invalid: '模型没有给出可验证的计划，可以改用手动编排。', no_candidates: '没有可用的自动协作智能体。',
-  missing_information: '请补充完成任务所需的信息。', plan_too_large: '规划材料过长，请减少输入。'
+  missing_information: '请补充完成任务所需的信息。', plan_too_large: '候选人或规划材料超出容量。请指定参与者或减少输入后重试。'
 };
 
 export function autoGoal(goal: string, options: AutoOptions): PlanningRequest['goal'] {

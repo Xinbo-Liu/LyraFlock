@@ -39,6 +39,39 @@ async def _respond(content: str) -> ModelTurn:
     return native_assistant_turn(content)
 
 
+def test_large_directory_requires_explicit_participants_before_dispatch(
+    tmp_path: Path, postgres_test_databases: dict[str, PostgresDatabase], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """超过模型能引用的候选数时先缩小范围，重放不派发，明确指定后可正常预览。"""
+    model = isolate_task_dependencies(monkeypatch)
+    with WorkbenchRuntime(tmp_path, postgres_test_databases).start() as client:
+        path = f"/conversations/{client.create()}/collaborations"
+        for i in range(25):
+            agent = "agent_" + uuid4().hex
+            client.post("/agents", operation_id=agent, scope="platform", configuration={
+                "name": f"审校员{i}", "description": f"负责领域{i}的核对", "instructions": "核对简报",
+                "collaboration": "auto",
+            })
+            response = client.http.put(ROOT + "/agents/" + agent, headers=client.headers,
+                                       json={"expected_revision": 1, "action": "publish"})
+            assert response.status_code == 200
+
+        command = _request() | {"participants": [], "goal": "不用审校员1，请核对领域24的简报。"}
+        result = client.post(path + "/plan", **command)
+        assert result["status"] == "manual" and result["reason"] == "plan_too_large"
+        assert client.post(path + "/plan", **command) == result
+        assert model.generate_turn.await_count == 0
+
+        async def answer(request: ModelRequest) -> ModelTurn:
+            assert [c["名称"] for c in json.loads(request.messages[1].content_text)["候选人"]] == ["审校员24"]
+            return await _respond('{"decision":{"steps":[{"agent":1,"goal":"核对简报"}]}}')
+
+        model.generate_turn.side_effect = answer
+        chosen = _request() | {"execute": False, "participants": [{"agent_id": agent, "version": 1}]}
+        assert client.post(path + "/plan", **chosen)["status"] == "planned"
+        assert not client.get(path)["items"] and not client.get("/tasks")["items"]
+
+
 def test_automatic_goal_matches_selected_agents_and_replays_once(
     tmp_path: Path, postgres_test_databases: dict[str, PostgresDatabase], monkeypatch: pytest.MonkeyPatch,
 ) -> None:

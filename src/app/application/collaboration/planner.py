@@ -66,11 +66,8 @@ class AutomaticPlanner:
             candidates.append(Candidate(choice, profile, attachments))
         if any(choice not in [option.choice for option in candidates] for choice in required):
             raise AgentError("collaboration_agent_denied", 403)
-        candidates.sort(key=lambda option: (
-            required.index(option.choice) if option.choice in required else len(required),
-            option.profile.name not in command.goal,
-        ))
-        return candidates[:24]
+        candidates.sort(key=lambda c: required.index(c.choice) if c.choice in required else len(required))
+        return candidates
 
     async def _inputs(self, context: TrustedContext, conversation: str, command: PlanningRequest) -> list[str]:
         """提前验证附件和已完成任务。模型仅看见名称，不读取文件内容或隐式历史。"""
@@ -96,6 +93,9 @@ class AutomaticPlanner:
         """二次授权覆盖模型排队等待。解析或权限失败时不派发任何图内任务。"""
         if not choices:
             return PlanningResult(status="manual", reason="no_candidates")
+        # 规划工具只能引用前 24 个序号。先让用户缩小范围，避免按姓名命中或目录顺序丢掉可用专长。
+        if len(choices) > 24:
+            return PlanningResult(status="manual", reason="plan_too_large")
         sent = False
 
         async def register(call: ExternalCallDispatch) -> None:
