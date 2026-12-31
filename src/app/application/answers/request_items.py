@@ -29,6 +29,8 @@ _ACTION = re.compile(r"^(?:请问|请|再|并|同时|还要|另外|也|分别|�
 _ONLY = re.compile(r"^(?:请)?(?P<only>只要|只需|仅需)")
 _QUESTION = re.compile(r"(?:具体|分别|各)?(?:是|为|有)?(?:多少.{0,6}|什么|谁|哪[位个里天]"
                        r"|几[年月日时层人件米]|如何|怎样|呢)$")
+# 去掉疑问词后仍以动态助词或介词收尾的是动作短语，不能直接当成表头或字面字段。
+_PREDICATE = re.compile(r"(?:了|着|过|在|于|到|给|往|需要)$")
 _REMOVE = re.compile(r"^(?:请|并|先)?(?:撤回|撤销|取消|去掉|删除|排除|忽略|不再|不要|不用|无需|不必|不含|别)")
 _OPTION = re.compile(r"(?:是?可选项?|选填|不强制|非必需|可(?:以)?(?:作为|当作|作)?补充|有空再[查列]|可不[查列])$")
 _IF = re.compile(r"^(?:如(?:果)?|若)?(?P<scope>(?:指定|该|本|这张)?(?:表格?|附件|文件|材料|资料|原文)[中里内]?)?"
@@ -108,7 +110,9 @@ def requested_items(statements: tuple[str, ...]) -> tuple[RequestItem, ...]:
                     listed = not clause or clause in {"以下", "以下各项", "如下"}
                 question = _QUESTION.search(clause)
                 if question:
-                    clause = clause[:question.start()]
+                    clause = clause[:question.start()].strip()
+                    if question[0].startswith(("多少", "什么", "谁", "哪", "几")) and _PREDICATE.search(clause):
+                        continue
                 elif (not action and kind == "required"
                       and not (listed and numbered or "？" in punctuation or "?" in punctuation)):
                     continue

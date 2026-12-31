@@ -243,6 +243,11 @@ async def test_original_columns_survive_paraphrases_without_lifting_actual_const
                 finish, observations=observed, user_statements=(question,), is_root=True)
             assert result and not issues and result.partial_reason is None
             assert result.direct_quotes == excerpts and any("选列" in note for note in result.limitations)
+        if "B7" not in selection:
+            result, issues = await validate_task_answer(finish, observations=observed,
+                user_statements=("YS-51 实际采集用了多少秒，存在哪里？",), is_root=True)
+            assert result and not issues and result.partial_reason is None
+            assert result.direct_quotes == excerpts and all("尚未核实" not in note for note in result.limitations)
         for question, code in (("YS-51 的采样时长多少米？", "unit"), ("YS-51 的预计时长", "field")):
             if code == "field" and "B7" in selection:
                 continue

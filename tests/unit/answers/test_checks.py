@@ -19,6 +19,7 @@ from agent_contracts.tasks.outputs import markdown_output
 from app.application.answers.checks import checked_answer, verify_checks
 from app.application.answers.evidence import AnswerEvidence
 from app.application.answers.policy import AnswerPolicy
+from app.application.answers.request_items import requested_items
 from app.application.tasks.answer_validation import validate_task_answer
 from tests.unit.tasks.support import CITATION
 
@@ -27,6 +28,15 @@ def declaration(checks: Mapping[str, tuple[int, ...]], *texts: str) -> TaskAnswe
     quotes = tuple(TaskDirectQuote(citation_id=f"C{index}", text=text) for index, text in enumerate(texts, start=1))
     return TaskAnswerDeclaration(citation_ids=tuple(q.citation_id for q in quotes), direct_quotes=quotes,
                                  checks=tuple(AnswerCheck(name=name, quotes=refs) for name, refs in checks.items()))
+
+
+@pytest.mark.parametrize("question", [
+    "YS-51 实际采集用了多少秒，存在哪里？", "上个月支出了多少元，转给谁？", "旅客去了哪里，买过什么？",
+])
+def test_action_questions_do_not_invent_literal_field_names(question: str) -> None:
+    assert not requested_items((question,))
+    fields = requested_items((question + "北岸大学的距离是多少米？湿度呢？",))
+    assert [item.name for item in fields] == ["北岸大学的距离", "湿度"]
 
 
 @pytest.mark.parametrize("subject", ("北岸大学", "博物馆", "沿海医院", "A-5", "北岸公司"))
