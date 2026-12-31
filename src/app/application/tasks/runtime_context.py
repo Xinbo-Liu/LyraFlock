@@ -226,8 +226,8 @@ def _preparation_guidance(
     elif parameters.tables:
         guidance.append("按表格作答用 task.prepare_answer 的 rows 声明 citation_id 和 cells。"
                         "按对象分别核对所问字段、比较范围和排除项。cells 只选同一行内能确认对象、限定条件"
-                        "和所问结果的单元格地址，不列出用户排除的值。不附正文。缺少依据时补读或说明限制，"
-                        "口径不明时请用户确认。")
+                        "和所问结果的数据格地址。表头由系统按列回读，不填表头地址，不列出用户排除的值。"
+                        "不附正文。缺少依据时补读或说明限制，口径不明时请用户确认。")
     elif no_evidence:
         guidance.append("信息充分时调用 task.prepare_answer 确认交付。可同次写完整正文并设 body_complete=true，"
                         "也可提交空对象后写正文。仍需补答则只追问。")
