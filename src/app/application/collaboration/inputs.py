@@ -25,7 +25,7 @@ _DOCUMENTS = TypeAdapter(tuple[DocumentReference, ...])
 
 
 async def check_source(tasks: TaskService, owner: TaskOwner, conversation: str, version: ResultVersion) -> TaskRun:
-    """同账号跨会话、未完成、过时、撤权和不存在的结果均拒绝作为输入。"""
+    """只允许从当前会话采用已授权的完成版本，拒绝缺少必需输入的历史成果。"""
     try:
         run = await tasks.get(owner, version.task_ref)
     except (TaskAuthorizationDenied, TaskConflict, TaskNotFound) as exc:
@@ -33,6 +33,8 @@ async def check_source(tasks: TaskService, owner: TaskOwner, conversation: str, 
     if (run.conversation_id != conversation or run.state != TaskState.COMPLETED
             or run.round.number != version.round_number or run.revision != version.revision):
         raise AgentError("collaboration_input_changed")
+    if (receipt := run.receipt) and receipt.required_missing:
+        raise AgentError("collaboration_input_unavailable", 403)
     return run
 
 
@@ -75,7 +77,7 @@ async def collect_inputs(
         run = await check_source(tasks, owner, context.conversation_id, version)
         lineage[version.task_ref] = version
         if (receipt := run.receipt) is not None:
-            for label in receipt.omissions:
+            for label in receipt.summary().omissions:
                 missing[label] = None
             for earlier in receipt.lineage:
                 if earlier.task_ref in lineage and lineage[earlier.task_ref] != earlier:

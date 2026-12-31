@@ -37,7 +37,7 @@ class CollaborationService:
     def __init__(self, scheduler: CollaborationScheduler, repository: GroupRepository,
                  access: CollaborationAccess, planner: AutomaticPlanner, *,
                  queries: AsyncConversationQueryPort, mode: CollaborationMode) -> None:
-        """受理和重算只依赖授权、规划、存储及调度唤醒。"""
+        """通过查询端口读取草稿的会话范围，受理和重算由独立的授权与调度入口处理。"""
         self.mode = mode
         self._scheduler = scheduler
         self._planner = planner

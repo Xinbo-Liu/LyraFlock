@@ -619,7 +619,7 @@ async def _reuse_document() -> None:
 @pytest.mark.anyio
 @pytest.mark.parametrize("decision", (
     "draft", "request_tools", "forged", "history", "manual", "delivery", "adopt", "file", "partial", "upstream_file",
-    "auto_text", "auto_selected", "auto_research",
+    "auto_text", "auto_selected", "auto_research", "inherited_gap",
 ))
 async def test_collaboration_can_ask_or_answer_on_first_turn(decision: str) -> None:
     """协作分支首轮即可提问或交付，仍按阶段限制文件，拒绝没有读取依据的引用。"""
@@ -633,7 +633,7 @@ async def test_collaboration_can_ask_or_answer_on_first_turn(decision: str) -> N
     else:
         model = ScriptModel(native_assistant_turn(content))
     runner, store, _, _, run = await setup_run(model)
-    upstream = decision in {"adopt", "file", "partial", "upstream_file"}
+    upstream = decision in {"adopt", "file", "partial", "inherited_gap", "upstream_file"}
     stage = "delivery" if upstream else decision if decision in ("manual", "delivery") else "intermediate"
     branch: dict[str, JsonValue] = {"group_ref": "group_" + "a" * 32, "key": "draft", "attempt": 1, "stage": stage}
     if stage != "manual":
@@ -658,8 +658,10 @@ async def test_collaboration_can_ask_or_answer_on_first_turn(decision: str) -> N
         assert isinstance(receipt, dict)
         receipt["adopted"] = [{**version, "digest": "a" * 64}]
         prior: dict[str, JsonValue] = {"role": "assistant", "text": "领取地点是星光厅。"}
-        if decision == "partial":
+        if decision in {"partial", "inherited_gap"}:
             receipt["omissions"] = ["缺失前置稿"]
+            if decision == "partial":
+                branch["required_missing"] = False
         if decision == "upstream_file":
             prior["documents"] = []
         metadata["history"] = [prior]
@@ -673,7 +675,7 @@ async def test_collaboration_can_ask_or_answer_on_first_turn(decision: str) -> N
     assert any(t.tool_ref == "task.ask_user" for t in first.tools)
     # 自动分工的每一步均需用户给出的原始条件，缺失依赖时不能扩大可见范围。
     objectives = [m for m in first.messages if "周六开始领取" in m.content_text]
-    assert len(objectives) == int(stage != "manual" and decision != "partial")
+    assert len(objectives) == int(stage != "manual" and decision not in {"partial", "inherited_gap"})
     if objectives:
         assert first.messages.index(objectives[0]) < next(
             i for i, m in enumerate(first.messages) if "到星光厅领取入场券" in m.content_text
@@ -689,5 +691,9 @@ async def test_collaboration_can_ask_or_answer_on_first_turn(decision: str) -> N
         assert any(t.tool_ref == "task.ask_user" for t in model.requests[-1].tools)
         assert result.state == TaskState.WAITING_INPUT and result.question == question and not result.result
     else:
-        assert result.state == TaskState.COMPLETED and result.result
+        if decision == "inherited_gap":
+            assert result.state == TaskState.FAILED and result.result
+            assert result.result.partial_reason == "evidence_incomplete"
+        else:
+            assert result.state == TaskState.COMPLETED and result.result
         assert result.result.text == content and not result.result.citations

@@ -173,6 +173,9 @@ def test_legacy_branch_without_gaps_and_dispatch_replay() -> None:
     legacy = CollaborationMessage.model_validate(raw)
     branch = BranchExecution.from_receipt(BranchReceipt(branch=legacy.branch, adopted=[], lineage=[]))
     assert branch and not branch.required_missing
+    inherited = BranchReceipt(branch=legacy.branch, adopted=[], lineage=[], omissions=["步骤 1 · 场地"])
+    restricted = BranchExecution.from_receipt(inherited)
+    assert restricted and restricted.required_missing and restricted.missing == tuple(inherited.omissions)
     assert message_idempotency_request_hash(legacy) == message_idempotency_request_hash(request)
 
 
@@ -203,7 +206,7 @@ async def test_draft_requires_current_conversation_and_published_history() -> No
     tasks = AsyncMock()
     tasks.get.return_value = SimpleNamespace(
         conversation_id=record.view.conversation_id, state=TaskState.COMPLETED,
-        round=SimpleNamespace(number=1), revision=5, updated_at=now,
+        round=SimpleNamespace(number=1), revision=5, updated_at=now, receipt=None,
         result=SimpleNamespace(text="已核对。", partial_reason=None),
     )
     access = CollaborationAccess(conversations, tasks, Mock(runtime=None))
@@ -221,6 +224,15 @@ async def test_draft_requires_current_conversation_and_published_history() -> No
     tasks.history_entry.return_value = TaskHistoryEntry("已核对。", (), now)
     detail = await service.get(context, record.view.conversation_id, record.view.group_ref)
     assert detail.drafts[0].sources == {"other": "已核对。"}
+
+    # 历史任务可能已完成，但缺项没有必需性记录，不能成为其他组的完整依据。
+    previous = BranchAddress(group_ref="group_" + "d" * 32, key="before", attempt=1)
+    tasks.get.return_value.receipt = BranchReceipt(
+        branch=previous, adopted=[], lineage=[], omissions=["步骤 1 · 场地"],
+    )
+    assert not (await service.get(context, record.view.conversation_id, record.view.group_ref)).drafts
+    previous.required_missing = False
+    assert (await service.get(context, record.view.conversation_id, record.view.group_ref)).drafts
 
 
 @pytest.mark.parametrize("reason", ["membership_revoked", "grant_expired", "dependency_unavailable"])

@@ -1,4 +1,4 @@
-"""协作图纯状态转换。分支只在其直接输入可用或明确允许缺项时就绪。"""
+"""协作图纯状态转换。所有上游步骤完成或获准跳过后，分支才可就绪。"""
 
 from app.application.agents.directory import AgentError
 from app.application.collaboration.models import GroupRecord

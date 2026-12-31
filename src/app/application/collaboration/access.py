@@ -37,7 +37,7 @@ class CollaborationAccess:
 
     async def validate_step(self, context: TrustedContext, conversation: str,
                             mode: str, step: CollaborationStep) -> AgentIdentity:
-        """组记录只保存校验后的角色身份，不保存策略或凭据。"""
+        """仅返回已核验的角色身份，读取草稿时重新解析角色策略。"""
         return (await self._step_policy(context, conversation, mode, step)).identity
 
     async def _step_policy(self, context: TrustedContext, conversation: str,
