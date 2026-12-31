@@ -200,12 +200,15 @@ def attachment_disclosures(
     # 文件名只用于展示，重名不影响按选件生成回执。
     unread = set(attachment_refs) if document else set()
     for (reference, digest), coverage in grouped.items():
-        unread.discard(reference)
         for observation in coverage.observations:
             citations = [item for item in observation.citations if item.source_ref == reference
                          and item.source_version_ref == digest]
-            if any(item.citation_id in adopted for item in citations) or observation.tool_ref == "attachment.read":
+            cited = any(item.citation_id in adopted for item in citations)
+            if cited or observation.tool_ref == "attachment.read":
                 required[reference] = None
+                # 多件绑定表明关联范围，不能仅凭范围认定每个原件都已读取。
+                if cited or len(observation.source_bindings) == 1:
+                    unread.discard(reference)
             if citations and citations[0].source_label:
                 labels.setdefault(reference, f"“{citations[0].source_label}”")
     for observation in observations:
@@ -215,6 +218,11 @@ def attachment_disclosures(
             unread.discard(observed_ref)
             if isinstance(name := observation.data.get("filename"), str):
                 labels.setdefault(observed_ref, f"“{name}”")
+    if document and len(attachment_refs) > 1:
+        # 无显示标签或重名时，按原始选择顺序区分，避免最终的文案去重合并了不同附件。
+        selected_labels = {labels.get(reference) for reference in attachment_refs}
+        if None in selected_labels or len(selected_labels) != len(attachment_refs):
+            labels.update((ref, f"本轮附件 {index}") for index, ref in enumerate(attachment_refs, 1))
     disclosures: list[str] = []
     explained: set[str] = set()
     successful: dict[tuple[str, str], list[TaskObservation]] = {}
@@ -277,7 +285,7 @@ def attachment_disclosures(
             unknown_failure = True
     disclosures.reverse()
     for (reference, digest), file in grouped.items():
-        if reference not in required:
+        if reference not in required or reference in unread:
             continue
         citations = [citation for item in file.observations for citation in item.citations
                      if citation.citation_id in adopted and citation.source_ref == reference

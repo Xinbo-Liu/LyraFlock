@@ -2,6 +2,7 @@
 
 import re
 from datetime import date
+from heapq import merge
 
 from agent_contracts.tasks.models import TaskValidationIssue
 from app.schemas.collaboration import BranchSummary
@@ -25,25 +26,33 @@ def calendar_issue(text: str, *, quoted: tuple[tuple[int, int], ...] = ()) -> Ta
     for line_no, line in enumerate(text.splitlines(keepends=True), 1):
         start = offset
         offset += len(line)
-        for pattern in (_FORWARD, _BACKWARD):
-            for pair in pattern.finditer(line):
-                if any(left <= start + pair.start() and start + pair.end() <= right for left, right in quoted):
+        # 只有同时横跨前后两组的配对才是并列日程中的串项。单独追加的断言仍须核对。
+        end = 0
+        pairs = merge(_FORWARD.finditer(line), _BACKWARD.finditer(line), key=lambda item: item.start())
+        following = next(pairs, None)
+        while following is not None:
+            pair = following
+            following = next(pairs, None)
+            if pair.start() < end and following is not None and following.start() < pair.end():
+                continue
+            end = pair.end()
+            if any(left <= start + pair.start() and start + end <= right for left, right in quoted):
+                continue
+            if line[:pair.start("y")].rstrip().rstrip("：:").rstrip().endswith(("农历", "阴历")):
+                continue
+            try:
+                given = date(int(pair["y"]), int(pair["m"]), int(pair["d"]))
+            except ValueError:
+                correct = "该日期不存在。"
+            else:
+                label = "一二三四五六日"[given.weekday()]
+                if label == pair["w"].replace("天", "日"):
                     continue
-                if line[:pair.start("y")].rstrip().rstrip("：:").rstrip().endswith(("农历", "阴历")):
-                    continue
-                try:
-                    given = date(int(pair["y"]), int(pair["m"]), int(pair["d"]))
-                except ValueError:
-                    correct = "该日期不存在。"
-                else:
-                    label = "一二三四五六日"[given.weekday()]
-                    if label == pair["w"].replace("天", "日"):
-                        continue
-                    correct = f"{given.isoformat()} 是星期{label}。"
-                return TaskValidationIssue(
-                    code="calendar_mismatch", field="answer", line_number=line_no,
-                    message=correct + "请核对日期。引用错误原文请绑定逐字引文，或直接更正。相对日期可保留原说法。",
-                )
+                correct = f"{given.isoformat()} 是星期{label}。"
+            return TaskValidationIssue(
+                code="calendar_mismatch", field="answer", line_number=line_no,
+                message=correct + "请核对日期。引用错误原文请绑定逐字引文，或直接更正。相对日期可保留原说法。",
+            )
     return None
 
 
