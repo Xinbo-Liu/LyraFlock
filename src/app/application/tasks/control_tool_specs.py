@@ -133,7 +133,7 @@ def control_tool[T](reference: str, description: str, adapter: TypeAdapter[T]) -
         if name in schema.get("$defs", {}):
             schema["$defs"][name]["additionalProperties"] = False
     if reference == "task.prepare_answer":
-        # 旧调用仍可解码，新的表格选择须在本轮同时提交所问范围。
+        # 历史回执允许缺省列声明。模型提交选格时必须给出至少一个所问列。
         row = schema["$defs"]["TableSelection"]
         row["properties"]["columns"].pop("default", None)
         row["properties"]["columns"]["minItems"] = 1

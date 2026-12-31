@@ -351,6 +351,15 @@ class RuntimeAnswers:
             return self.reject(job, call.tool_ref, {}, category="answer_declaration",
                                 issues=[{"code": "visual_selection_only", "field": "citation_ids"}],
                                 message="采用图像条目时由系统按引用和定位生成正文，请勿另附文字。")
+        if preparation.rows and (not previous or not previous.direct_quotes
+                                 or set(previous.citation_ids) != set(decision.citation_ids)):
+            # 部分摘录只能证明原格属实。采用范围交由智能体根据完整原行和原问再核对一次。
+            rows = read_rows(observations)
+            if any(row.values.keys() - set(item.cells) for item in preparation.rows
+                   if (row := rows.get(item.citation_id))):
+                return ToolResult("选格与原行一致，尚未交付。请从用户原问重新逐项核对每个对象、比较项、排除项"
+                                  "和计量口径，再与整行表头及已选格对照。遗漏、多选或错选时请纠正。"
+                                  "确认后用 task.prepare_answer 重新提交完整 rows，不附正文。口径不明时请追问。")
         if uses_check_layout(decision) or preparation.rows or preparation.quotes_only or picture:
             return ToolResult("依据已登记，进入交付核验。",
                               response_context_json=ANSWER_DECLARATION.dump_json(decision).decode())
@@ -606,6 +615,10 @@ class RuntimeAnswers:
         root = job.parent_ref is None
         reusable = (self._last_preparation(job)
                     if job.response_context_json is None else None)
+        if reusable and reusable.direct_quotes and read_rows(observations).keys() & set(reusable.citation_ids):
+            return self.reject(job, "assistant.text", {}, category="completion_protocol",
+                               issues=[{"code": "table_review_required", "field": "answer"}],
+                               message="选格尚待复核。请用 task.prepare_answer 重新提交完整 rows，或向用户追问。")
         # 普通消息的自动排版只属于原工具响应；文档改稿保留已核声明，包括逐项依据。
         if reusable and uses_check_layout(reusable):
             reusable = replace(reusable, checks=())

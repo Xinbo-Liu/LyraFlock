@@ -242,7 +242,7 @@ def _field_selection(
     fields: dict[str, str], answers: set[str], values: dict[str, str], matching: set[str],
     question: str, addressed: set[str],
 ) -> tuple[set[str], str]:
-    """只在已选列中核对量纲和原行歧义。表头出现在问题中不代表该列必选。"""
+    """根据整行识别同名、同值的候选列，返回已选列中需要核对量纲的地址。"""
     if not answers:
         return set(), "当前只能核对对象，尚未定位答复字段。请确认要查的列。"
     labels: dict[str, set[str]] = defaultdict(set)
@@ -312,7 +312,7 @@ def review_table(
                 or row.quotes(TableSelection(ref, cells)) != quotes):
             return TaskValidationIssue(code="table_record_required", field="direct_quotes", index=index,
                 message="请按原行选取对象格和数据格。每个地址须属于对应 citation_id，不可把不同记录拼在一起。"), ""
-        # 先按本行参照投影所问列。问句也可能含待确认的原值，不能再把该格当作对象或筛选条件。
+        # 用户可能在核对已知数值。声明为读数的格子不能同时充当对象标识。
         fields = {addr: row.headers.get(pos[1], "") for addr in row.values if (pos := xlsx_cell_origin_v1(addr))}
         scope = selections[index].columns if selections else ()
         projected = {header.partition(" · ")[0] or cell: cell for cell, header in fields.items()}
@@ -335,10 +335,10 @@ def review_table(
             if len(required) != len(scope) or required != answers:
                 return TaskValidationIssue(code="table_field_mismatch", field="direct_quotes", index=index,
                     message="所问列与本行数据格不一致。请逐项核对 columns 的表头与 cells 的同列原格。"), ""
-            # 坐标也可能属于排除项或其他对象，只为已选列消歧，无法独立判断智能体是否漏报语义需求。
+            # 坐标也可能指排除项或其他对象，仅用于区分已选列。
             addressed.intersection_update(answers)
         elif not addressed.issubset(cells):
-            # 旧回执没有逐行范围，继续核对原来必须覆盖的真实坐标。
+            # 没有逐行声明的历史摘录仍须覆盖问题中明示的原格地址。
             return TaskValidationIssue(code="table_field_mismatch", field="direct_quotes", index=index,
                 message="所选记录未覆盖问题明示的地址。请核对本行数据格和同列参照的位置。"), ""
         targets, uncertainty = _field_selection(fields, answers, keys, matching, question, addressed)
