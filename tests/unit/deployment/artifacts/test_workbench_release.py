@@ -105,6 +105,10 @@ def test_freeze_verifies_original_outputs_and_excludes_private_data(tmp_path: Pa
                for service in services.values())
     services["web"]["ports"] = [{"host_ip": "127.0.0.1", "published": "8443", "target": 8443}]
     release.check_compose(compose, manifest)
+    services["web"]["security_opt"] = ["no-new-privileges=false"]
+    with pytest.raises(ValueError, match="web"):
+        release.check_compose(compose, manifest)
+    services["web"]["security_opt"] = ["no-new-privileges=true"]
     services["maintenance"]["privileged"] = True
     with pytest.raises(ValueError, match="maintenance"):
         release.check_compose(compose, manifest)

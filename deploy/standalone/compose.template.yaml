@@ -6,7 +6,7 @@ x-install: &install
   read_only: true
   cap_drop: [ALL]
   cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
-  security_opt: ["no-new-privileges:true"]
+  security_opt: ["no-new-privileges=true"]
   tmpfs: ["/tmp:mode=1777,size=32m"]
   environment:
     LYFK_PORT: "${LYFK_PORT:-8443}"
@@ -51,7 +51,7 @@ services:
     networks: [data]
     cap_drop: [ALL]
     cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE, FOWNER, KILL]
-    security_opt: ["no-new-privileges:true"]
+    security_opt: ["no-new-privileges=true"]
     shm_size: 128m
     mem_limit: 1g
     cpus: 1.0
@@ -86,7 +86,7 @@ services:
     user: "10001:10001"
     read_only: true
     cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    security_opt: ["no-new-privileges=true"]
     tmpfs: ["/tmp:mode=1777,size=64m", "/run/secrets:uid=10001,gid=10001,mode=0700,size=1m"]
     volumes:
       - *state

@@ -191,6 +191,7 @@ def check_compose(config: dict[str, Any], manifest: dict[str, Any]) -> None:
     for service, role in roles.items():
         spec = services[service]
         if (spec.get("image") != images[role]["reference"] or spec.get("pull_policy") != "missing"
+                or spec.get("security_opt") != ["no-new-privileges=true"]
                 or "build" in spec or spec.get("privileged") or not spec.get("read_only")
                 or "ALL" not in spec.get("cap_drop", []) or (service != "web" and spec.get("ports"))
                 or any(mount["type"] != "volume" for mount in spec.get("volumes", []))):
