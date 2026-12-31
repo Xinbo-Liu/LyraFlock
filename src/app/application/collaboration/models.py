@@ -46,16 +46,22 @@ class GroupRecord(StrictSchema):
         return (node.state == "failed" and node.reason == "evidence_incomplete"
                 and self.requires_missing(node.missing) and self.is_delivery(node.key))
 
-    def missing_inputs(self, key: str) -> set[str]:
-        """追溯中断的依赖，不把正在执行或等待补答的节点当作已确定的缺项。"""
-        missing = set(self.node(key).missing)
+    def ancestors(self, key: str) -> set[str]:
+        """按受理的无环计划追溯所有前驱。跳过尚无回执的中间步骤也保留其依赖。"""
+        keys: set[str] = set()
         for parent in self.step(key).needs:
+            keys.add(parent)
+            keys.update(self.ancestors(parent))
+        return keys
+
+    def missing_inputs(self, key: str) -> set[str]:
+        """合并本次回执与已确定的缺项，等待执行或补答不代表缺失。"""
+        missing = set(self.node(key).missing)
+        for parent in self.ancestors(key):
             node = self.node(parent)
-            if node.state == "blocked":
-                missing.update(self.missing_inputs(parent))
+            missing.update(node.missing)
             if node.state in {"failed", "cancelled", "skipped"}:
                 missing.add(parent)
-            missing.update(node.missing)
         return missing
 
     def branch(self, key: str) -> BranchAddress:

@@ -13,9 +13,10 @@ from app.application.agents.directory import AgentError
 from app.application.collaboration.access import CollaborationAccess
 from app.application.collaboration.execution import BranchExecution, permits_document
 from app.application.collaboration.models import GroupRecord
-from app.application.collaboration.scheduler import CollaborationScheduler
+from app.application.collaboration.scheduler import CollaborationScheduler, message
 from app.application.collaboration.service import CollaborationService
 from app.application.collaboration.state import control, evaluate, next_delay
+from app.application.conversation.idempotency import message_idempotency_request_hash
 from app.application.storage_errors import StorageCommitOutcomeUnknown
 from app.application.tasks.errors import TaskDependencyUnavailable
 from app.application.tasks.history import TaskHistoryEntry
@@ -29,7 +30,7 @@ from app.schemas.collaboration import (
     CollaborationView,
     Interruption,
 )
-from app.schemas.collaboration_message import BranchAddress, BranchReceipt, BranchStage
+from app.schemas.collaboration_message import BranchAddress, BranchReceipt, BranchStage, CollaborationMessage
 from app.schemas.conversation import WorkbenchMessageCreate
 from tests.identity_access_test_support import build_test_workbench_context
 
@@ -67,9 +68,9 @@ def test_auto_limit_and_no_http_dispatch() -> None:
         WorkbenchMessageCreate.model_validate({"message_text": "提交", "branch": {}, "claim_ref": "fake"})
 
 
-def _group(required: bool = True) -> GroupRecord:
+def _group(required: bool = True, *, steps: list[dict[str, Any]] | None = None) -> GroupRecord:
     """只测试纯转换，数据库委托不参与本测试。"""
-    plan = CollaborationPlan.model_validate({"goal": "汇总", "steps": [
+    plan = CollaborationPlan.model_validate({"goal": "汇总", "steps": steps or [
         step("draft", required=required), step("other"), step("end", "other", "draft"),
     ]})
     now = datetime.now(UTC)
@@ -118,6 +119,30 @@ def test_required_input_blocks_only_dependent_branch() -> None:
     assert record.branch("end").required_missing
 
 
+def test_skipping_an_unstarted_optional_step_preserves_required_ancestors() -> None:
+    """停止尚未受理的中间步骤，不能替代对上游失败的决定，也不能放开末步交付。"""
+    record = _group(steps=[
+        step("sign"), step("prepare", "sign", required=False), step("enrol"), step("end", "prepare", "enrol"),
+    ])
+    enrol = record.node("enrol")
+    enrol.state, enrol.task_ref, enrol.round_number, enrol.task_revision = "completed", "task_enrol", 1, 2
+    record.node("sign").state = "failed"
+    evaluate(record)
+    assert record.node("prepare").state == "blocked"
+    control(record, CollaborationControl(action="stop_step", step_key="prepare", expected_revision=1))
+    control(record, CollaborationControl(action="skip", step_key="prepare", expected_revision=1, confirm_partial=True))
+    assert record.node("end").state == "blocked"
+    assert record.missing_inputs("end") == {"prepare", "sign"}
+    control(record, CollaborationControl(action="skip", step_key="sign", expected_revision=1, confirm_partial=True))
+    assert record.node("end").state == "ready"
+    branch = record.branch("end")
+    assert branch.required_missing and branch.missing == ["prepare", "sign"]
+    assert [item.task_ref for item in branch.sources] == ["task_enrol"]
+    control(record, CollaborationControl(action="retry", step_key="sign", expected_revision=1))
+    assert record.node("enrol") is enrol and record.node("sign").state == "ready"
+    assert record.node("end").state == "pending" and not record.missing_inputs("end")
+
+
 @pytest.mark.parametrize("required", [False, True])
 def test_inherited_missing_uses_original_step_identity(required: bool) -> None:
     """同名角色经中间步骤传递缺项，能否交付取决于缺失步骤原有的必需标志。"""
@@ -132,10 +157,23 @@ def test_inherited_missing_uses_original_step_identity(required: bool) -> None:
     assert branch.missing == ["draft"] and branch.required_missing == required
     receipt = BranchReceipt(branch=branch, adopted=[], lineage=[])
     saved = receipt.model_dump(mode="json")
-    if not required:
-        assert "required_missing" not in saved["branch"]
     restored = BranchExecution.from_receipt(BranchReceipt.model_validate(saved))
     assert restored and restored.required_missing == required
+    del saved["branch"]["required_missing"]
+    legacy = BranchExecution.from_receipt(BranchReceipt.model_validate(saved))
+    assert legacy and legacy.required_missing
+
+
+def test_legacy_branch_without_gaps_and_dispatch_replay() -> None:
+    """旧回执无缺项时仍可交付。仅新增由计划推导的标记不能改变同一请求的重放身份。"""
+    record = _group()
+    request = message(record, record.step("draft"), "lease_test")
+    raw = request.model_dump(mode="json")
+    del raw["branch"]["required_missing"]
+    legacy = CollaborationMessage.model_validate(raw)
+    branch = BranchExecution.from_receipt(BranchReceipt(branch=legacy.branch, adopted=[], lineage=[]))
+    assert branch and not branch.required_missing
+    assert message_idempotency_request_hash(legacy) == message_idempotency_request_hash(request)
 
 
 def test_optional_failure_skips_but_revocation_does_not() -> None:

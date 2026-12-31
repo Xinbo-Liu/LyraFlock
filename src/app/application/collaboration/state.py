@@ -113,7 +113,7 @@ def evaluate(record: GroupRecord) -> None:
             for node in view.nodes:
                 if node.state not in {"ready", "pending", "blocked"}:
                     continue
-                parents = [record.node(key) for key in record.step(node.key).needs]
+                parents = [record.node(key) for key in record.ancestors(node.key)]
                 if all(item.state in {"completed", "skipped"} for item in parents):
                     node.state = "ready"
                     if node.reason == "dependency_blocked":

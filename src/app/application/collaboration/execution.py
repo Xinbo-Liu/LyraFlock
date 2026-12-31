@@ -34,8 +34,10 @@ class BranchExecution:
         if receipt is None:
             return None
         branch = receipt.branch
+        # 旧回执没有必需性标记。仅在原分支确有缺项且无法证明均为可选时限制交付。
+        required = branch.required_missing if branch.required_missing is not None else bool(branch.missing)
         return cls(branch.stage, branch.objective, tuple(receipt.omissions or branch.missing), receipt.summary(),
-                   branch.required_missing)
+                   required)
 
     def limited(self, config: RuntimeConfiguration) -> RuntimeConfiguration:
         """在宿主和智能体已有上限内，进一步限制本分支当前轮次的模型、工具及委派次数。
