@@ -38,7 +38,7 @@ verify_signature
 check_tag
 if [[ "$draft" == true ]]; then
     prerelease=false
-    if [[ "$tag" == *-* ]]; then prerelease=true; fi
+    if [[ "$tag" =~ b[1-9][0-9]*$ ]]; then prerelease=true; fi
     gh api -X PATCH "$endpoint/$id" -F draft=false -F prerelease="$prerelease" -f make_latest=false >/dev/null
 fi
 gh api "$endpoint/tags/$tag" | jq -e --argjson id "$id" '.id == $id and .draft == false'

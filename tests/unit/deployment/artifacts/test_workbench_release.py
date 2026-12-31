@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
+from scripts.assets.planning import selected_modules
 from scripts.common.repository_layout import REPOSITORY_ROOT
 from scripts.release import workbench_release as release
 from scripts.release.workbench_compose_images import render_compose
@@ -107,6 +109,24 @@ def test_public_compose_rejects_mutable_or_wrong_repository(reference: str) -> N
         render_compose(REPOSITORY_ROOT, {"workbench": reference}, public=True)
 
 
+def test_frontend_release_prepares_the_backend_before_openapi_validation() -> None:
+    """同一组锁定资产必须同时覆盖前端、OpenAPI 和仓库供应链校验。"""
+    script = (REPOSITORY_ROOT / "scripts/release/workbench_ci.sh").read_text(encoding="utf-8")
+    selection = script.split("local frontend=(", 1)[1].split(")", 1)[0]
+    modules = selected_modules(REPOSITORY_ROOT, re.findall(r"--module ([^ ]+)", selection), "linux/amd64")
+    assert {"backend/development", "frontend/workbench", "toolchain/python", "toolchain/uv",
+            "toolchain/uv-build", "toolchain/node", "toolchain/npm", "toolchain/powershell"} <= set(modules)
+    assert 'prepare --asset-root "$assets" "${frontend[@]}" --module backend/build --module toolchain/buildx' in script
+    assert 'exec --asset-root "$assets" "${frontend[@]}" -- pwsh' in script
+    assert '--source-group "backend/system-packages=$run/alpine" --allow-download' in script
+    assert "PythonPath = $env:UV_PYTHON" in script and 'Groups = @("dev")' in script
+    assert "scripts/common/backend_dependencies.ps1" in script
+    assert ".venv/bin/python -B -m scripts.release.workbench_compose_images" in script
+    assert (script.index("Initialize-BackendDependencies") < script.index("scripts.release.supply_chain")
+            < script.index('"npm", "ci", "--offline"') < script.index('"npm", "run", "build"')
+            < script.index("-m scripts.release.workbench_compose_images"))
+
+
 def test_publication_has_distinct_permissions_and_no_rebuild() -> None:
     """下载、仓库写入、签名与正式公开分别在不同权限的托管任务中完成。"""
     workflow: dict[str, Any] = yaml.safe_load(
@@ -129,3 +149,4 @@ def test_publication_has_distinct_permissions_and_no_rebuild() -> None:
     draft = (REPOSITORY_ROOT / "scripts/release/workbench_draft.sh").read_text(encoding="utf-8")
     assert draft.index('cmp - "$file"') < draft.index('verify_signature') < draft.index('draft=false')
     assert "make_latest=false" in draft
+    assert '[[ "$tag" =~ b[1-9][0-9]*$ ]]' in draft

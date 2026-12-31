@@ -10,6 +10,11 @@ repo=${GITHUB_REPOSITORY:?}
 commit=${GITHUB_SHA:?}
 tag=v$(jq -er .release_version release/current.json)
 lock=release/supply-chain.lock.json
+# 引导器只用系统 Python 标准库。工具和依赖由 assets exec 在子进程中绑定。
+bootstrap=(/usr/bin/python3 -I -S -B -c
+    'import runpy,sys;root=sys.argv.pop(1);sys.path[:0]=[root,root+"/src"];runpy.run_module(sys.argv.pop(1),run_name="__main__")'
+    "$PWD")
+asset_cli=("${bootstrap[@]}" scripts.assets)
 export DOCKER_CONFIG="$run/workbench-docker"
 mkdir -p "$DOCKER_CONFIG"
 
@@ -19,7 +24,7 @@ check_tag() {
 }
 
 materials() {
-    /usr/bin/python3 -B -m scripts.release.workbench_release "$1" "$batch" --tag "$tag" --commit "$commit"
+    "${bootstrap[@]}" scripts.release.workbench_release "$1" "$batch" --tag "$tag" --commit "$commit"
 }
 
 check_files() {
@@ -70,19 +75,36 @@ alpine_input() {
 
 build() {
     mkdir -p "$files" "$batch/review" "$DOCKER_CONFIG/cli-plugins"
-    local modules=(--module backend/build --module frontend/workbench --module toolchain/buildx)
+    local frontend=(--module backend/development --module frontend/workbench --module toolchain/powershell)
     alpine_input
-    /usr/bin/python3 -B -m scripts.assets prepare --asset-root "$assets" "${modules[@]}" \
+    "${asset_cli[@]}" prepare --asset-root "$assets" "${frontend[@]}" --module backend/build --module toolchain/buildx \
         --source-group "backend/system-packages=$run/alpine" --allow-download
-    /usr/bin/python3 -B -m scripts.assets exec --asset-root "$assets" --module frontend/workbench -- \
-        bash -ec 'cd frontend; npm ci --offline --ignore-scripts --no-audit --no-fund; npm run build'
-    /usr/bin/python3 -B -m scripts.assets exec --asset-root "$assets" --module toolchain/buildx -- \
+    "${asset_cli[@]}" exec --asset-root "$assets" "${frontend[@]}" -- pwsh -NoProfile -NonInteractive -Command '
+        $ErrorActionPreference = "Stop"
+        . ./scripts/common/validation_environment.ps1
+        . ./scripts/common/backend_dependencies.ps1
+        $arguments = @{
+            RepositoryRoot = [string]$PWD
+            RequirementsPath = Join-Path $env:RUNNER_TEMP "backend-requirements.txt"
+            UvPath = (Get-Command uv -ErrorAction Stop).Path
+            PythonPath = $env:UV_PYTHON
+            PythonVersion = (Get-Content -Raw release/current.json | ConvertFrom-Json).toolchain_versions.python
+            Groups = @("dev")
+            CommandRunner = ${function:Invoke-ValidationCommandCore}
+        }
+        Initialize-BackendDependencies @arguments
+        Invoke-ValidationCommandCore "核对供应链锁" @(".venv/bin/python", "-B", "-m", "scripts.release.supply_chain", "--check")
+        Set-Location frontend
+        Invoke-ValidationCommandCore "安装前端依赖" @("npm", "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund")
+        Invoke-ValidationCommandCore "检查 OpenAPI 并构建前端" @("npm", "run", "build")
+    '
+    "${asset_cli[@]}" exec --asset-root "$assets" --module toolchain/buildx -- \
         bash -ec 'install -m 755 "$(command -v docker-buildx)" "$DOCKER_CONFIG/cli-plugins/docker-buildx"'
     local builder="workbench-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
     docker buildx create --name "$builder" --driver docker-container \
         --driver-opt "image=$(jq -er .deployment_tools.buildkit_image "$lock")"
     trap 'docker buildx rm "workbench-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"' EXIT
-    /usr/bin/python3 -B -m scripts.release.workbench_compose_images --source-commit "$commit" \
+    .venv/bin/python -B -m scripts.release.workbench_compose_images --source-commit "$commit" \
         --builder "$builder" --asset-root "$assets" --tag "$tag" --oci-output "$batch/images"
     local pg role
     pg=$(jq -er .container_images.application_postgres "$lock")
@@ -114,8 +136,8 @@ registry() {
     tar -C "$run" -xf "$run/input/workbench.tar"
     materials verify
     check_files
-    /usr/bin/python3 -B -m scripts.assets prepare --asset-root "$assets" --module toolchain/oras --allow-download
-    local oras=(/usr/bin/python3 -B -m scripts.assets exec --asset-root "$assets" --module toolchain/oras -- oras)
+    "${asset_cli[@]}" prepare --asset-root "$assets" --module toolchain/oras --allow-download
+    local oras=("${asset_cli[@]}" exec --asset-root "$assets" --module toolchain/oras -- oras)
     printf '%s' "$GH_TOKEN" | "${oras[@]}" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
     local role ref path digest token code
     for role in workbench setup; do
@@ -174,7 +196,6 @@ smoke() {
 case "$1" in
     identity)
         [[ "$(git rev-parse HEAD)" == "$commit" ]]
-        /usr/bin/python3 -B -m scripts.release.supply_chain --check
         if [[ "$PUBLISH" == true ]]; then
             [[ "$PUBLIC" == true && "$PROTECTED" == true && "$repo" == Xinbo-Liu/LyraFlock ]]
             [[ "$GITHUB_REF" == "refs/tags/$tag" ]]
