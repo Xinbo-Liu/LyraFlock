@@ -641,6 +641,10 @@ def test_quantity_scope_and_inference(statement: str, supported: bool) -> None:
 
 
 @pytest.mark.parametrize(("original", "statement", "supported"), [
+    ("若羌县采样距离120厘米。", "若羌县采样距离1.2米。", True),
+    ("若羌县采样距离120厘米。", "若羌县采样距离1.8米。", False),
+    ("若羌县采样距离120厘米。", "若羌县采样距离1.2克。", False),
+    ("若明年增长10%，则租金为100万元。", "租金为100万元。", False),
     ("采样距离120厘米。", "采样距离1.2米。", True),
     ("采样距离120厘米。", "采样距离1.2克。", False),
     ("北区2号站温度为12摄氏度。", "北区2号站温度为12°C。", True),

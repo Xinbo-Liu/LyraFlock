@@ -521,7 +521,8 @@ def literal_quantities(text: str) -> Iterator[tuple[int, int, str, str]]:
     只采纳校验器认可的陈述。表头推断、编号片段、否定、假设、非数值标记不作为计算输入。
     """
     for fact in _facts(text):
-        if fact.negated or fact.user_attributed:
+        # 计算操作数仍保守排除带条件提示的原话，不把待核陈述变成已知输入。
+        if fact.negated or fact.user_attributed or CONDITIONAL.match(fact.prefix):
             continue
         begin, end = fact.offset, fact.end
         match = _QUANTITY.match(text, begin)
@@ -563,7 +564,11 @@ def _line_facts(
            else _MARKUP.sub(" ", raw))
     for clause in _CLAUSE.finditer(raw):
         content = clause[0]
-        conditional = bool(CONDITIONAL.match(content) or (conditional and not CONTRAST.match(content)))
+        opening = CONDITIONAL.match(content)
+        # 单字也可能是主体名称的首字。只有与后件配对时才让它豁免整段数值。
+        if opening and opening[0].endswith("若") and not raw[clause.end():].lstrip().startswith("则"):
+            opening = None
+        conditional = bool(opening or (conditional and not CONTRAST.match(content)))
         last = 0
         for item in _QUANTITY.finditer(content):
             prefix = content[last:item.start()]
