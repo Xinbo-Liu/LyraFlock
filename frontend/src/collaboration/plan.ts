@@ -18,6 +18,8 @@ export const stepLabels: Record<NonNullable<CollaborationNode['state']>, string>
 };
 
 const explanations: Record<string, string> = {
+  evidence_incomplete: '资料不足，尚有内容未核实。请补齐资料后重试，或调整此步。',
+  visual_incomplete: '图像信息未能完整核实，请检查原件或调整此步。',
   queued: '已受理，等待执行资源。', capacity: '任务容量已满，空出名额后自动继续。',
   retrying_admission: '服务暂时不可用，正在核对原提交。', user_input: '请到对话里回答这一步的追问。',
   user_cancelled: '已停止。可重试，或确认缩小交付范围。', confirmed_partial: '你已确认缺少此项时继续。',

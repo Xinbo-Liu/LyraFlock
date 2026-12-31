@@ -118,16 +118,18 @@ uv run lint-imports --config .importlinter
     - [\_\_init\_\_.py](application/answers/__init__.py) — 用户明确的答复要求及其来源证据。
     - [attachment\_claims.py](application/answers/attachment_claims.py) — 按本轮可见目录识别尚无读取回执的原件。
     - [attachment\_coverage.py](application/answers/attachment_coverage.py) — 按附件及其内容版本汇总实际阅读范围，并披露采用的内容与缺口。
-    - [checks.py](application/answers/checks.py) — 校验智能体明确采用的逐项原文声明。核验不会按提问措辞自动增删项目。
+    - [checks.py](application/answers/checks.py) — 校验智能体明确采用的逐项原文声明。整体覆盖范围在最终答复单独核验。
     - [citations.py](application/answers/citations.py) — 按 Markdown 行内引用绑定原片段身份，并只替换引用标记生成公开展示编号。
+    - [coverage.py](application/answers/coverage.py) — 对照当前任务的明确问项、实际交付段落和本轮原文。
     - [document\_requirements.py](application/answers/document_requirements.py) — 核对文档声明绑定的原始数量与最终正文，不解析用户写作意图。
     - [evidence.py](application/answers/evidence.py) — 答复核验使用的来源索引、已选正文片段与核查要求。
     - [inline\_sources.py](application/answers/inline_sources.py) — 将作者的正文或逐项判断绑定到本次可见的原片段，生成独立于展示编号的引用声明。
     - [instructions.py](application/answers/instructions.py) — 分隔原始文字、引文与代码，供历史检索和计量核验定位原话。
-    - [policy.py](application/answers/policy.py) — 逐轮保存用户原话与已核实的来源，不从自然语言生成检查项或工作流。
+    - [policy.py](application/answers/policy.py) — 逐轮保存用户原话与已核实的来源，按本任务已受理的范围核验交付。
     - [quantities.py](application/answers/quantities.py) — 把交付正文中的数量断言与同一来源、同一口径的已读事实或计算结果比较。
     - [quantity\_captions.py](application/answers/quantity_captions.py) — 识别引出原文的栏目，并用被引数量所在原句核对其中明示的出处和主题。
     - [quantity\_units.py](application/answers/quantity_units.py) — 数量的精确换算、计价分母和受理的展示单位约定。
+    - [request\_items.py](application/answers/request_items.py) — 按用户输入顺序识别明确的并列问项、附加条件与范围修订。
     - [settings.py](application/answers/settings.py) — 为同会话历史检索生成候选键，保留显式单位和期间。
     - [source\_statements.py](application/answers/source_statements.py) — 按原文标点定位完整陈述，保留上下文。
     - [table\_evidence.py](application/answers/table_evidence.py) — 用解析器记录的单元格区间核验原行，模型只选地址。

@@ -46,7 +46,9 @@ def _ordered_times(start: datetime, end: datetime) -> None:
 def _validate_outcome(run: TaskRun | TaskRoundSnapshot) -> None:
     """完整、部分交付与追问分别核对。取消可保留原轮已核内容，撤权不能保留。"""
     partial = run.result.partial_reason if run.result else None
-    if run.reason in TASK_DELIVERY_GAPS or partial:
+    # 索件时附带的阶段稿同样限制下载，问题及原步骤仍按下方追问状态核验。
+    supplement = partial == "evidence_incomplete" and run.question is not None
+    if run.reason in TASK_DELIVERY_GAPS or (partial and not supplement):
         paused = run.state in {TaskState.WAITING_INPUT, TaskState.FAILED} and run.reason == partial
         ended = run.state is TaskState.CANCELLED and run.reason in {"user_cancelled", "task_superseded"}
         if (not partial or not (paused or ended) or run.question is not None

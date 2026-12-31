@@ -32,6 +32,10 @@
 .coop-step .agent-mark { width: 30px; height: 30px; flex-shrink: 0; }
 .coop-number { display: grid; place-items: center; width: 24px; height: 24px; color: var(--link); background: var(--ice); border-radius: 50%; font: var(--type-caption); font-weight: var(--weight-strong); }
 .coop-board > h3, .coop-content .coop-decision h3 { font: var(--type-heading); }
+.coop-preview { display: grid; gap: 10px; padding: 16px; border-radius: var(--radius-panel);
+  background: var(--warning-bg); color: var(--warning-ink); }
+.coop-preview > div { padding: 12px; border-radius: var(--radius-control); background: white; color: var(--ink); }
+.coop-dialog .coop-preview > div > p { white-space: pre-wrap; margin-top: 6px; max-height: 18rem; overflow: auto; }
 .coop-board .coop-step header strong { color: var(--navy); }
 .coop-board .coop-actions:empty { display: none; }
 .coop-board .coop-actions:has(> .control:only-child) { justify-content: flex-start; }

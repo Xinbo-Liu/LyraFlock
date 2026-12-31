@@ -83,6 +83,12 @@ def _continuous_end(coverage: Sequence[ReadingCoverage]) -> tuple[int, int]:
     return cursor
 
 
+def complete_read(windows: Sequence[ReadingCoverage]) -> bool:
+    """只有同一阅读对象连续覆盖全部单元且没有不可读区间，才允许判断范围内未见某项。"""
+    return bool(windows) and _continuous_end(windows) == (windows[0].total_units, 0) and not any(
+        window.unreadable_units for window in windows)
+
+
 def _read_position_covered(observation: TaskObservation, page: int, offset: int) -> bool:
     """成功原生窗口须覆盖请求位置或从其前方读至单元末尾；图片与空尾窗不计。"""
     start = observation.data.get("offset")
@@ -144,8 +150,7 @@ def attachment_coverage(observations: Iterable[TaskObservation]) -> dict[tuple[s
         reads = [item for item in bound if item.status == "success"]
         windows = tuple(window for item in reads for window in item.reading_coverage)
         images_read, images_total = attachment_image_counts(bound)
-        complete = bool(windows) and _continuous_end(windows) == (windows[0].total_units, 0) and not any(
-            window.unreadable_units for window in windows)
+        complete = complete_read(windows)
         result[identity] = AttachmentCoverage(tuple(source), windows, bool(reads), complete,
                                                bool(images_total), images_read < images_total)
     return result

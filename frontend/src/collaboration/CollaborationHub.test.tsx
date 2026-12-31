@@ -3,9 +3,10 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-import { BusinessWorkbenchApiClient, type AgentCard, type CollaborationCreate } from '../api/client';
+import { BusinessWorkbenchApiClient, type AgentCard, type CollaborationCreate, type CollaborationView } from '../api/client';
 import { mockBroadcastChannels, mockDialogMethods } from '../shared/browser.test-support';
 import { CollaborationHub } from './CollaborationHub';
+import { RestrictedPreview } from './RestrictedPreview';
 import { newStep, prepareSteps, validPlan } from './plan';
 
 const profile = { name: '整理助手', description: '整理资料' };
@@ -15,6 +16,64 @@ const card: AgentCard = { agent_id: 'writing', scope: 'platform', can_use: true,
 const step = newStep([], card, '整理材料');
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it.each(['manual', 'auto'] as const)('仅按%s汇总的实际依赖显示受限草稿，版本变化或授权失败撤下正文', async mode => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const client = new BusinessWorkbenchApiClient();
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const steps = ['距离', '气象', '汇总', '无关工作'].map((goal, i) => ({ ...step, goal, key: 's' + i,
+    needs: i === 2 ? ['s0', 's1'] : [] }));
+  const agent = { agent_id: 'writing', version: 2, name: '整理助手', icon: 1 };
+  const group: CollaborationView = {
+    group_ref: 'group', conversation_id: 'chat', created_at: '', updated_at: '', revision: 7,
+    plan: { goal: '整理', mode, steps }, state: 'waiting', nodes: steps.map(({ key }, i) => ({
+      key, agent, state: i === 1 ? 'failed' : i === 2 ? 'blocked' : 'completed',
+      reason: i === 1 ? 'evidence_incomplete' : null, task_ref: 'task' + i, task_revision: 4, round_number: 2
+    }))
+  };
+  let revision = 4;
+  const read = vi.spyOn(client, 'taskRound').mockImplementation(async (ref, round) => {
+    const failed = ref === 'task1' || ref === 'task3';
+    const state = failed ? 'failed' : 'completed';
+    return { task_ref: ref, round_number: round, revision, state, is_current: true,
+      reason_code: failed ? 'evidence_incomplete' : null, result: { task_ref: ref, state,
+        outputs: [{ kind: 'message', output_ref: 'out', markdown: ref === 'task3' ? '待核其他事项' : failed ? '气温较低' : '距离25米' }],
+        limitations: failed ? ['尚未核实湿度。'] : [] } };
+  });
+  async function render(view: CollaborationView) {
+    await act(async () => root.render(<RestrictedPreview group={{ ...view }} client={client}/>));
+  }
+  try {
+    for (const reason of ['authorization_revoked', 'model_not_dispatched', 'user_input']) {
+      await render({ ...group, nodes: group.nodes.map(node => node.reason ? { ...node, reason } : node) });
+      expect(host.textContent).toBe('');
+    }
+    expect(read).not.toHaveBeenCalled();
+    await render(group);
+    expect(read.mock.calls.map(([ref]) => ref)).toEqual(['task0', 'task1']);
+    expect(host.textContent).toMatch(/受限草稿.*距离25米.*气温较低.*尚未核实湿度/);
+    expect(host.querySelector('a,button')).toBeNull();
+    revision++;
+    await render(group);
+    expect(host.textContent).not.toContain('距离25米');
+    revision--;
+    await render(group);
+    expect(host.textContent).toContain('距离25米');
+    read.mockRejectedValueOnce(new Error('forbidden'));
+    await render(group);
+    expect(host.textContent).not.toMatch(/距离25米|气温较低/);
+    if (mode === 'manual') {
+      read.mockRejectedValueOnce(new Error('forbidden'));
+      await render({ ...group, revision: 8, nodes: group.nodes.map(node => node.key === 's3'
+        ? { ...node, state: 'failed', reason: 'evidence_incomplete' } : node) });
+      expect(host.querySelector('[aria-label="受限草稿"]')?.textContent).toContain('无关工作');
+      expect(host.textContent).not.toContain('气温较低');
+    }
+    await render({ ...group, revision: 8, nodes: group.nodes.map(node => ({ ...node, state: 'completed' })) });
+    expect(host.textContent).toBe('');
+  } finally { await act(async () => root.unmount()); }
+});
 
 it('阻止循环、五层依赖与过时版本', () => {
   const second = { ...newStep([step], card, '检查'), needs: [step.key] };

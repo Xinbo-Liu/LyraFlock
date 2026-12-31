@@ -92,7 +92,7 @@ class TaskMessageProjectionAccess:
                                       finish_reason=MessageFinishReason.COMPLETED,
                                       citation_count=len(snapshot.result.citations))
                 elif (snapshot.state in {TaskState.WAITING_INPUT, TaskState.FAILED}
-                      and snapshot.result and snapshot.result.partial_reason):
+                      and not snapshot.question and snapshot.result and snapshot.result.partial_reason):
                     message = replace(message, content_text="本轮核验未完成，已核内容和缺项见任务卡。",
                                       content_hash=None, citation_count=0)
                 elif snapshot.state is TaskState.WAITING_INPUT and snapshot.question:

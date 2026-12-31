@@ -84,6 +84,42 @@ async def test_verified_row_excludes_the_equal_value_in_another_column(tool: str
     assert not value and issues[0].code == "table_statement_unbound"
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize(("request_text", "read_all", "width", "status"), [
+    ("表里有宽度就附上", True, False, "missing"),
+    ("表里有宽度就附上", True, True, "complete"),
+    ("表里有湿度就附上", True, False, "absent"),
+    ("表里有湿度就附上", False, False, "unknown"),
+    ("宽度可作为补充", False, False, "complete"),
+    ("不要宽度", False, False, "complete"),
+    ("不要宽度", False, True, "excluded"),
+])
+async def test_conditional_columns_require_real_reading_scope(
+    request_text: str, read_all: bool, width: bool, status: str,
+) -> None:
+    """检索片段和读完所选表格的范围不同。已读的条件列不能因缺少模型声明而漏交。"""
+    if read_all:
+        reader, context, _ = _setup(_workbook([table_row_bytes_v1(_frame())]))
+        item = await reader.execute({}, context)
+    else:
+        item = _record()
+    ref = item.citations[0].citation_id
+    cells = ("A7", "B7", "C7") if width else ("A7", "C7")
+    chosen = selected_cells((TableSelection(ref, cells),), (item,))
+    finish = TaskFinish(answer=quote_body(chosen), citation_ids=(ref,), direct_quotes=chosen)
+    result, issues = await validate_task_answer(finish, observations=(item,), is_root=True,
+                                                user_statements=(f"列出YS-51的高度，{request_text}。",))
+    if status in {"missing", "excluded"}:
+        assert not result and issues[0].code == f"answer_item_{status}"
+    else:
+        assert result and not issues and ("B7" in result.text) is width
+        assert bool(result.partial_reason) == (status == "unknown")
+        if status == "unknown":
+            assert "尚未查明" in result.text
+        if status == "absent":
+            assert any("未见湿度记录" in note for note in result.limitations)
+
+
 @pytest.mark.parametrize("cell", ["C2", "C6", "C8", "D7", "A7", ""])
 def test_cell_coordinates_cannot_cross_records_or_be_used_twice(cell: str) -> None:
     with pytest.raises(ValueError, match="invalid_table"):

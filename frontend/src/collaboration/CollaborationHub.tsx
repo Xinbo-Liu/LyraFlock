@@ -11,6 +11,7 @@ import { Icon } from '../shared/Icon';
 import { publishWorkbenchChange } from '../shared/workbenchChanges';
 import { autoGoal, AutoPlanForm, initialOptions, PlanningQuestion, planIssues } from './AutoPlanForm';
 import { decisions, GroupBoard, groupLabelLimit } from './GroupBoard';
+import { RestrictedPreview } from './RestrictedPreview';
 import { StepEditor } from './StepEditor';
 import { groupLabels, newStep, operationId, prepareSteps, validPlan, type DraftStep, type Resources } from './plan';
 import { useGroups } from './useGroups';
@@ -245,6 +246,8 @@ export function CollaborationHub(props: Props) {
         {history.groups.find(group => group.group_ref === editing.group.group_ref)?.revision !== editing.group.revision &&
           <p className="coop-alert" role="alert">协作状态已变化，请返回记录确认后再操作。</p>}
       </div> : section === 'history' ? <>
+        {!history.error && chosen?.state === 'waiting' && !chosen.interruption &&
+          <RestrictedPreview key={chosen.group_ref + ':' + generation} group={chosen} client={client}/>}
         {!history.ready ? <p role="status">读取协作记录…</p> : !chosen ? <p>当前对话还没有协作任务。</p> :
           <GroupBoard group={chosen} busy={busy} onControl={decide} onOpen={(task, round, question) => {
             close(); props.onOpen(task, round, question);

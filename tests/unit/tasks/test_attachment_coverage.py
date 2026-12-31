@@ -6,7 +6,8 @@ from dataclasses import replace
 import pytest
 from pydantic import JsonValue
 
-from agent_contracts.tasks.models import ReadingCoverage, SourceCitation, TaskObservation
+from agent_contracts.tasks.models import ReadingCoverage, SourceCitation, TaskFinish, TaskObservation
+from agent_contracts.tasks.outputs import DocumentPlan
 from agent_contracts.tasks.sources import AttachmentSourceBinding
 from app.application.answers.attachment_coverage import (
     attachment_coverage,
@@ -14,6 +15,7 @@ from app.application.answers.attachment_coverage import (
     attachment_image_counts,
 )
 from app.application.answers.evidence import AnswerEvidence
+from app.application.tasks.answer_validation import validate_task_answer
 
 _REFERENCE = "01940000-0000-7000-8000-000000000001"
 _DIGEST = "a" * 64
@@ -31,6 +33,57 @@ def _window(start: int, end: int | None, *, citation_id: str) -> TaskObservation
             total_units=1, start_unit=0, start_character=start, end_unit=0 if end is not None else 1,
             end_character=end or 0, read_characters=(end if end is not None else 30) - start,
             reached_end=end is None),))
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("document", [False, True])
+@pytest.mark.parametrize("mode", ["omitted", "complete", "wrong", "claims_none", "title_only", "corrected"])
+async def test_multi_item_attachment_body_needs_per_item_evidence(document: bool, mode: str) -> None:
+    """任务报告、标题、原文与逐项出处分别核验，不把标题、错引和断言不存在当成已答。"""
+    location = "地址为北街。"
+    owner = "负责人是小林。"
+    citations: tuple[SourceCitation, ...] = (replace(_CITATION, quote=location),)
+    if mode in {"complete", "wrong"}:
+        citations += (replace(_CITATION, citation_id="second", quote=owner),)
+    source = replace(_window(0, None, citation_id="first"), citations=citations)
+    body = location + "[^first]"
+    if mode == "complete":
+        body += "\n\n" + owner + "[^second]"
+    if mode == "wrong":
+        body = location + "[^second]\n\n" + owner + "[^first]"
+    if mode == "claims_none":
+        body += "没有负责人。"
+    if mode == "title_only":
+        body += "\n\n## 负责人"
+    plan = DocumentPlan(title="核实结果", headings=()) if document else None
+    decision = TaskFinish(answer=("# 核实结果\n\n" if plan else "") + body, document=plan,
+                          citation_ids=tuple(c.citation_id for c in citations))
+    statements: tuple[str, ...] = ("列出地址和负责人。",)
+    if mode == "corrected":
+        statements += ("把负责人改为值班时间。",)
+    result, issues = await validate_task_answer(decision, observations=(source,), is_root=True,
+                                                user_statements=statements, attachment_refs=(_REFERENCE,))
+    if mode in {"wrong", "claims_none"}:
+        assert result is None and issues[0].code == "answer_item_unsupported"
+    else:
+        assert result and not issues and location in result.text
+        assert bool(result.partial_reason) == (mode != "complete")
+        if mode != "complete":
+            name = "值班时间" if mode == "corrected" else "负责人"
+            assert f"尚未核实{name}。" in result.limitations
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("unread", [True, False])
+async def test_reading_one_attachment_cannot_rule_out_a_record_in_another(unread: bool) -> None:
+    quote = "地址为北街。"
+    source = replace(_window(0, None, citation_id="first"), citations=(replace(_CITATION, quote=quote),))
+    refs = (_REFERENCE, "01940000-0000-7000-8000-000000000002") if unread else (_REFERENCE,)
+    result, issues = await validate_task_answer(TaskFinish(answer=quote + "[^first]", citation_ids=("first",)),
+        observations=(source,), is_root=True, user_statements=("列出地址，附件中有电话就附上。",),
+        attachment_refs=refs)
+    assert not issues and result and bool(result.partial_reason) is unread
+    assert any("未见电话记录" in note for note in result.limitations) is not unread
 
 
 def _missing_vision(binding: AttachmentSourceBinding = _BINDING) -> TaskObservation:

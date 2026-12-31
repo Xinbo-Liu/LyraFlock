@@ -248,6 +248,56 @@ def test_stop_step_partial_and_whole_group(
                    for node in cancelled["nodes"] if node["task_ref"])
         assert partial == [True]
 
+
+def test_evidence_gap_blocks_handoff_and_download_until_scope_confirmed(
+    tmp_path: Path, postgres_test_databases: dict[str, PostgresDatabase], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """未完成结果只可按原轮授权查看。确认缩减后另行核验汇总，保留独立成果与缺项。"""
+    model = isolate_task_dependencies(monkeypatch)
+    calls: list[str] = []
+
+    async def answer(request: ModelRequest) -> ModelTurn:
+        goal = request.messages[-1].content_text
+        calls.append(goal)
+        if "输出汇总" in goal:
+            context = " ".join(message.content_text for message in request.messages)
+            assert "独立成果" in context and "原项目尚未核实" not in context and "缺失的步骤" in context
+            text = "仅汇总其余已完成内容。"
+        elif "湿度" in goal:
+            text = "原项目尚未核实距离和湿度。"
+        else:
+            text = "独立成果。"
+        return await task_answer_turn(request, TaskFinish(answer=text))
+
+    model.generate_turn.side_effect = answer
+    with WorkbenchRuntime(tmp_path, postgres_test_databases).start() as client:
+        path = f"/conversations/{client.create()}/collaborations"
+        plan = _plan("a", "b")
+        plan["steps"][0]["goal"] = "列出距离和湿度。"
+        group = path + "/" + client.post(path, **plan)["group_ref"]
+        view = _await(client, group, _done)
+        failed, peer, report = view["nodes"]
+        assert view["state"] == "waiting" and failed["reason"] == "evidence_incomplete"
+        assert report["state"] == "blocked" and report["task_ref"] is None and len(calls) == 2
+        task = f"/tasks/{failed['task_ref']}/rounds/1"
+        current = client.get(task)
+        assert current["is_current"] and current["revision"] == failed["task_revision"]
+        assert current["question"] is None and not current["result"]["available_formats"]
+        output, = current["result"]["outputs"]
+        assert "湿度" in output["markdown"]
+        url = ROOT + task + "/outputs/" + output["output_ref"] + "/download"
+        assert client.http.get(url, params={"format": "md"}).status_code == 409
+        control = {"expected_revision": view["revision"], "action": "skip", "step_key": failed["key"]}
+        assert client.submit(group + "/control", control).status_code in {400, 422}
+        client.post(group + "/control", **control, confirm_partial=True)
+        done = _await(client, group, _done)
+        assert done["state"] == "partial" and done["nodes"][1] == peer and len(calls) == 3
+        last = done["nodes"][-1]
+        assert [v["task_ref"] for v in last["adopted"]] == [peer["task_ref"]]
+        result = client.get(f"/tasks/{last['task_ref']}/result")
+        assert result["available_formats"] and any("部分交付" in t for t in result["limitations"])
+
+
 @pytest.mark.parametrize("unknown,required", [(False, False), (False, True), (True, False)])
 def test_failed_branch_decisions(
     tmp_path: Path, postgres_test_databases: dict[str, PostgresDatabase], monkeypatch: pytest.MonkeyPatch,

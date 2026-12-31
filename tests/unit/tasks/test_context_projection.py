@@ -1583,14 +1583,15 @@ def test_linked_replies_keep_original_goal_and_all_answers_when_history_and_evid
         async def evidence(_context: TaskToolContext) -> TaskObservation:
             """追加足以触发历史与工具正文折叠的完整证据。"""
             return TaskObservation(tool_ref="knowledge.search", status="success",
-                text="本轮完整原文证据。\n" * 5000, citations=(replace(CITATION, quote="本轮完整原文证据。"),))
+                text="本轮完整原文证据。\n" * 5000, citations=(replace(CITATION, quote=report),))
 
+        report = "项目成本按实际支出核算，期间为本年度，实施条件是审批通过。"
         model = ScriptModel(
             task_ask_user_turn(TaskAskUser(question=questions[0])),
             task_ask_user_turn(TaskAskUser(question=questions[1])),
             native_tool_turn(("knowledge.search", {"query": "成本"}),
                              ("knowledge.search", {"query": "实施条件"})),
-            task_answer_turns(TaskFinish(answer="已结合两次补答及本轮资料完成核对。[^C1]", citation_ids=("C1",))),
+            task_answer_turns(TaskFinish(answer=report + "[^C1]", citation_ids=("C1",))),
             request_validator=fits,
         )
         runner, store, auth, clock, admitted = await setup_run(
@@ -1631,7 +1632,7 @@ def test_linked_replies_keep_original_goal_and_all_answers_when_history_and_evid
         assert len(calls) == len(replies) == 2
         assert {reply.tool_call_ref for reply in replies} == {call.call_ref for call in calls}
         restored, = model_observations(request, "knowledge.search")
-        assert [(item.citation_id, item.quote) for item in restored.citations] == [("C1", "本轮完整原文证据。")]
+        assert [(item.citation_id, item.quote) for item in restored.citations] == [("C1", report)]
         assert all(json.loads(reply.content_text).get("content_available") is False for reply in replies)
         stored = await store.get(OWNER, admitted.task_ref)
         assert stored.goal == goal and tuple(item.answer for item in stored.user_inputs) == answers

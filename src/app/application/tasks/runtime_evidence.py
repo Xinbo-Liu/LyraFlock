@@ -316,14 +316,33 @@ class RuntimeEvidence:
     def answers(self) -> AnswerPolicy:
         run = self.record.run
         choices = (ATTACHMENT_DECISION, DOCUMENT_DECISION)
-        statements = (run.goal, *(reply.answer for reply in run.user_inputs
-                                  if not (reply.selected_option_id or "").startswith(choices)))
+        objective = self.branch.reference_goal if self.branch and self.branch.stage == "delivery" else None
+        goals = (run.goal, objective) if objective and objective != run.goal else (run.goal,)
+        statements = (*goals, *(reply.answer for reply in run.user_inputs
+                                 if not (reply.selected_option_id or "").startswith(choices)))
         previous = next((q.report for _, q, _ in reversed(self.answered) if q.report is not None), None)
         return AnswerPolicy.from_statements(statements, history=run.metadata.get("history"), previous_report=previous)
 
     def answer_requirements(self, job: RuntimeJob) -> AnswerPolicy:
         """成员仅按自身目标选取核查事项，根任务沿用已受理的补答和更正。"""
         return self.answers if job.parent_ref is None else AnswerPolicy.from_statements((job.goal,))
+
+    def requested_coverage_fix(self, job: RuntimeJob) -> bool:
+        """模型候选和业务观察不能伪造纠错。只认本轮同一分支已落盘的完整答复核验回执。"""
+        parent = delegation_anchor_ref(job)
+        for step in reversed(self.record.steps):
+            if (step.kind != "validation" or step.state != "completed" or not step.result_json
+                    or step.round_number != self.record.run.round.number or step.parent_step_ref != parent):
+                continue
+            receipt = read_json_object(step.result_json)
+            if receipt.get("tool_ref") == "assistant.text" and receipt.get("status") == "rejected":
+                data = receipt.get("data")
+                rejection = data.get("output_rejection") if isinstance(data, dict) else None
+                issues = rejection.get("issues") if isinstance(rejection, dict) else None
+                if isinstance(issues, list) and any(isinstance(i, dict) and i.get("code") == "answer_item_missing"
+                                                   for i in issues):
+                    return True
+        return False
 
     def _active_uploads(self) -> UploadQuestionSources | None:
         """只采用任务已获准的原上传绑定与本轮固定的来源范围。"""

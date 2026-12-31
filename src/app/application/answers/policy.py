@@ -1,4 +1,4 @@
-"""逐轮保存用户原话与已核实的来源，不从自然语言生成检查项或工作流。"""
+"""逐轮保存用户原话与已核实的来源，按本任务已受理的范围核验交付。"""
 
 from dataclasses import dataclass, replace
 from functools import cached_property

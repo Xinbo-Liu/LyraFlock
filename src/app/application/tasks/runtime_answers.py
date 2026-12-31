@@ -50,6 +50,7 @@ from app.application.answers.inline_sources import (
 )
 from app.application.answers.policy import AnswerReview
 from app.application.answers.quantities import may_contain_quantity, quantity_issue
+from app.application.answers.request_items import requested_items
 from app.application.answers.table_evidence import TableSelectionError, read_rows
 from app.application.answers.visual_evidence import visual_body, visual_readings
 from app.application.collaboration.execution import permits_document
@@ -275,6 +276,10 @@ class RuntimeAnswers:
                 return self.reject(job, call.tool_ref, {}, category="answer_declaration",
                     issues=[{"code": "document_selection_invalid", "field": "reuse_document"}],
                     message="请从当前会话候选中选择原报告地址并单独提交，不附正文或新的依据。")
+            if requested_items(self.evidence.answers.statements):
+                return self.reject(job, call.tool_ref, {}, category="answer_declaration",
+                    issues=[{"code": "document_coverage_required", "field": "reuse_document"}],
+                    message="本次另有逐项核实要求，请核对当前资料并重新交付，不能直接复用历史原件。")
             if self.evidence.branch is not None and self.evidence.branch.missing:
                 return self.reject(job, call.tool_ref, {}, category="answer_declaration",
                     issues=[{"code": "partial_document_required", "field": "reuse_document"}],
@@ -743,7 +748,7 @@ class RuntimeAnswers:
                 knowledge_scope_selected=self.journal.run.knowledge.enabled,
                 knowledge_citation_ids=knowledge_citation_ids, attachment_labels=attachment_labels,
                 attachment_refs=attachment_refs,
-                review=review)
+                review=review, request_coverage_fix=not self.evidence.requested_coverage_fix(job))
             answer, issues = await validate(decision)
             if answer is None or issues:
                 if (root and available and not review.observed.citations and issues

@@ -55,6 +55,7 @@ from app.application.tasks.runner import TaskRunner
 from app.application.tasks.runtime_journal import ApplicationRuntimeJournal
 from app.application.tasks.runtime_snapshot import RUNTIME_SNAPSHOT, close_runtime_snapshot
 from app.application.tasks.runtime_tools import ApplicationRuntimeTools
+from app.application.tasks.user import task_result
 from app.infrastructure.task_store.validation import validate_task_run, validate_task_step_result
 from app.schemas.time_calibration import TimeCalibrationSnapshot
 from tests.identity_access_test_support import build_test_trusted_context
@@ -228,6 +229,8 @@ def test_restart_after_checked_sources_delivers_supplement_without_a_model_call(
         assert outcome.round.tool_calls == 2 and outcome.state is TaskState.WAITING_INPUT
         assert outcome.question and "维护明细表" in outcome.question
         assert outcome.result and all(text in outcome.result.text for text in ("3亿元", "增长20%", quote, "[^1]"))
+        validate_task_run(outcome)
+        assert outcome.result.partial_reason == "evidence_incomplete" and not task_result(outcome).available_formats
         assert outcome.result.citations == (source,) and any("维护明细表" in s for s in outcome.result.limitations)
         validation, = (s for s in store.journal[run.task_ref] if s.kind == "validation")
         assert outcome.question_step_ref == validation.step_ref and validation.input_json == job.response_context_json

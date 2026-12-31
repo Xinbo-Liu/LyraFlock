@@ -21,7 +21,7 @@ def paragraphs_before_examples(text: str) -> Iterator[str]:
         yield _EXAMPLE.split(paragraph, maxsplit=1)[0]
 
 
-def _review_prose(text: str) -> str:
+def review_prose(text: str) -> str:
     """取作者原文，保留段落分隔，避免代码或引述改变示例的作用范围。"""
     if not any(marker in text for marker in ("```", "~~~", ">", "    ", "\t")):
         return text
@@ -38,7 +38,7 @@ def _review_prose(text: str) -> str:
 def user_instructions(goal: str, *, split_clauses: bool = True) -> Iterator[str]:
     """仅取非引述、非问句的正文。此处不决定动作、授权与应答范围。"""
     parts = USER_CLAUSE if split_clauses else _SENTENCE
-    for paragraph in paragraphs_before_examples(USER_QUOTATION.sub(" ", _review_prose(goal))):
+    for paragraph in paragraphs_before_examples(USER_QUOTATION.sub(" ", review_prose(goal))):
         for text, punctuation_marks in parts.findall(paragraph):
             if not (CONDITIONAL.match(text) or "?" in punctuation_marks or "？" in punctuation_marks
                     or text.lstrip().startswith(">")):

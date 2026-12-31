@@ -755,6 +755,7 @@ CI 检查点只保留跳过状态。一端的 skip 不证明另一端已经执�
     - [memory\_answer\_stream.py](unit/tasks/memory_answer_stream.py) — 执行器测试的纯内存正文流替身；数据库事务与并发由 PostgreSQL 集成测试验证。
     - [support.py](unit/tasks/support.py) — 任务测试的可控时钟、CAS 存储和脚本模型；所有外部等待由测试显式释放。
     - [test\_agent\_policy.py](unit/tasks/test_agent_policy.py) — 智能体对资料、使用者偏好和执行资源只能施加上限。
+    - [test\_answer\_coverage.py](unit/tasks/test_answer_coverage.py) — 通过任务执行器和公开投影核对多问补正、撤回与分支交付。
     - [test\_answer\_draft.py](unit/tasks/test_answer_draft.py) — 草稿的公开前检查与合批边界；检测失败不能依赖撤回已泄露内容。
     - [test\_answer\_evidence.py](unit/tasks/test_answer_evidence.py) — 显式引文与派生数值由原记录校验；自由正文语义不冒充机械验证。
     - [test\_answer\_transport.py](unit/tasks/test_answer_transport.py) — 正文 SSE 的发送前错误、逐帧授权、终态与有界慢连接。
