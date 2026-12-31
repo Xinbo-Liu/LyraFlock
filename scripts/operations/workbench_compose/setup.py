@@ -32,7 +32,7 @@ from scripts.operations.workbench_compose.volumes import PG_HBA, PG_UID, WEB_UID
 
 _HINTS = {
     "standalone_maintenance_pending": "有未完成的离线维护，请停机后使用变更前的 LYFK_PORT 和原命令重试。",
-    "standalone_active_work": "还有运行中、排队或待补充的任务，请处理完成后再停库。",
+    "standalone_active_work": "还有运行中、排队、待补答的任务或待调度的协作组。请先启动 Web 处理完毕，再停库。",
     "standalone_not_installed": "请先在原目录运行 docker compose run --rm setup。",
     "两次口令不一致": "两次口令不一致，请重新执行安装命令。",
     "请使用 15～256 个字符的单行口令": "请使用 15～256 个字符的单行口令。",
@@ -197,7 +197,7 @@ def _run(args: list[str]) -> int:
                 _, busy = asyncio.run(inspect_usage(config))
                 if busy:
                     raise ValueError("standalone_active_work")
-                print("工作台已停，未发现待处理任务。可以停止数据库。")
+                print("工作台已停，未发现待处理任务或待调度的协作组。可以停止数据库。")
     else:
         return 2
     return 0

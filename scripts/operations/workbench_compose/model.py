@@ -43,12 +43,14 @@ class _Parser(argparse.ArgumentParser):
 
 def _arguments(argv: list[str]) -> argparse.Namespace:
     """无服务参数时启用交互。自动化接入须显式授权服务，禁止接受命令行凭据。"""
-    parser = _Parser(prog="setup model", allow_abbrev=False, description="停 Web 后接入首个 HTTPS 文本服务。")
+    parser = _Parser(prog="setup model", allow_abbrev=False, description=(
+        "停 Web 后接入首个 HTTPS 文本服务。仅指定能力开关或 --replace-pending 时仍按提示输入地址和模型。"
+        "默认仅对话。生效后不能通过此命令修改能力。"))
     parser.add_argument("--replace-pending", action="store_true", help="仅修正尚未登记的候选")
     service_options(parser, endpoint_help="HTTPS 地址，不含认证信息、查询参数或片段")
     parser.add_argument("--credential-stdin", action="store_true", help="仅 vLLM，从非终端输入读取单行凭据")
     args = parser.parse_args(argv)
-    args.interactive = argv in ([], ["--replace-pending"])
+    args.interactive = all(option in {"--replace-pending", "--tools", "--structured-output"} for option in argv)
     return args
 
 
@@ -102,7 +104,7 @@ def _stage(args: argparse.Namespace) -> None:
     if registered or (receipt is not None and receipt.active):
         raise _InputError("已有生效模型，禁止覆盖端点、凭据或历史任务绑定。")
     if busy:
-        raise _InputError("有排队、运行或等待补答的任务。请先启动 Web 并处理完任务。")
+        raise _InputError("还有运行中、排队、待补答的任务或待调度的协作组。请先启动 Web 处理完毕。")
     if args.replace_pending != (previous is not None):
         raise _InputError("已有候选时请加 --replace-pending 修正。首次接入请移除此参数。")
     try:

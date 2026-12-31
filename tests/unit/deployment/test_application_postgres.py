@@ -722,6 +722,33 @@ async def test_workbench_grants_apply_to_native_schema_and_keep_maintenance_priv
             raise RollbackProbe()
 
 
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_workbench_pending_collaboration_blocks_maintenance(postgres_core_database: PostgresDatabase) -> None:
+    """协作组已受理但未派发时没有任务行。停机检查要等到该组不再自动调度。"""
+    from scripts.operations.workbench_compose.database import _pending_work
+
+    async with postgres_core_database as db:
+        async with db.transaction() as tx:
+            await tx.execute(
+                "INSERT INTO app_core.conversations (authorization_space_ref,conversation_id,context_snapshot_ref,"
+                "context_snapshot_hash,audit_ref,created_at,updated_at,next_sequence) "
+                "VALUES ('space','conversation','snapshot','digest','audit',1,1,0)"
+            )
+            await tx.execute(
+                "INSERT INTO app_core.workspace_collaborations (group_ref,authorization_space_ref,principal_id,"
+                "conversation_id,operation_id,request_digest,revision,record_json,next_tick,created_at) "
+                "VALUES ('group','space','member','conversation','operation','digest',1,'{}',1,1)"
+            )
+        async with db.transaction(read_only=True) as tx:
+            assert await tx.fetch_one("SELECT 1 FROM app_core.agent_tasks LIMIT 1") is None
+            assert await _pending_work(tx)
+        async with db.transaction() as tx:
+            await tx.execute("UPDATE app_core.workspace_collaborations SET next_tick=NULL WHERE group_ref='group'")
+        async with db.transaction(read_only=True) as tx:
+            assert not await _pending_work(tx)
+
+
 def test_workbench_assets_preserve_roles_and_leave_maintenance_with_workbench(tmp_path: Path) -> None:
     """工作台按职责合同生成角色绑定和代次入口，不生成生产维护代理或运行控制材料。"""
     config = tmp_path / "config"

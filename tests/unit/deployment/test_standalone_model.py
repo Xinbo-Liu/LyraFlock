@@ -67,8 +67,9 @@ def isolated(config: OciWorkbenchConfiguration, monkeypatch: pytest.MonkeyPatch)
     return config
 
 
+@pytest.mark.parametrize("flags", [[], ["--tools"], ["--structured-output"], ["--tools", "--structured-output"]])
 def test_initially_offline_then_interactive_candidate_is_local_only(
-    isolated: OciWorkbenchConfiguration, monkeypatch: pytest.MonkeyPatch,
+    isolated: OciWorkbenchConfiguration, monkeypatch: pytest.MonkeyPatch, flags: list[str],
 ) -> None:
     assert model.status(isolated) == "unconfigured"
     with runtime.project_model(isolated, model._TARGET):
@@ -78,12 +79,13 @@ def test_initially_offline_then_interactive_candidate_is_local_only(
     answers = iter(["ollama", "https://inference.example.test", "10.0.0.8", "my-model"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
-    assert model.main([]) == 0
+    assert model.main(flags) == 0
     assert model.status(isolated) == "pending"
     candidate, receipt = runtime.read_model(isolated, model._TARGET)
     assert candidate is not None and receipt is None
     assert candidate.service.network == "10.0.0.8/32"
-    assert not candidate.service.tools and not candidate.service.structured_output
+    assert candidate.service.tools == ("--tools" in flags)
+    assert candidate.service.structured_output == ("--structured-output" in flags)
     assert candidate.service.credential is False
     lock.assert_called_once_with(
         APPLICATION_LOCK, mode=OperationLockMode.EXCLUSIVE_MAINTENANCE, expected_effective_uid=0,

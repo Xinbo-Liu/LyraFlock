@@ -13,7 +13,7 @@ from agent_contracts.deployment.storage.generation import StoragePhase
 from app.composition.workbench.oci_configuration import OciWorkbenchConfiguration
 from app.infrastructure.async_io import BoundedBlockingIoRunner
 from app.infrastructure.model_configuration import read_active_model
-from app.infrastructure.postgres import PostgresDatabase
+from app.infrastructure.postgres import PostgresDatabase, PostgresTransaction
 from app.infrastructure.storage.keys import load_backup_key
 from app.infrastructure.storage.recovery.revocation_ledger import read_revocation_facts
 from app.infrastructure.storage.recovery.tombstone_ledger import instance_tombstone_ledger_path, read_tombstone_ledger
@@ -129,8 +129,16 @@ async def _administrator(database: PostgresDatabase, password: str | None) -> No
     await accounts.require_initialized_admin()
 
 
+async def _pending_work(tx: PostgresTransaction) -> bool:
+    """协作组从受理到首次派发、以及相邻步骤间可能尚无活动任务。按调度器的下一次唤醒判断。"""
+    return await tx.fetch_one(
+        "SELECT 1 AS found FROM app_core.agent_tasks WHERE state IN ('queued','running','waiting_input') "
+        "UNION ALL SELECT 1 FROM app_core.workspace_collaborations WHERE next_tick IS NOT NULL LIMIT 1"
+    ) is not None
+
+
 async def inspect_usage(config: OciWorkbenchConfiguration) -> tuple[bool, bool]:
-    """调用方持有应用锁并加载卷组配置。核对安装身份和逻辑库，返回已登记模型、存在在途任务两个标志。"""
+    """调用方持有应用锁并加载卷组配置。核对安装身份和逻辑库，返回模型是否已登记、有无在途任务或协作。"""
     installed = installed_receipt(config, installation_port())
     intent, plan = await cluster(config, initializing=False)
     if installed.system_identifier != intent.system_id:
@@ -139,11 +147,7 @@ async def inspect_usage(config: OciWorkbenchConfiguration) -> tuple[bool, bool]:
         require_database_binding(db, config, "app_core", read_only=False)
         async with db.transaction(read_only=True) as tx:
             registered = await read_active_model(tx) is not None
-            pending = await tx.fetch_one(
-                "SELECT 1 AS found FROM app_core.agent_tasks "
-                "WHERE state IN ('queued','running','waiting_input') LIMIT 1"
-            )
-    return registered, pending is not None
+            return registered, await _pending_work(tx)
 
 
 async def install(config: OciWorkbenchConfiguration, password: str | None) -> str:

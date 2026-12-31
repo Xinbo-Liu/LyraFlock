@@ -36,7 +36,9 @@ docker compose run --rm setup && docker compose up -d --wait
 
 ## 可选接入首个文本模型
 
-无模型也能登录并管理会话。执行任务前，先准备一个 Web 容器可达且证书受该容器信任的 HTTPS Ollama 或 vLLM 服务。容器的回环地址指向容器自身。确认没有运行中、排队或等待补答的任务，保持 `db` 运行，只停止 `web`。
+无模型也能登录并管理会话。执行任务前，先准备一个 Web 容器可达且证书受该容器信任的 HTTPS Ollama 或 vLLM 服务。容器的回环地址指向容器自身。先处理完运行中、排队或等待补答的任务和待调度的协作组。保持 `db` 运行，只停止 `web`。
+
+**首次登记前选好模型能力。** 下例默认只支持对话。若需调用工具或生成文件，确认模型和服务支持原生工具调用及续接后，将第二步改为 `docker compose run --rm --no-deps setup model --tools`。服务支持 JSON Schema 响应时还可加 `--structured-output`。只指定这些开关时仍按提示输入服务信息。生效后不能通过安装命令更换服务或修改能力。
 
 ```sh
 docker compose stop web
@@ -45,11 +47,11 @@ docker compose up -d --wait
 docker compose run --rm --no-deps setup status
 ```
 
-按提示输入服务类型、HTTPS 地址和模型名。使用域名时还须指定允许连接的单个 IP。vLLM 还需提供实际上下文窗口，凭据可隐藏输入。不要把凭据写入地址。可用 `docker compose run --rm --no-deps setup model --help` 查看自动化参数。工具和结构化输出默认关闭，只有服务确实支持时才启用。
+按提示输入服务类型、HTTPS 地址和模型名。使用域名时还须指定允许连接的单个 IP。vLLM 还需提供实际上下文窗口，凭据可隐藏输入。不要把凭据写入地址。可用 `docker compose run --rm --no-deps setup model --help` 查看自动化参数。
 
-首次验证时 Web 发送固定的短测试消息，不发送用户会话。`active` 表示模型已登记，可以用普通成员账号发起任务。验证请求中断后重启不会重复调用模型。
+首次验证时 Web 发送固定的短测试消息，不发送用户会话。`active` 表示模型已登记。全新安装只有管理员账号。由管理员创建普通成员账号后，使用该成员登录并发起任务。验证请求中断后重启不会重复调用模型。
 
-显示 `failed` 时仍可登录。检查网络、证书、服务地址和凭据后，重复以上四步，将第二步替换为 `docker compose run --rm --no-deps setup model --replace-pending`。此命令只允许修正尚未生效的配置。
+显示 `failed` 时仍可登录。检查网络、证书、服务地址和凭据后，重复以上四步，在第二步的 `setup model` 后加 `--replace-pending` 并重新指定所需能力。此命令只允许修正尚未生效的配置。
 
 ## 停机维护
 
@@ -75,7 +77,7 @@ bash maintain.sh restore /srv/lyfk-backup-01 /srv/lyfk-keys-01 lyfk-restored &&
 docker compose -p lyfk-restored up -d --wait
 ```
 
-备份会停止 Web、检查待处理任务、停止数据库，再离线加密。若检查发现待处理任务，脚本会退出且 Web 保持停止。请先执行 `docker compose up -d --wait`，处理完任务再备份。
+备份会停止 Web、检查待处理任务和待调度的协作组、停止数据库，再离线加密。即使协作组还没创建首个任务或正在两步之间等待调度，检查也会拒绝备份，Web 保持停止。请先执行 `docker compose up -d --wait`，处理完任务与协作组再备份。
 
 备份成功后分别保管 `snapshot.enc` 和 `manifest.json` 所在目录以及含 `snapshot.key` 的密钥目录。意外中断后保护好可能含明文的 `.snapshot-*` 目录，确认进程已退出并核对路径后再清理。
 
