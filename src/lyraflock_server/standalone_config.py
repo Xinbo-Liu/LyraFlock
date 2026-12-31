@@ -50,7 +50,7 @@ def validate_installation(
     config: OciWorkbenchConfiguration, *, receipt: bytes, certificate: bytes, commit: str, port: int,
     allow_expired: bool = False,
 ) -> InstallationReceipt:
-    """核对站点及安装绑定，只有离线诊断、续签和快照允许证书已过期。"""
+    """核对站点及安装绑定。仅状态查询、停机维护和快照校验可接受已过期的站点证书。"""
     installed = InstallationReceipt.model_validate(loads_strict_json(receipt.decode("utf-8")))
     if (installed.instance_id != config.storage_instance_id or installed.database_id != config.database_id
             or installed.storage_generation != config.storage_generation or installed.commit != commit

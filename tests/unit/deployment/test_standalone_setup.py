@@ -210,3 +210,14 @@ def test_cli_refuses_unprivileged_or_cleartext_arguments_and_redacts_failures(
     failed.assert_awaited_once_with(stdin=True)
     output = capsys.readouterr()
     assert output.err and PASSWORD not in output.out + output.err
+
+
+def test_port_error_explains_registered_and_interrupted_values(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """换端口后按当前登记启动，未完成的维护则必须沿用原端口。"""
+    monkeypatch.setattr(os, "geteuid", lambda: 0, raising=False)
+    monkeypatch.setattr(setup, "_run", Mock(side_effect=ValueError("standalone_release_or_port_changed")))
+    assert setup.main() == 1
+    message = capsys.readouterr().err
+    assert "LYFK_PORT" in message and "当前登记" in message and "变更前" in message

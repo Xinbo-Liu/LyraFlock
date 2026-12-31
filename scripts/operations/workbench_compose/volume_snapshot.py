@@ -69,8 +69,15 @@ def _permissions(volume: str, name: str, *, directory: bool) -> tuple[int, int, 
 def check_permissions(volumes: dict[str, Path]) -> None:
     """检查服务根、密钥、控制证据及共享配置的属主和权限，拒绝从权限漂移的卷导出。"""
     for volume, root in volumes.items():
-        if volume in ("state", "pgdata"):
-            items = [root, root / (".lyfk-instance" if volume == "state" else "capacity/instance")]
+        if volume == "state":
+            items = [root, root / ".lyfk-instance"]
+        elif volume == "pgdata":
+            # 与恢复共用路径规则。PG 维护 18/ 下的动态文件，capacity 仅投影实例标记。
+            capacity = root / "capacity"
+            if (not stat.S_ISDIR(capacity.lstat().st_mode)
+                    or not stat.S_ISREG((capacity / "instance").lstat().st_mode)):
+                raise ValueError("standalone_snapshot_permissions_invalid")
+            items = [root, *root.iterdir(), *capacity.iterdir()]
         else:
             items = [root, *root.rglob("*")]
         for item in items:

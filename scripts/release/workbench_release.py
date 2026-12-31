@@ -19,10 +19,27 @@ REPOSITORY = "Xinbo-Liu/LyraFlock"
 _ROLES = {"setup": "workbench-setup", "workbench": "workbench"}
 _DOCUMENTS = {
     "LICENSE": "LICENSE", "THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
-    "workbench-guide.md": "deploy/standalone/README.md",
     "maintain.sh": "deploy/standalone/maintain.sh",
 }
 _REPORTS = ("workbench.cdx.json", "setup.cdx.json", "postgres.cdx.json")
+
+
+def installation_guide(root: Path = REPOSITORY_ROOT) -> bytes:
+    """为正式附件与离线包保留同一份安装正文，只移除仓库自动生成的目录导航。"""
+    # 公开复核运行器仅有标准库，不引入 Markdown 渲染器。按独占行识别导航边界。
+    source = read_bytes(root / "deploy/standalone/README.md", max_bytes=8 * 1024**2)
+    lines = source.splitlines(keepends=True)
+    begin = b"<!-- BEGIN GENERATED: scripts.docs.sync_repository_responsibilities -->"
+    end = b"<!-- END GENERATED: scripts.docs.sync_repository_responsibilities -->"
+    markers = [(i, marker) for i, line in enumerate(lines) if (marker := line.rstrip(b"\r\n")) in (begin, end)]
+    if not markers:
+        return source
+    if [marker for _, marker in markers] != [begin, end]:
+        raise ValueError("安装手册的仓库导航边界不完整或重复")
+    first, last = markers[0][0], markers[1][0]
+    if first and lines[first - 1] in (b"\n", b"\r\n"):
+        first -= 1
+    return b"".join(lines[:first] + lines[last + 1:])
 
 
 def render_compose(root: Path, images: dict[str, str], postgres: str | None = None, *, public: bool = False) -> bytes:
@@ -130,6 +147,7 @@ def freeze(batch: Path, commit: str, tag: str, *, verify: bool) -> None:
     images = {role: inspect_image(batch / "images" / role, role, commit, release.release_version) for role in _ROLES}
     refs = {name: image["reference"] for name, image in images.items()}
     materialize("compose.yaml", render_compose(root, refs, public=True))
+    materialize("workbench-guide.md", installation_guide(root))
     for filename, source in _DOCUMENTS.items():
         materialize(filename, read_bytes(root / source, max_bytes=8 * 1024**2))
     for report in _REPORTS:
@@ -139,12 +157,14 @@ def freeze(batch: Path, commit: str, tag: str, *, verify: bool) -> None:
     locks = ("release/current.json", "release/supply-chain.lock.json", "deploy/system-packages.lock.json",
              "uv.lock", "frontend/package-lock.json", "deploy/workbench-compose.Dockerfile")
     postgres = read_json(root / "release/supply-chain.lock.json")["container_images"]["application_postgres"]
-    names = {*_DOCUMENTS, *_REPORTS, "source.tar.gz", "compose.yaml"}
+    names = {*_DOCUMENTS, *_REPORTS, "source.tar.gz", "compose.yaml", "workbench-guide.md"}
     manifest = {
         "schema": "lyraflockWorkbenchRelease/v1", "repository": REPOSITORY, "commit": commit, "tag": tag,
         **asdict(release), "platform": "linux/amd64", "images": {**images, "postgres": {"reference": postgres}},
         "support": {"engine": "29.1.3", "compose": release.toolchain_versions.compose,
-                    "postgres_major": 18, "install": "fresh", "restore": "same-release", "upgrade": False},
+                    "postgres_major": 18, "install": "fresh", "upgrade": False,
+                    "restore": "same-release", "restore_requires_same_engine": True,
+                    "restore_requires_unchanged_source": True},
         "inputs": {name: _hash(root / name) for name in locks},
         "files": {name: _hash(files / name) for name in names},
     }

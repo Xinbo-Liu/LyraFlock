@@ -231,7 +231,7 @@ case "$1" in
         verify_signature
         echo "signed=signed-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
         echo "bundle=$(sha256sum "$files/SHA256SUMS.jsonl" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-        echo "Confirm 230 acceptance of SHA256SUMS digest $CHECKSUMS" >> "$GITHUB_STEP_SUMMARY"
+        echo "请在独立环境验收本批次并核对 SHA256SUMS 的 SHA-256 值 $CHECKSUMS" >> "$GITHUB_STEP_SUMMARY"
         ;;
     publish)
         [[ -n "$ACCEPTED" && "$ACCEPTED" == "$CHECKSUMS" ]]

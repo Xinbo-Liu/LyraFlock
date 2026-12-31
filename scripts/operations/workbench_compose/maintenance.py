@@ -102,12 +102,20 @@ def change(args: list[str]) -> None:
             prior = volumes.installed_receipt(config, port, allow_expired=True)
             op = _Operation(config=config, receipt=prior, args=args)
         _check_volumes(op, port, new_port)
+        config = op.config.model_copy(update={"public_origin": f"https://127.0.0.1:{new_port}"})
+        record = volumes.instance_record(config, op.receipt.commit)
+        # 两份配置分卷提交。续作允许各自停留在本次变更前或变更后，禁止覆盖无关修改。
+        if resume and (
+            OciWorkbenchConfiguration.load() not in (op.config, config)
+            or read_secret(volumes.CONTROL / "instance.json") not in (
+                volumes.instance_record(op.config, op.receipt.commit), record,
+            )
+        ):
+            raise ValueError("standalone_installation_mismatch")
         if not resume:
             volumes.publish(pending, op.model_dump_json().encode())
         fingerprint = _renew() if args == ["renew"] else op.receipt.certificate_sha256
-        config = op.config.model_copy(update={"public_origin": f"https://127.0.0.1:{new_port}"})
         receipt = op.receipt.model_copy(update={"port": new_port, "certificate_sha256": fingerprint})
-        record = volumes.instance_record(config, build_commit())
         if new_port != port:
             volumes.publish(
                 volumes.RUNTIME / "workbench.json", config.model_dump_json().encode(), mode=0o444, replace=True,

@@ -4,7 +4,7 @@ notes="LyraFlock $tag · Linux amd64
 
 [下载与验签步骤](https://github.com/$repo/blob/$commit/release/README.md#download-workbench) · [安装与维护手册](https://github.com/$repo/releases/download/$tag/workbench-guide.md)
 
-本版本支持全新安装和同版恢复。请下载同一版本的附件，勿用于覆盖升级。
+本版本支持全新安装。迁移限同一 Docker 引擎、同一版本，须保留原容器和停机后未改变的原卷组。请勿用于灾难恢复、历史回滚或覆盖升级。
 
 源码提交 $commit
 

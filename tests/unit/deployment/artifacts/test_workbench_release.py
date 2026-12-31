@@ -12,7 +12,9 @@ import pytest
 import yaml
 
 from scripts.assets.planning import selected_modules
+from scripts.common.generated_regions import strip_markdown_generated_region
 from scripts.common.repository_layout import REPOSITORY_ROOT
+from scripts.docs.repository_responsibility_contract import RESPONSIBILITY_REGION_SPEC
 from scripts.release import workbench_release as release
 from scripts.release.workbench_release import render_compose
 
@@ -51,6 +53,27 @@ def _layout(root: Path, role: str, *, arch: str = "amd64", revision: str = _COMM
     return str(manifest["digest"])
 
 
+def test_installation_guide_only_omits_repository_navigation(tmp_path: Path) -> None:
+    """发行入口仅用标准库，实际手册的裁剪结果须与文档同步器一致。"""
+    relative = Path("deploy/standalone/README.md")
+    source = (REPOSITORY_ROOT / relative).read_bytes().decode()
+    expected = strip_markdown_generated_region(relative, source, spec=RESPONSIBILITY_REGION_SPEC)
+    assert release.installation_guide() == expected.encode()
+    guide = tmp_path / relative
+    guide.parent.mkdir(parents=True)
+    before = "安装\r\n".encode()
+    after = "维护\r\n".encode()
+    guide.write_bytes(before + after)
+    assert release.installation_guide(tmp_path) == before + after
+    start = RESPONSIBILITY_REGION_SPEC.begin_marker.encode()
+    end = RESPONSIBILITY_REGION_SPEC.end_marker.encode()
+    guide.write_bytes(before + b"\r\n" + start + b"\r\ncontents\r\n" + end + b"\r\n" + after)
+    assert release.installation_guide(tmp_path) == before + after
+    guide.write_bytes(before + start + b"\n" + after)
+    with pytest.raises(ValueError, match="导航"):
+        release.installation_guide(tmp_path)
+
+
 def test_freeze_verifies_original_outputs_and_excludes_private_data(tmp_path: Path) -> None:
     """构建、待发布和复核消费相同的字节；校验文件不引用自己。"""
     expected = {role: _layout(tmp_path / "images" / role, role) for role in ("setup", "workbench")}
@@ -64,7 +87,12 @@ def test_freeze_verifies_original_outputs_and_excludes_private_data(tmp_path: Pa
     manifest = json.loads((files / "release-manifest.json").read_bytes())
     assert manifest["module_versions"] == _CURRENT["module_versions"]
     assert "maintain.sh" in manifest["files"]
+    guide = (files / "workbench-guide.md").read_bytes()
+    assert guide == release.installation_guide()
+    assert manifest["files"]["workbench-guide.md"] == hashlib.sha256(guide).hexdigest()
     assert manifest["support"]["upgrade"] is False
+    assert manifest["support"]["restore_requires_same_engine"] is True
+    assert manifest["support"]["restore_requires_unchanged_source"] is True
     for role, digest in expected.items():
         item = manifest["images"][role]
         assert item["reference"] == f"ghcr.io/xinbo-liu/lyraflock-{role}@{digest}"

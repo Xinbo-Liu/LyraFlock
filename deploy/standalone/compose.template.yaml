@@ -1,4 +1,4 @@
-# 单机工作台候选。首次运行 docker compose run --rm setup && docker compose up -d --wait
+# 单机工作台的安装、运行和停机维护服务。
 x-install: &install
   image: "@@SETUP@@"
   pull_policy: never

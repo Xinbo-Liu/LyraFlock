@@ -61,14 +61,12 @@ def test_port_updates_both_receipts_and_preserves_identity(
     assert volumes.load_config().public_origin == "https://127.0.0.1:10443"
 
 
-def test_partial_port_change_only_resumes_original_operation(
-    installed: InstallationReceipt, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """控制回执已提交而运行回执未更新时，原命令能续作，启动和改派意图都被阻止。"""
+def _interrupt_port_write(monkeypatch: pytest.MonkeyPatch, target: Path) -> None:
+    """模拟端口维护提交指定文件前被中断。"""
     publish = volumes.publish
 
     def interrupt(path: Path, raw: bytes, *, replace: bool = False, **kwargs: int) -> None:
-        if path == (volumes.RUNTIME / "installed.json"):
+        if path == target:
             raise OSError("interrupted")
         publish(path, raw, replace=replace, **kwargs)
 
@@ -76,6 +74,13 @@ def test_partial_port_change_only_resumes_original_operation(
         patch.setattr(volumes, "publish", interrupt)
         with pytest.raises(OSError, match="interrupted"):
             _change("port", "10443")
+
+
+def test_partial_port_change_only_resumes_original_operation(
+    installed: InstallationReceipt, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """控制回执已提交而运行回执未更新时，原命令能续作，启动和改派意图都被阻止。"""
+    _interrupt_port_write(monkeypatch, volumes.RUNTIME / "installed.json")
     assert (volumes.CONTROL / "installed.json").read_bytes() != (volumes.RUNTIME / "installed.json").read_bytes()
     for args in (("renew",), ("port", "11443")):
         with pytest.raises(ValueError, match="standalone_maintenance_pending"):
@@ -96,6 +101,29 @@ def test_partial_port_change_only_resumes_original_operation(
     assert not (volumes.LOCKS / "maintenance.pending").exists()
     assert (volumes.CONTROL / "installed.json").read_bytes() == (volumes.RUNTIME / "installed.json").read_bytes()
     assert InstallationReceipt.model_validate_json((volumes.CONTROL / "installed.json").read_bytes()).port == 10443
+
+
+def test_port_resume_checks_each_configuration_before_writing(
+    installed: InstallationReceipt, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """运行配置已切换、控制登记尚未切换时，任何一份漂移都必须原样保留。"""
+    control = volumes.CONTROL / "instance.json"
+    runtime = volumes.RUNTIME / "workbench.json"
+    pending = volumes.LOCKS / "maintenance.pending"
+    _interrupt_port_write(monkeypatch, control)
+    changed = OciWorkbenchConfiguration.load().model_copy(update={"database_id": "unrelated"})
+    for path, wrong in ((control, volumes.instance_record(changed, installed.commit)),
+                        (runtime, changed.model_dump_json().encode())):
+        original = path.read_bytes()
+        path.write_bytes(wrong)
+        with monkeypatch.context() as patch, pytest.raises(ValueError, match="standalone_installation_mismatch"):
+            patch.setattr(volumes, "publish", Mock(side_effect=AssertionError("不得覆盖漂移配置")))
+            _change("port", "10443")
+        assert pending.exists() and path.read_bytes() == wrong
+        path.write_bytes(original)
+    _change("port", "10443")
+    assert not pending.exists()
+    assert control.read_bytes() == installed.commit.encode() + b"\n" + runtime.read_bytes()
 
 
 def test_renew_keeps_start_blocked_until_readback_succeeds(

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import stat
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
@@ -230,6 +231,30 @@ def test_only_empty_volumes_and_fixed_key_owners(tmp_path: Path) -> None:
     assert policy("control", "roles.json", directory=False) == (0, 0, 0o600)
     with pytest.raises(ValueError, match="unexpected_file"):
         policy("db-access", "owner", directory=False)
+
+
+def test_pgdata_preflight_matches_restore_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """动态 PG 数据可正常备份，恢复路径策略无法接受的卷顶层与容量目录内容必须提前拒绝。"""
+    wal = tmp_path / "18/docker/pg_wal"
+    wal.mkdir(parents=True)
+    (wal / "000000010000000000000001").touch()
+    (tmp_path / "capacity").mkdir()
+    (tmp_path / "capacity/instance").touch()
+    policy = volume_snapshot._permissions
+
+    def local_mode(volume: str, name: str, *, directory: bool) -> tuple[int, int, int]:
+        """使用真实的路径策略，仅将容器数字属主和模式映射到当前测试文件系统。"""
+        policy(volume, name, directory=directory)
+        info = (tmp_path / name).lstat()
+        return info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)
+
+    monkeypatch.setattr(volume_snapshot, "_permissions", local_mode)
+    volume_snapshot.check_permissions({"pgdata": tmp_path})
+    for extra in (tmp_path / "unexpected", tmp_path / "capacity/unexpected"):
+        extra.touch()
+        with pytest.raises(ValueError, match="snapshot_unexpected_file"):
+            volume_snapshot.check_permissions({"pgdata": tmp_path})
+        extra.unlink()
 
 
 def test_compose_only_fallback_and_release_binding(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

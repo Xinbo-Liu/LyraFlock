@@ -31,7 +31,7 @@ from scripts.operations.workbench_compose.database import inspect_usage, install
 from scripts.operations.workbench_compose.volumes import PG_HBA, PG_UID, WEB_UID, publish, read_secret
 
 _HINTS = {
-    "standalone_maintenance_pending": "有未完成的离线维护，请停机后用原参数重试。",
+    "standalone_maintenance_pending": "有未完成的离线维护，请停机后使用变更前的 LYFK_PORT 和原命令重试。",
     "standalone_active_work": "还有运行中、排队或待补充的任务，请处理完成后再停库。",
     "standalone_not_installed": "请先在原目录运行 docker compose run --rm setup。",
     "两次口令不一致": "两次口令不一致，请重新执行安装命令。",
@@ -40,8 +40,10 @@ _HINTS = {
     "standalone_interactive_password_required": (
         "请在终端运行 setup，或通过 -T setup --password-stdin 从私密标准输入读取口令。"
     ),
-    "standalone_port_invalid": "请在首次安装前将 LYFK_PORT 设为 1024 至 65535 之间的空闲端口。",
-    "standalone_release_or_port_changed": "请使用首次安装时的同一批镜像和 LYFK_PORT。",
+    "standalone_port_invalid": "LYFK_PORT 和换端口命令的目标端口均须为 1024 至 65535 之间的十进制整数。",
+    "standalone_release_or_port_changed": (
+        "请使用同一批镜像，将 LYFK_PORT 设为当前登记的端口。若维护中断，请用变更前的端口和原命令重试。"
+    ),
     "standalone_volume_space_low": "请确认每个数据卷所在磁盘至少有 2 GiB 可用空间。",
     "standalone_initial_admin_mismatch": "创建管理员后安装曾中断，请使用首次输入的口令重试。",
 }

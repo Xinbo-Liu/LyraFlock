@@ -165,10 +165,10 @@ def _build(root: Path, args: argparse.Namespace, stage: Path) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """从预备的资产根和前端构建本地候选镜像。"""
+    """用同一提交的前端与已核验的依赖构建两个镜像，可加载到本地或导出为 OCI 目录。"""
     parser = OperationsArgumentParser(description=__doc__)
     parser.add_argument("--asset-root", type=Path, required=True, help="已准备 backend/build 的仓库外资产根")
-    parser.add_argument("--tag", required=True, help="工作台和初始化镜像共用的本地标签")
+    parser.add_argument("--tag", required=True, help="工作台和初始化镜像共用的标签")
     parser.add_argument("--source-commit", help="可选的预期完整 Git 提交")
     parser.add_argument(
         "--frontend-artifact", type=Path, default=REPOSITORY_ROOT / "frontend/dist", help="同一提交的前端构建目录",
