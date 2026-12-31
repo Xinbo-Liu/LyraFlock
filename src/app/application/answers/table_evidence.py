@@ -236,9 +236,12 @@ def _column_name(label: str) -> str:
 
 
 def _field_selection(
-    fields: dict[str, str], cells: tuple[str, ...], values: dict[str, str], matching: set[str], question: str,
+    fields: dict[str, str], answers: set[str], values: dict[str, str], matching: set[str],
+    question: str, addressed: set[str],
 ) -> tuple[set[str], str]:
-    """原行限定可核事实。逐字明示的字段须覆盖，其他选列不用复述表头；选满整行也不解除歧义。"""
+    """返回已选读数中核对量纲的列和原行歧义。表头出现在问题中不代表用户要求选取该列。"""
+    if not answers:
+        return set(), "当前只能核对对象，尚未定位答复字段。请确认要查的列。"
     labels: dict[str, set[str]] = defaultdict(set)
     readings: dict[str, set[str]] = defaultdict(set)
     question = question.replace("（", "(").replace("）", ")")
@@ -250,33 +253,30 @@ def _field_selection(
         if cell not in matching:
             readings[values[cell]].add(cell)
 
-    selected = set(cells)
-    requested: set[str] = set()
+    named: set[str] = set()
     competing: set[str] = set()
-    addresses = identifier_tokens(question) - set(values.values())
     for name, columns in labels.items():
-        # 只认原行与同列参照的真实地址。相同列名下，单位或地址可以唯一指明列。
-        explicit = {c for c in columns if c.casefold() in addresses
-                    or fields[c].partition(" · ")[0].casefold() in addresses}
-        exact = {c for c in columns if names[c] and names[c].casefold() in question}
-        if explicit or exact or name and name in question:
-            requested.update(explicit | exact or columns)
-        if len(columns) > 1 and columns & (selected - matching) and len(explicit | exact) != 1:
-            competing.update(columns)
-    answers = selected - matching
-    if not answers:
-        return requested, "当前只能核对对象，尚未定位答复字段。请确认要查的列。"
+        if not (selected := columns & answers):
+            continue
+        if len(columns) > 1:
+            located = columns & addressed or {c for c in columns if names[c] and names[c].casefold() in question}
+            if len(located) != 1 or not located & selected:
+                competing.update(columns)
+            named.update(located & selected)
+        elif name and name in question:
+            named.update(selected)
+    targets = named | (addressed & answers)
     # 无表头也有真实坐标。判断候选列看整条原行，不能通过少选或多选制造唯一性。
-    if any(not names[c] and c not in requested for c in answers) and len(values.keys() - matching) > 1:
+    if any(not names[c] and c not in addressed for c in answers) and len(values.keys() - matching) > 1:
         competing.update(values.keys() - matching)
     for cell in answers:
         equal = readings[values[cell]]
-        if len(equal) > 1 and not equal.intersection(requested):
+        if len(equal) > 1 and not equal.intersection(targets):
             competing.update(equal)
     if not competing:
-        return requested, ""
+        return targets or answers, ""
     references = sorted({fields[cell].partition(" · ")[0] or cell for cell in competing})
-    return requested, "原行有多列无法区分。请确认所问字段对应的位置（" + "、".join(references[:8]) + "）。"
+    return targets or answers, "原行有多列无法区分。请确认所问字段对应的位置（" + "、".join(references[:8]) + "）。"
 
 
 def review_table(
@@ -318,10 +318,14 @@ def review_table(
             return TaskValidationIssue(code="table_subject_mismatch", field="direct_quotes", index=index,
                 message="所选原行缺少与问题对应的对象格。" + hint), ""
         fields = {addr: row.headers.get(pos[1], "") for addr in row.values if (pos := xlsx_cell_origin_v1(addr))}
-        named, uncertainty = _field_selection(fields, cells, keys, matching, question)
-        if not named.issubset(cells):
+        # 表头可能嵌在另一列名中，也可能属于别的对象或排除项。只按真实地址要求覆盖本行原格。
+        positions = codes - set(keys.values())
+        addressed = {cell for cell, header in fields.items() if cell.casefold() in positions
+                     or header.partition(" · ")[0].casefold() in positions}
+        if not addressed.issubset(cells):
             return TaskValidationIssue(code="table_field_mismatch", field="direct_quotes", index=index,
-                message="所选记录未覆盖问题明示的同列参考格。请核对原列、表格和限定条件。"), ""
+                message="所选记录未覆盖问题明示的地址。请核对本行数据格和同列参照的位置。"), ""
+        targets, uncertainty = _field_selection(fields, set(cells) - matching, keys, matching, question, addressed)
         dimensions: set[str] = set()
         for cell in cells:
             header = fields[cell]
@@ -331,7 +335,7 @@ def review_table(
             if measured and declared and not measured <= declared:
                 return TaskValidationIssue(code="table_unit_mismatch", field="direct_quotes", index=index,
                     message="原格与表头标明的单位不一致。请核对原始记录，不能借用其他列的单位。"), ""
-            if cell in named or not named and cell not in matching:
+            if cell in targets:
                 dimensions.update(measured)
         if not requested <= dimensions:
             return TaskValidationIssue(code="table_unit_mismatch", field="direct_quotes", index=index,
