@@ -119,10 +119,19 @@ build() {
     for role in setup workbench postgres; do
         local scan=(--input "$batch/images/$role")
         if [[ "$role" == postgres ]]; then scan=("$pg"); fi
-        trivy image --quiet --scanners secret --exit-code 1 --format json --output "$run/$role.secrets" "${scan[@]}"
-        trivy image --quiet --scanners vuln --format json --output "$batch/review/$role.json" "${scan[@]}"
-        trivy image --quiet --format cyclonedx --output "$files/$role.cdx.json" "${scan[@]}"
+        echo "Inspecting $role for secrets"
+        if ! trivy image --no-progress --scanners secret --exit-code 1 --format json \
+                --output "$run/$role.secrets" "${scan[@]}"; then
+            # 原始报告可能含凭据，只输出规则、文件位置和行号，不归档命中内容。
+            jq -c '.Results[]? | .Target as $file | .Secrets[]? | {file: $file, RuleID, StartLine, EndLine}' \
+                "$run/$role.secrets" >&2
+            return 1
+        fi
+        echo "Inspecting $role for vulnerabilities and generating SBOM"
+        trivy image --no-progress --scanners vuln --format json --output "$batch/review/$role.json" "${scan[@]}"
+        trivy image --no-progress --format cyclonedx --output "$files/$role.cdx.json" "${scan[@]}"
     done
+    trivy --version > "$batch/review/trivy-version.txt"
     git archive --format=tar.gz --prefix="lyraflock-$tag/" -o "$files/source.tar.gz" "$commit"
     local sum
     sum=$(materials freeze)
