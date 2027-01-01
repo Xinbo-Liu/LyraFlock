@@ -8,8 +8,26 @@ import { resolve } from 'node:path';
 
 import { resolveFrontendValidationPaths } from '../scripts/common/frontend-validation-paths.mjs';
 
+// Vite 的主包和预览页清单都不包含表格 Worker 及 JSZip 浏览器包内嵌的依赖。
+function previewNotices(): string {
+  const read = (file: string) => readFileSync(resolve(import.meta.dirname, 'node_modules', file), 'utf8');
+  const sheetHeader = read('xlsx/xlsx.mjs').split('\n', 1)[0];
+  // 同版 pako 的 lib/zlib 源文件共用这份声明，根目录的 MIT 许可不含它。
+  const zlib = read('pako/lib/zlib/deflate.js').match(/^\/\/ \(C\)[^\n]*(?:\n\/\/[^\n]*)*/m)?.[0];
+  if (!sheetHeader.includes('SheetJS') || !zlib?.includes('This notice may not be removed'))
+    throw new Error('请复核 SheetJS 和 pako 原包的版权与许可声明');
+  return [
+    '## SheetJS (xlsx)', sheetHeader, read('xlsx/LICENSE'),
+    '## JSZip embedded dependencies',
+    '### pako', read('pako/LICENSE'), zlib,
+    '### lie', read('lie/license.md'),
+    '### immediate', read('immediate/LICENSE.txt'),
+    '### setimmediate', read('setimmediate/LICENSE.txt'),
+  ].join('\n\n');
+}
+
 // 不透明源的预览页不能请求同源 ES 模块。独立构建普通脚本，保留现有 CSP 和依赖许可。
-function wordFrame(outDir: string): Plugin {
+function previewAssets(outDir: string): Plugin {
   const htmlPath = 'assets/document-frame.html';
   async function render() {
     const output = await build({
@@ -33,7 +51,7 @@ function wordFrame(outDir: string): Plugin {
   }
   let licenses: string | Uint8Array | undefined;
   return {
-    name: 'word-frame',
+    name: 'preview-assets',
     async generateBundle() {
       const frame = await render();
       this.emitFile({ type: 'asset', fileName: frame.file, source: frame.code });
@@ -45,6 +63,7 @@ function wordFrame(outDir: string): Plugin {
         const path = resolve(outDir, 'assets/dependency-licenses.txt');
         appendFileSync(path, '\n\n');
         appendFileSync(path, licenses);
+        appendFileSync(path, '\n\n' + previewNotices());
       }
     },
     async configureServer(server) {
@@ -64,7 +83,7 @@ export default defineConfig(({ command }) => {
   const validationPaths = resolveFrontendValidationPaths('business-workbench', process.env.VITEST ? 'test' : command);
   const outDir = validationPaths?.distRoot ?? resolve(import.meta.dirname, 'dist');
   return {
-    plugins: [react(), ...(process.env.VITEST ? [] : [wordFrame(outDir)]), {
+    plugins: [react(), ...(process.env.VITEST ? [] : [previewAssets(outDir)]), {
       name: 'pdf-rendering-resources',
       apply: 'build',
       closeBundle() {
