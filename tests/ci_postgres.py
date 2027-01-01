@@ -15,8 +15,10 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from agent_contracts.deployment.container import APPLICATION_POSTGRES_IMAGE_KEY
 from agent_contracts.deployment.postgres_roles import application_role_contracts
 from scripts.operations.runtime.application_postgres import plan_application_roles
+from scripts.release.supply_chain import SUPPLY_CHAIN_LOCK_PATH, load_supply_chain_lock
 from tests.postgres_resources import TEST_CLUSTER_ADMIN, PostgresTestScope, cluster_identity_grant
 from tests.postgres_resources import run_postgres_docker as _docker
 
@@ -29,26 +31,9 @@ def _private_json(path: Path, value: object) -> None:
 
 
 def locked_postgres_image(repository: Path) -> str:
-    """从两份原锁核对同一平台 manifest，再使用锁定的原始镜像仓库。"""
-    supply = json.loads((repository / "release/supply-chain.lock.json").read_text(encoding="utf-8"))
-    candidate = json.loads(
-        (repository / "docs/knowledge_base/contract/candidate-lock.json").read_text(encoding="utf-8")
-    )
-    locked = supply["container_images"]["application_postgres"].rsplit("@", 1)[-1]
-    if not isinstance(locked, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", locked) is None:
-        raise ValueError("应用 PostgreSQL 镜像摘要非法")
-    matches = [
-        row["artifact"]
-        for row in candidate["components"].values()
-        if row.get("champion_role_code") == "control_database"
-        and row.get("artifact", {}).get("linux_amd64_manifest_digest") == locked
-    ]
-    if len(matches) != 1:
-        raise ValueError("应用 PostgreSQL 与候选原锁的平台镜像不一致")
-    reference = matches[0]["reference"]
-    if not isinstance(reference, str) or re.fullmatch(r"postgres:[A-Za-z0-9_.-]+", reference) is None:
-        raise ValueError("测试 PostgreSQL 原始镜像仓库非法")
-    return reference.split(":", 1)[0] + "@" + locked
+    """复用应用部署合同校验仓库和平台摘要，知识库控制库独立选版。"""
+    lock = load_supply_chain_lock(repository / SUPPLY_CHAIN_LOCK_PATH)
+    return lock.container_images[APPLICATION_POSTGRES_IMAGE_KEY]
 
 
 def _client_network(value: object) -> tuple[str, str]:

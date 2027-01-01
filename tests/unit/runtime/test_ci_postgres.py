@@ -21,6 +21,25 @@ from app.infrastructure.storage.postgres_backup import (
 from app.infrastructure.storage.postgres_backup import tools as backup_tools
 
 
+def test_ci_uses_the_application_image_without_a_knowledge_candidate(tmp_path: Path) -> None:
+    """应用数据库可独立升级，同摘要的其他仓库和同仓库的其他摘要都不能替代。"""
+    from agent_contracts.deployment.container import APPLICATION_POSTGRES_IMAGE, APPLICATION_POSTGRES_IMAGE_KEY
+    from scripts.common.repository_layout import REPOSITORY_ROOT
+    from scripts.release.supply_chain import SUPPLY_CHAIN_LOCK_PATH
+    from tests.ci_postgres import locked_postgres_image
+
+    path = tmp_path / SUPPLY_CHAIN_LOCK_PATH
+    path.parent.mkdir()
+    shutil.copyfile(REPOSITORY_ROOT / SUPPLY_CHAIN_LOCK_PATH, path)
+    assert locked_postgres_image(tmp_path) == APPLICATION_POSTGRES_IMAGE
+    document = json.loads(path.read_bytes())
+    for ref in ("other/" + APPLICATION_POSTGRES_IMAGE, "postgres@sha256:" + "0" * 64):
+        document["container_images"][APPLICATION_POSTGRES_IMAGE_KEY] = ref
+        path.write_text(json.dumps(document), encoding="utf-8")
+        with pytest.raises(ValueError):
+            locked_postgres_image(tmp_path)
+
+
 @pytest.mark.parametrize("container_user", ["0:0", "1001:1001"])
 def test_backup_client_uses_explicit_numeric_container_user(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, container_user: str,

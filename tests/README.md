@@ -118,7 +118,7 @@
   知识库 `pg18` 首装夹具属于数据库级验证，使用 `LYRAFLOCK_KB_A_POSTGRES_DSN` 或
   `LYRAFLOCK_KB_A_POSTGRES_SECRET_ROOT`；二者均未设置时跳过，已设置时必须绑定新的空数据库，不能复用已安装 Schema 的数据库。
 - GitHub 托管 Linux 准出分别准备数据库级与物理级 PostgreSQL 服务，物理服务单独登记 PGDATA 和备份客户端；
-  镜像平台摘要同时核对应用供应链锁与知识库候选锁，准出结束后回收本轮容器及其匿名卷，再移除网络。
+  测试镜像按应用供应链锁与部署合同核对仓库及平台摘要，知识库控制库独立选版。准出结束后回收本轮容器及其匿名卷，再移除网络。
   启动失败保留原始异常，资源回收不改写既有失败码；容器和网络分别尝试回收，清理未完成时明确报告。
 - CI 将节点分成互斥的两组。`ci-root` 运行带 `requires_root` 标记且排除真实 PostgreSQL 与 `release` 的节点，`ci-user` 将其余节点按 PostgreSQL 依赖分给同一 runner 上的两个普通 worker。
   特权阶段在 `/var/lib` 下由 root 新建唯一测试根，整条父链保持 root 独占，不修改 runner 家目录权限；
