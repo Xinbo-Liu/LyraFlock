@@ -92,7 +92,7 @@ scan_secrets() {
     # 限定唯一命中并复核同一摘要镜像中的文件原件，镜像更新时不得沿用路径放行。
     [[ $role == postgres && $# == 1 ]] || return 1
     local key=/etc/ssl/private/ssl-cert-snakeoil.key
-    local expected=79a26a3ff291e5d9b4fc9825d395215b90dfc21cfbea522754a7476f3f493e4e
+    local expected=cbb4ce9d0abe4b416f0d27c8c39638ee0ea8eb3ffb6fd790dde7176dec8c2e8b
     jq -e --arg key "$key" \
         '[.Results[] | .Target as $file | .Secrets[]? | [$file, .RuleID]] == [[$key, "private-key"]]' \
         "$report" > /dev/null || return 1

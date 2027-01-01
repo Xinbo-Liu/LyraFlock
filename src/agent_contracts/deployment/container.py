@@ -83,7 +83,7 @@ class DeploymentExternalImageBinding:
 APPLICATION_POSTGRES_IMAGE_KEY: Final[str] = "application_postgres"
 APPLICATION_POSTGRES_IMAGE: Final[str] = (
     "postgres@"
-    "sha256:41a369edc91d9bdd7a58be6bc71ea0f8f7a3f49e82818a9f0829021ea7840b7c"
+    "sha256:6cac465fdb2d06f43c6ea5460c735aeab0040349dde4999a13b5f50ac48cf774"
 )
 # 与锁定镜像声明的 VOLUME 根一致，避免 Docker 为父目录额外创建匿名卷。
 APPLICATION_POSTGRES_DATA_DIRECTORY: Final[str] = "/var/lib/postgresql"
