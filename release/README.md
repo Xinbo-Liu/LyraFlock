@@ -81,7 +81,9 @@ test "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$commit" &&
 
 工作流只在 `build` 中构建两个 Linux amd64 OCI 目录。构建器校验前端文件和安装入口依赖，生成的最终镜像按平台清单和配置摘要登记。[发行清单生成器](../scripts/release/workbench_release.py)复核镜像层、角色、入口、源码和版本，将发行身份写入[安装入口模板](../deploy/standalone/install.sh)，再冻结 Compose、安装脚本、同版手册、维护脚本、项目源码、许可、三个镜像的 CycloneDX 清单及 `SHA256SUMS`。[发行说明生成脚本](../scripts/release/workbench_draft.sh)从已验签的清单提取入口摘要，生成只使用该标签下载地址的安装命令。
 
-默认演练在展开并检查 Compose 配置后归档。Actions 的 `workbench.tar` 供发行审核和后续上传使用，内含 OCI 目录、附件和 `batch/review/` 下的原始漏洞报告与 Trivy 版本信息。凭据扫描失败会停止构建，命中时仅列出文件位置、行号和规则，原始凭据报告不归档。不能将该归档直接交给 `docker load`。仅构建候选时，工作流不会执行匿名拉取或首装。
+三张镜像都扫描凭据。扫描器故障或未核准的命中会停止构建，日志只列出文件位置、行号和规则，原始凭据报告不归档。唯一例外是锁定的官方 PostgreSQL 镜像随附的 `/etc/ssl/private/ssl-cert-snakeoil.key`。仅当它是唯一命中、规则为 `private-key` 且原件 SHA-256 与已复核值相同时才接受。该示例密钥公开可得，不能用于服务。[数据库入口](../scripts/operations/workbench_compose/guard.sh)显式使用首装生成的 `/db-access/server.key`。更换镜像后需重新核对。
+
+默认演练在展开并检查 Compose 配置后归档。Actions 的 `workbench.tar` 供发行审核和后续上传使用，内含 OCI 目录、附件和 `batch/review/` 下的原始漏洞报告与 Trivy 版本信息。不能将该归档直接交给 `docker load`。仅构建候选时，工作流不会执行匿名拉取或首装。
 
 在 `workbench-packages` 审核本次运行的 `workbench-运行编号-尝试编号` 归档和摘要。确认通过后，上传任务重新核对归档和 OCI 内容，先预检两个包的目标标签，再按原字节复制到 `ghcr.io/xinbo-liu/lyraflock-workbench` 和 `ghcr.io/xinbo-liu/lyraflock-setup`。同一标签仅接受相同的清单摘要。首次创建时，维护者应分别核对这两个包的所有者、内容与可见性，再明确开放公开读取。不要公开其它包。
 

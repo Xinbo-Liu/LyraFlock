@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -316,6 +317,38 @@ def test_frontend_release_prepares_the_backend_before_openapi_validation() -> No
     assert (script.index("Initialize-BackendDependencies") < script.index("scripts.release.supply_chain")
             < script.index('"npm", "ci", "--offline"') < script.index('"npm", "run", "build"')
             < script.index("-m scripts.release.workbench_compose_images"))
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("jq"), reason="凭据审查需要 Linux Bash 和 jq")
+def test_only_the_verified_postgres_example_key_is_accepted(tmp_path: Path) -> None:
+    """扫描器失败、额外命中、错误角色或文件变化均须阻止上传。"""
+    script = (REPOSITORY_ROOT / "scripts/release/workbench_ci.sh").read_text(encoding="utf-8")
+    scan = script[script.index("scan_secrets()"):script.index("\nbuild()")]
+    shell = scan + """
+run=$PWD
+scan_status=$2
+check_status=$3
+trivy() { return "$scan_status"; }
+docker() { grep -Eq '^[a-f0-9]{64}  /etc/ssl/private/ssl-cert-snakeoil.key$' && return "$check_status"; }
+scan_secrets "$1" pinned-image
+"""
+    key = "/etc/ssl/private/ssl-cert-snakeoil.key"
+    match = {"Target": key, "Secrets": [{"RuleID": "private-key", "Match": "private-value"}]}
+    for role, findings, status, checksum, accepted in (
+        ("postgres", [match], 42, 0, True),
+        ("postgres", [match, match], 42, 0, False),
+        ("postgres", [{**match, "Target": "/other.key"}], 42, 0, False),
+        ("postgres", [{**match, "Secrets": [{"RuleID": "other"}]}], 42, 0, False),
+        ("postgres", [match], 42, 1, False),
+        ("postgres", [match], 1, 0, False),
+        ("workbench", [match], 42, 0, False),
+        ("setup", [], 0, 0, True),
+    ):
+        (tmp_path / f"{role}.secrets").write_text(json.dumps({"Results": findings}), encoding="utf-8")
+        result = subprocess.run(["bash", "-euc", shell, "scan", role, str(status), str(checksum)],
+                                cwd=tmp_path, capture_output=True, timeout=10)
+        assert (result.returncode == 0) == accepted
+        assert b"private-value" not in result.stdout + result.stderr
 
 
 def test_publication_has_distinct_permissions_and_no_rebuild() -> None:

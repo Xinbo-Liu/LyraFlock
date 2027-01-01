@@ -78,6 +78,28 @@ alpine_input() {
     return 1
 }
 
+scan_secrets() {
+    local role=$1 status=0
+    shift
+    local report="$run/$role.secrets"
+    echo "Inspecting $role for secrets"
+    trivy image --no-progress --scanners secret --exit-code 42 --format json --output "$report" "$@" || status=$?
+    if [[ $status == 0 ]]; then return 0; fi
+    # 区分命中与扫描器故障。原始报告可能含凭据，不打印匹配内容，也不归档。
+    [[ $status == 42 ]] || return "$status"
+    jq -c '.Results[] | .Target as $file | .Secrets[]? | {file: $file, RuleID, StartLine, EndLine}' "$report" >&2
+    # 官方 PostgreSQL 自带的 localhost 示例密钥已公开。guard.sh 只使用实例卷中的 server.key。
+    # 限定唯一命中并复核同一摘要镜像中的文件原件，镜像更新时不得沿用路径放行。
+    [[ $role == postgres && $# == 1 ]] || return 1
+    local key=/etc/ssl/private/ssl-cert-snakeoil.key
+    local expected=79a26a3ff291e5d9b4fc9825d395215b90dfc21cfbea522754a7476f3f493e4e
+    jq -e --arg key "$key" \
+        '[.Results[] | .Target as $file | .Secrets[]? | [$file, .RuleID]] == [[$key, "private-key"]]' \
+        "$report" > /dev/null || return 1
+    echo "$expected  $key" | docker run --pull=never --rm -i --network none --read-only \
+        --entrypoint sha256sum "$1" --strict -c -
+}
+
 build() {
     mkdir -p "$files" "$batch/review" "$DOCKER_CONFIG/cli-plugins"
     local frontend=(--module backend/development --module frontend/workbench --module toolchain/powershell)
@@ -119,14 +141,7 @@ build() {
     for role in setup workbench postgres; do
         local scan=(--input "$batch/images/$role")
         if [[ "$role" == postgres ]]; then scan=("$pg"); fi
-        echo "Inspecting $role for secrets"
-        if ! trivy image --no-progress --scanners secret --exit-code 1 --format json \
-                --output "$run/$role.secrets" "${scan[@]}"; then
-            # 原始报告可能含凭据，只输出规则、文件位置和行号，不归档命中内容。
-            jq -c '.Results[]? | .Target as $file | .Secrets[]? | {file: $file, RuleID, StartLine, EndLine}' \
-                "$run/$role.secrets" >&2
-            return 1
-        fi
+        scan_secrets "$role" "${scan[@]}"
         echo "Inspecting $role for vulnerabilities and generating SBOM"
         trivy image --no-progress --scanners vuln --format json --output "$batch/review/$role.json" "${scan[@]}"
         trivy image --no-progress --format cyclonedx --output "$files/$role.cdx.json" "${scan[@]}"
