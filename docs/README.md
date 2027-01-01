@@ -16,7 +16,10 @@
 
 ## 管理站点
 
-想在本机试用，请下载 [Linux 单机包](../deploy/quickstart.md)，按照指南[完成安装并首次登录](../deploy/quickstart.md#从空目录登录)，再[接入文本服务](../deploy/quickstart.md#接入第一个文本服务)。备份和恢复时，请使用[同一构建版本的单机包](../deploy/quickstart.md#停机备份和同版恢复)。
+在 Linux amd64 主机上试用时，根据已有环境和交付文件选择一种方式。
+
+- **Docker Compose**　从[在线一键安装](../deploy/standalone/README.md#在线一键安装)或[手动与离线安装](../deploy/standalone/README.md#手动下载与离线安装)开始，登录后[接入文本模型](../deploy/standalone/README.md#可选接入首个文本模型)。迁移时请保留[原容器和完整卷组](../deploy/standalone/README.md#加密备份与同机迁移)。
+- **原生单机包**　按照指南[完成安装并首次登录](../deploy/quickstart.md#从空目录登录)，再[接入文本服务](../deploy/quickstart.md#接入第一个文本服务)。备份和恢复时，请使用[同一构建版本的单机包](../deploy/quickstart.md#停机备份和同版恢复)。
 
 为团队部署时，请使用[受管工作台](../deploy/workbench_host/README.md#安装与日常使用)。先配置[成员与组织权限](governance/identity_scope_material_flow.md)，再检查[智能体发布状态](module_design/agent_management.md#草稿试用与发布)，并[验证团队需要的功能](governance/capabilities.md)。日常维护和故障排查请参阅[运维手册](../deploy/OPERATIONS.md)。
 

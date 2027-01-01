@@ -187,6 +187,8 @@ registry() {
     echo "files=attachments-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 }
 
+# 在托管运行器预拉取并核验镜像，用标准输入完成无人值守首装。
+# 发行页命令的交互、入口验签和无缓存自动拉取另在独立环境验收。
 smoke() {
     check_files
     unset GH_TOKEN GITHUB_TOKEN DOCKER_AUTH_CONFIG

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -74,8 +77,8 @@ def test_installation_guide_only_omits_repository_navigation(tmp_path: Path) -> 
         release.installation_guide(tmp_path)
 
 
-def test_freeze_verifies_original_outputs_and_excludes_private_data(tmp_path: Path) -> None:
-    """构建、待发布和复核消费相同的字节；校验文件不引用自己。"""
+def _frozen_release(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    """用同一套发行入口生成测试所需的附件和校验清单。"""
     expected = {role: _layout(tmp_path / "images" / role, role) for role in ("setup", "workbench")}
     files = tmp_path / "files"
     files.mkdir()
@@ -83,10 +86,20 @@ def test_freeze_verifies_original_outputs_and_excludes_private_data(tmp_path: Pa
     for role in ("workbench", "setup", "postgres"):
         (files / f"{role}.cdx.json").write_text('{"bomFormat":"CycloneDX","components":[{}]}', encoding="utf-8")
     release.freeze(tmp_path, _COMMIT, _TAG, verify=False)
+    return files, expected
+
+
+def test_freeze_verifies_original_outputs_and_excludes_private_data(tmp_path: Path) -> None:
+    """构建、待发布和复核消费相同的字节；校验文件不引用自己。"""
+    files, expected = _frozen_release(tmp_path)
     release.freeze(tmp_path, _COMMIT, _TAG, verify=True)
     manifest = json.loads((files / "release-manifest.json").read_bytes())
     assert manifest["module_versions"] == _CURRENT["module_versions"]
-    assert "maintain.sh" in manifest["files"]
+    assert (files / "maintain.sh").read_bytes() == (REPOSITORY_ROOT / "deploy/standalone/maintain.sh").read_bytes()
+    installer = (files / "install.sh").read_bytes()
+    assert b"@@" not in installer and _COMMIT.encode() in installer and _TAG.encode() in installer
+    for name in ("install.sh", "maintain.sh"):
+        assert manifest["files"][name] == hashlib.sha256((files / name).read_bytes()).hexdigest()
     guide = (files / "workbench-guide.md").read_bytes()
     assert guide == release.installation_guide()
     assert manifest["files"]["workbench-guide.md"] == hashlib.sha256(guide).hexdigest()
@@ -116,9 +129,126 @@ def test_freeze_verifies_original_outputs_and_excludes_private_data(tmp_path: Pa
     with pytest.raises(ValueError, match="未登记"):
         release.freeze(tmp_path, _COMMIT, _TAG, verify=True)
     (files / "private.env").unlink()
-    (files / "compose.yaml").write_bytes(b"changed")
-    with pytest.raises(ValueError, match="compose.yaml"):
-        release.freeze(tmp_path, _COMMIT, _TAG, verify=True)
+    for name in ("compose.yaml", "install.sh"):
+        original = (files / name).read_bytes()
+        (files / name).write_bytes(b"changed")
+        with pytest.raises(ValueError, match=re.escape(name)):
+            release.freeze(tmp_path, _COMMIT, _TAG, verify=True)
+        (files / name).write_bytes(original)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="安装命令使用 Linux Bash 与 GNU sha256sum")
+def test_release_command_verifies_the_download_before_running_it(tmp_path: Path) -> None:
+    """只渲染发布说明，用替身下载验证失败、内容损坏、交互输入和临时文件清理。"""
+    draft = (REPOSITORY_ROOT / "scripts/release/workbench_draft.sh").read_text(encoding="utf-8")
+    render, _ = draft.split("\nrelease=$(gh api", 1)
+    payload = b'printf "%s\\n" "$#" > called\ncat >> called\n'
+    digest = hashlib.sha256(payload).hexdigest()
+    checksums = tmp_path / "SHA256SUMS"
+    checksums.write_text(f'{"0" * 64}  maintain.sh\n{digest}  install.sh\n', encoding="ascii")
+    env = {"repo": release.REPOSITORY, "tag": _TAG, "commit": _COMMIT, "files": str(tmp_path),
+           "CHECKSUMS": hashlib.sha256(checksums.read_bytes()).hexdigest()}
+    notes = subprocess.run(["bash", "-euc", render + '\nprintf "%s" "$notes"'], env=env, capture_output=True,
+                           text=True, check=True, timeout=10).stdout
+    command, = re.findall(r"```bash\n([^\n]+)\n```", notes)
+    assert f"https://github.com/{release.REPOSITORY}/releases/download/{_TAG}/install.sh" in command
+    assert _COMMIT not in command and command.count(_TAG) == 1
+    scratch = tmp_path / "temporary files"
+    scratch.mkdir()
+    download = """curl() {
+        while (( $# )); do
+            if [[ $1 == -o ]]; then cp payload "$2" && return "$status"; fi
+            shift
+        done
+        return 2
+    }
+    """
+    for status, content in (("22", payload), ("0", payload[:-1]), ("0", payload + b"# changed\n"), ("0", payload)):
+        (tmp_path / "payload").write_bytes(content)
+        result = subprocess.run(["bash", "-c", download + command], cwd=tmp_path, input=b"terminal\n",
+                                env={"TMPDIR": str(scratch), "status": status}, capture_output=True, timeout=10)
+        assert not list(scratch.iterdir())
+        if status == "0" and content == payload:
+            assert result.returncode == 0, result.stderr
+            assert (tmp_path / "called").read_text(encoding="ascii").splitlines() == ["0", "terminal"]
+        else:
+            assert result.returncode != 0 and not (tmp_path / "called").exists()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="安装脚本需要 Linux 伪终端和 GNU 工具")
+@pytest.mark.parametrize(("fault", "reason"), [
+    ("signature", "来源验证"), ("checksum", "maintain.sh"), ("port", "8443"), ("container", "已有容器"),
+    ("existing", "空目录"), ("hidden", "空目录"), ("remote", "本机 Docker"), ("project", "项目名"),
+])
+def test_installer_stops_before_creating_resources(tmp_path: Path, fault: str, reason: str) -> None:
+    """执行发行脚本和实际摘要核验。外部调用只模拟到冲突检查，记录任何越界的 Docker 命令。"""
+    files, _ = _frozen_release(tmp_path)
+    target = tmp_path / "install here"
+    target.mkdir()
+    if fault in {"existing", "hidden"}:
+        (target / ("compose.yaml" if fault == "existing" else ".env")).write_bytes(b"preserve")
+    before = {path: path.read_bytes() for path in target.iterdir()}
+    (files / "SHA256SUMS.jsonl").write_bytes(b"{}")
+    if fault == "checksum":
+        (files / "maintain.sh").write_bytes(b"changed")
+    shell = r"""
+    uname() { echo 'Linux x86_64'; }
+    curl() {
+        local url=${!#}
+        while [[ $1 != -o ]]; do shift; done
+        cp -- "$files/${url##*/}" "$2"
+    }
+    gh() {
+        if [[ $1 == --version ]]; then echo 'gh version 2.102.0'; return; fi
+        printf '%s\n' "$@" > "$files/verification"
+        [[ $fault != signature ]]
+    }
+    docker() {
+        if [[ $1 == context ]]; then
+            if [[ $fault == remote ]]; then echo ssh://example.invalid; else echo unix:///test.sock; fi
+            return
+        fi
+        [[ $DOCKER_HOST == unix:///test.sock && ! -v DOCKER_CONTEXT ]] || return 1
+        case "$*" in
+            "info "*) echo linux/amd64 ;;
+            "compose version") ;;
+            "compose config --format json") cat .env ;;
+            "ps -q") ;;
+            "ps -aq --filter label=com.docker.compose.project=lyraflock-"*) echo stopped ;;
+            *) echo "$*" >> "$files/unexpected"; return 1 ;;
+        esac
+    }
+    jq() {
+        if [[ $2 == .name ]]; then
+            if [[ $fault == project ]]; then echo different; else sed -n 's/^COMPOSE_PROJECT_NAME=//p'; fi
+        fi
+    }
+    ss() { if [[ $fault == port ]]; then echo LISTEN; fi; }
+    source "$0"
+    """
+    master, terminal = os.openpty()
+    try:
+        result = subprocess.run(["bash", "-c", shell, files / "install.sh"],
+                                stdin=terminal, stdout=terminal, stderr=subprocess.PIPE, encoding="utf-8",
+                                env={"files": str(files), "fault": fault, "DOCKER_CONTEXT": "local"},
+                                cwd=target, timeout=10)
+    finally:
+        os.close(terminal)
+        os.close(master)
+    assert result.returncode != 0 and reason in result.stderr, result.stderr
+    assert not (files / "unexpected").exists()
+    assert {path: path.read_bytes() for path in target.iterdir()} == before
+    if fault in {"existing", "hidden", "remote"}:
+        assert not (files / "verification").exists()
+        return
+    args = (files / "verification").read_text(encoding="utf-8").splitlines()
+    assert args[:2] == ["attestation", "verify"]
+    assert Path(args[2]).name == "SHA256SUMS" and "--deny-self-hosted-runners" in args
+    assert args[args.index("--bundle") + 1] == args[2] + ".jsonl"
+    assert args[args.index("--repo") + 1] == release.REPOSITORY
+    assert args[args.index("--signer-workflow") + 1] == f"{release.REPOSITORY}/.github/workflows/release-workbench.yml"
+    assert args[args.index("--source-ref") + 1] == "refs/tags/" + _TAG
+    assert args[args.index("--source-digest") + 1] == _COMMIT
 
 
 @pytest.mark.parametrize("change", ["platform", "revision", "layer", "tag"])

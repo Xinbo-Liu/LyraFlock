@@ -4,7 +4,23 @@
 
 ## 首次安装
 
-准备独立空目录、未占用的 Compose 项目名和本地命名卷。不要复用原生单机、受管项目或其他 PostgreSQL 数据目录。按手头的发行文件选择下列一种方式。仓库源码中的 `compose.template.yaml` 含镜像占位符，不能代替发行包内的 `compose.yaml`。
+### 在线一键安装
+
+在本机 Linux amd64 Docker Engine 和 Compose 插件可用的交互式 Bash 终端中操作。另需 curl、GitHub CLI（gh 2.102.0 或更新稳定版）、jq、iproute2 的 ss、awk、grep 和 GNU coreutils。确保能访问 GitHub、验签信任根服务、GHCR 和 Docker Hub。公开发行无需登录仓库。安装命令以当前用户权限运行，该用户须能直接操作本机 Docker。
+
+1. 在只允许本人写入的空目录中打开 Bash。目录中也不能有隐藏文件。使用本机 Docker 的 Unix 套接字，勿设置 `COMPOSE_*`。默认端口 8443。若端口被占用，可先执行 `export LYFK_PORT=28443` 指定空闲端口。命令在当前目录下创建 `lyraflock`，把带随机后缀的项目名和端口写入其中的 `.env`。请保留该文件。
+2. 在 [GitHub Releases](https://github.com/Xinbo-Liu/LyraFlock/releases) 选择提供 `install.sh` 的稳定版，确认仓库与版本后复制说明中的整行安装命令。命令先完整下载入口并核对 SHA-256，脚本已固定仓库、标签和提交，无须追加参数。请勿改成 `curl | bash`、直接运行仓库模板或拼接其他版本的附件。
+3. 两次输入相同的 15 至 256 字符管理员口令。等待服务健康，核对终端显示的证书指纹，以 `admin` 登录。地址只对安装主机的回环接口开放。远程使用请按终端提示在客户端建立 SSH 转发，将示例中的用户和主机换成实际值。
+
+安装进程固定使用预检时的本机 Docker 套接字，不修改默认上下文。入口或附件下载、校验、验签失败不会启动服务。检测到已有目录、同名项目容器、网络、数据卷或端口占用时，入口会拒绝继续。请勿删除旧卷腾出名称，也不要并发争用同一端口。
+
+在线命令已完成初始化和启动。运行 `cd lyraflock`，在同一 Docker 引擎上进行[日常操作](#日常运行)或[接入首个文本模型](#可选接入首个文本模型)。请勿在该目录中再次执行发行页命令。
+
+如果已显示安装目录后中断，请保留原目录和全部数据，进入该目录，参考下方中断说明和 `docker compose ps -a` 核对状态。首次拉取失败或口令输入中断时，在确认原卷完整且没有另一项安装进行后，执行下方标准启动命令。数据库初始化中断、卷组缺失或身份不符时请停机核查。重复执行发行页命令不会覆盖目录、恢复服务或升级。
+
+### 手动下载与离线安装
+
+仅在手动安装或使用离线包时执行本节。准备独立空目录、未占用的 Compose 项目名和本地命名卷。不要复用原生单机、受管项目或其他 PostgreSQL 数据目录。按手头的发行文件选择下列一种方式。仓库源码中的 `compose.template.yaml` 含镜像占位符，不能代替发行包内的 `compose.yaml`。
 
 - **已收到离线安装包**。先将整个 tar 文件的 SHA-256 与交付记录核对，一致后再解包。进入含 `compose.yaml` 的目录，确认 `IMAGES` 中的本地标签没有被其他项目占用，执行 `sha256sum -c SHA256SUMS && docker load -i images.tar.gz`。离线版只使用已导入的镜像。保留同批次的 `IMAGES`、`SOURCE`、`compose.yaml` 和 `maintain.sh`，迁移时仍需使用。
 - **从正式发行页安装**。按同一 GitHub Release 的「下载与验签步骤」，用 `SHA256SUMS.jsonl` 验证 `SHA256SUMS` 的来源，逐项核验 `compose.yaml`、`release-manifest.json`、`maintain.sh` 和 `workbench-guide.md`。四项都通过后保留这些文件。只有下载了清单中的全部附件时，才直接运行 `sha256sum --strict -c SHA256SUMS`。Compose 会按摘要拉取镜像，也可提前执行 `docker compose --profile admin pull`。
@@ -32,7 +48,7 @@ docker compose run --rm setup && docker compose up -d --wait
 
 常驻服务只有 `web` 和 `db`。准备任务 `prepare` 成功后退出码为 0。Web 以 UID 10001 运行，通过实例专属 TLS 证书连接数据库。数据库端口不对宿主发布。安装记录不代表服务在线，健康状态以 `ps` 为准。
 
-保留原目录、项目名、发行文件和全部六个命名卷。重跑安装只复核已完成的实例，不重置管理员。若建库或创建账号期间中断，使用原口令和相同镜像重试。若数据库文件初始化中断、缺卷或实例身份不匹配，请停机保留现场，核对卷组和安装记录。不要执行 `down -v`、调换单个卷或直接替换镜像。当前不支持跨版本升级或团队知识库。
+保留原目录、项目名、发行文件和全部六个命名卷。在原目录重跑 `docker compose run --rm setup` 只复核已完成的实例，不重置管理员。若建库或创建账号期间中断，使用原口令和相同镜像重试。若数据库文件初始化中断、缺卷或实例身份不匹配，请停机保留现场，核对卷组和安装记录。不要执行 `down -v`、调换单个卷或直接替换镜像。当前不支持跨版本升级或团队知识库。
 
 ## 可选接入首个文本模型
 
@@ -91,6 +107,7 @@ docker compose -p lyfk-restored up -d --wait
 <summary>展开目录与文件职责</summary>
 
 - [compose.template.yaml](compose.template.yaml) — 单机工作台的安装、运行和停机维护服务。
+- [install.sh](install.sh) — 单机首装入口模板。冻结时写入发行身份，下载验签后交给 Compose 和 setup。
 - [maintain.sh](maintain.sh) — Linux 单机工作台的停机备份及同版迁移。数据库校验与归档逻辑均由离线安装工具执行。
 
 </details>

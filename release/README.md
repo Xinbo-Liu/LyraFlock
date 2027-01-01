@@ -20,7 +20,7 @@ PYTHONPATH="$PWD/src" python -B -m scripts.common.source_archive
 
 在 PowerShell 中，先执行 `$env:PYTHONPATH = (Resolve-Path ./src).Path`，再运行 `python -B -m scripts.common.source_archive`。核对 `sourceCommit` 与可信提交一致、`sourceDirty` 为 `false`。`sourceStatus` 是包内清单的摘要，和归档本身的摘要分开核对。验证结束后关闭该终端。
 
-Linux amd64 单机包使用[工作台制包步骤](../docs/development/workbench_package.md)。选择 `--runtime-mode workbench` 和同一提交的前端制品，不传 `--module` 或 `--images`。独立描述为 `lyraflockWorkbenchPackage/v1`，解压后按[单机指南](../deploy/quickstart.md)操作。下文涉及资产索引、镜像与 `publish` 的流程用于受管交付，无需用于单机安装。
+Linux amd64 原生单机包使用[工作台制包步骤](../docs/development/workbench_package.md)。选择 `--runtime-mode workbench` 和同一提交的前端制品，不传 `--module` 或 `--images`。独立描述为 `lyraflockWorkbenchPackage/v1`，解压后按[原生单机指南](../deploy/quickstart.md)操作。下节的 Compose 镜像和安装附件由独立的容器发行工作流生成。
 
 ## 工作台单机容器发行
 
@@ -30,7 +30,11 @@ Linux amd64 单机包使用[工作台制包步骤](../docs/development/workbench
 
 ### 下载和核验已发布的版本
 
-在独立空目录中用 Bash、curl、GitHub CLI 和 sha256sum 下载并核验文件。输入从主仓库受保护标签确认的完整提交。也可先在另一台验证机完成这些步骤，再将两个校验文件和四个安装附件原样转交给 Linux amd64 安装机。公开附件下载和按摘要拉取镜像均无需仓库凭据。
+**在线一键安装**　在主仓库的 [GitHub Releases](https://github.com/Xinbo-Liu/LyraFlock/releases) 选择提供 `install.sh` 的稳定发行，按[安装条件](../deploy/standalone/README.md#在线一键安装)准备主机，在空目录复制执行该版本说明中的一行 Bash 命令。命令完整下载入口并先核对说明中固定的 SHA-256，下载或核对失败时不执行。初始信任来自你确认的发行页和命令。若无法信任该页面，请独立确认受保护标签和源码后使用下方手动步骤。
+
+发行版 `install.sh` 内含固定的仓库、标签和提交，无须追加参数。入口使用 GitHub CLI 验证 `SHA256SUMS` 的来源证明，限定仓库、签名工作流、标签、提交和托管运行器。通过后按该清单核对入口自身和四个安装附件。全程使用指定标签的下载地址，公开下载无需登录仓库。
+
+**手动验签**　在独立空目录中用 Bash、curl、GitHub CLI（gh 2.102.0 或更新稳定版）、awk 和 sha256sum 下载并核验文件。输入从主仓库受保护标签确认的完整提交。首次验签需联网获取信任根。也可先在另一台验证机完成这些步骤，再将两个校验文件和四个安装附件原样转交给 Linux amd64 安装机。
 
 ```bash
 (
@@ -40,12 +44,12 @@ Linux amd64 单机包使用[工作台制包步骤](../docs/development/workbench
   read -rp '对应的完整提交 ' commit
   [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(b[1-9][0-9]*)?$ && "$commit" =~ ^[a-f0-9]{40}$ ]]
   url="https://github.com/$repo/releases/download/$tag"
-  curl --proto '=https' -fsSLO "$url/{SHA256SUMS,SHA256SUMS.jsonl}"
-  gh attestation verify SHA256SUMS --bundle SHA256SUMS.jsonl --repo "$repo" \
+  curl -q --proto '=https' --fail-early -fsSLO "$url/{SHA256SUMS,SHA256SUMS.jsonl}"
+  GH_HOST=github.com gh attestation verify SHA256SUMS --bundle SHA256SUMS.jsonl --repo "$repo" \
     --signer-workflow "$repo/.github/workflows/release-workbench.yml" \
     --source-digest "$commit" --source-ref "refs/tags/$tag" --deny-self-hosted-runners
   for name in compose.yaml release-manifest.json maintain.sh workbench-guide.md; do
-    curl --proto '=https' -fsSLO "$url/$name"
+    curl -q --proto '=https' -fsSLO "$url/$name"
     awk -v name="$name" '$2 == name' SHA256SUMS | sha256sum --strict -c -
   done
 )
@@ -57,13 +61,15 @@ Linux amd64 单机包使用[工作台制包步骤](../docs/development/workbench
 
 ### 第一次发布前
 
-1. 将工作流合入默认分支，在 GitHub 配置产品标签保护。为 `workbench-packages` 和 `workbench-release` 两个环境配置必需审核人，限制为受保护的产品标签并禁止自行审批。核对 Actions 有权写入两个专用 GHCR 包、创建来源证明和发布正式附件。
+1. 将工作流合入默认分支，按[应用版本](current.json)确定产品标签，例如 `1.0.0` 对应 `v1.0.0`。在 GitHub 禁止更新和删除该标签。为 `workbench-packages` 和 `workbench-release` 两个环境分别配置必需审核人，仅允许目标产品标签部署。单维护者仓库由所有者分别核对并批准上传和公开，需允许发起者审批，不能将其计为独立复核。团队可改用独立审核人并禁止自批。核对 Actions 有权写入两个专用 GHCR 包、创建来源证明和发布正式附件。
 2. 使用[供应链锁](supply-chain.lock.json)中的 Python、uv、PostgreSQL、Buildx、BuildKit 和 Actions。前端由资产入口准备同一提交的 npm 离线缓存。若 Alpine 原站轮换了已锁定的 musl-utils 包，工作流按相同仓库路径依次尝试华为和阿里镜像，只有大小和 SHA-256 均与锁一致的文件才进入资产准备。
 3. 按[第三方声明](../THIRD_PARTY_NOTICES.md)检查实际交付的脚本、前端、原生二进制和系统库。随包的项目源码归档只包含当前项目提交。需提供额外许可或对应源码材料时，先在该提交中备齐并核对，再允许分发。查看 Trivy 的漏洞报告，按本页的适用性规则记录结论，未完成复核时不批准上传。
 
 ### 构建和上传
 
-在干净的检出中，使用已认证的 GitHub CLI。以下命令使用仓库所选版本和**已经存在**的产品标签。先确认该标签指向要发布的完整提交。单独演练构建时，改用 `-f publish=false`，演练产生的附件不能拿来替换发布任务的输入。
+使用已认证的 GitHub CLI。推送到 `main` 不会触发发行。在打标签前，可用 `gh workflow run release-workbench.yml -R Xinbo-Liu/LyraFlock --ref main -f publish=false` 检查候选构建。候选通过后，核对主分支提交并为该提交创建受保护的产品标签。演练产生的附件不能替代发布任务的输入。
+
+以下正式发行命令要求干净检出和**已经存在**的产品标签。先确认标签指向要发布的完整提交。
 
 ```bash
 repo=Xinbo-Liu/LyraFlock
@@ -73,7 +79,7 @@ test "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$commit" &&
   gh workflow run release-workbench.yml -R "$repo" --ref "$tag" -f publish=true
 ```
 
-工作流只在 `build` 中构建两个 Linux amd64 OCI 目录。构建器校验前端文件和安装入口依赖，生成的最终镜像按平台清单和配置摘要登记。[发行清单生成器](../scripts/release/workbench_release.py)复核镜像层、角色、入口、源码和版本，冻结 Compose、同版手册、维护脚本、项目源码、许可、三个镜像的 CycloneDX 清单及 `SHA256SUMS`。
+工作流只在 `build` 中构建两个 Linux amd64 OCI 目录。构建器校验前端文件和安装入口依赖，生成的最终镜像按平台清单和配置摘要登记。[发行清单生成器](../scripts/release/workbench_release.py)复核镜像层、角色、入口、源码和版本，将发行身份写入[安装入口模板](../deploy/standalone/install.sh)，再冻结 Compose、安装脚本、同版手册、维护脚本、项目源码、许可、三个镜像的 CycloneDX 清单及 `SHA256SUMS`。[发行说明生成脚本](../scripts/release/workbench_draft.sh)从已验签的清单提取入口摘要，生成只使用该标签下载地址的安装命令。
 
 默认演练在展开并检查 Compose 配置后归档。Actions 的 `workbench.tar` 供发行审核和后续上传使用，内含 OCI 目录、附件和 `batch/review/` 下的原始漏洞报告。不能将它直接交给 `docker load`。仅构建候选时，工作流不会执行匿名拉取或首装。
 
@@ -98,7 +104,9 @@ gh attestation verify SHA256SUMS --bundle SHA256SUMS.jsonl --repo "$repo" \
 sha256sum SHA256SUMS | cut -d' ' -f1 | gh secret set WORKBENCH_ACCEPTED_SHA256 -R "$repo" --env workbench-release
 ```
 
-发布任务检查验收摘要和签名，逐个回读草稿附件并比对原字节，再核对标签指向。公开后，`public-check` 从指定版本的公开地址下载全部附件，核对校验文件和签名包的摘要，先匿名拉取三个镜像，再安装和登录。要验证只下载四个安装附件并由 Compose 自动拉取镜像的路径，可在无镜像缓存的独立环境按[用户下载步骤](#下载和核验已发布的版本)复测。
+发布任务检查验收摘要和签名，逐个回读草稿附件并比对原字节，再核对标签指向。公开后，`public-check` 从指定版本的公开地址下载全部附件，核对校验文件和签名包的摘要，先匿名拉取三个镜像，再通过 Compose 安装和登录。
+
+另在没有凭据、镜像、容器和卷的独立引擎上，从空目录复制执行正式发行页的[一键安装命令](#下载和核验已发布的版本)。核对入口下载和验签、Compose 按摘要自动拉取、管理员交互、HTTPS 登录及重启后的数据。保留实际标签、提交、清单摘要和结果。不要把预拉取镜像的工作流记录当作这一步的验收结果。
 
 工作流不会自动设置 `latest`。稳定版通过复测后，维护者才能考虑更新默认推荐入口。预发布版始终使用指定版本链接。
 

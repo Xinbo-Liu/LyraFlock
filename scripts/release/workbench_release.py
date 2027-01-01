@@ -42,6 +42,18 @@ def installation_guide(root: Path = REPOSITORY_ROOT) -> bytes:
     return b"".join(lines[:first] + lines[last + 1:])
 
 
+def _render(template: bytes, **values: str) -> bytes:
+    """只替换单机发行模板中唯一的具名占位符，保留 Bash 和 Compose 自身的变量。"""
+    for key, value in values.items():
+        token = f"@@{key}@@".encode("ascii")
+        if template.count(token) != 1:
+            raise ValueError(f"单机发行模板必须恰好包含一个 {key} 占位符")
+        template = template.replace(token, value.encode("ascii"))
+    if b"@@" in template:
+        raise ValueError("单机发行模板仍有未识别的占位符")
+    return template
+
+
 def render_compose(root: Path, images: dict[str, str], postgres: str | None = None, *, public: bool = False) -> bytes:
     """只替换模板里的三个镜像引用，保留 Compose 的环境变量及原始字节布局。"""
     locked = read_json(root / "release/supply-chain.lock.json")["container_images"]["application_postgres"]
@@ -56,14 +68,7 @@ def render_compose(root: Path, images: dict[str, str], postgres: str | None = No
             if not re.fullmatch(rf"{re.escape(prefix)}sha256:[0-9a-f]{{64}}", images[role]):
                 raise ValueError("公开单机镜像必须使用对应项目的完整仓库摘要")
         template = template.replace(b"pull_policy: never", b"pull_policy: missing")
-    for key, reference in (("WEB", images["workbench"]), ("SETUP", images["setup"]), ("POSTGRES", postgres or locked)):
-        token = f"@@{key}@@".encode("ascii")
-        if template.count(token) != 1:
-            raise ValueError(f"单机 Compose 模板必须恰好包含一个 {key} 镜像占位符")
-        template = template.replace(token, reference.encode("ascii"))
-    if b"@@" in template:
-        raise ValueError("单机 Compose 模板仍有未识别的占位符")
-    return template
+    return _render(template, WEB=images["workbench"], SETUP=images["setup"], POSTGRES=postgres or locked)
 
 
 def _hash(path: Path) -> str:
@@ -147,6 +152,8 @@ def freeze(batch: Path, commit: str, tag: str, *, verify: bool) -> None:
     images = {role: inspect_image(batch / "images" / role, role, commit, release.release_version) for role in _ROLES}
     refs = {name: image["reference"] for name, image in images.items()}
     materialize("compose.yaml", render_compose(root, refs, public=True))
+    installer = read_bytes(root / "deploy/standalone/install.sh", max_bytes=128 * 1024)
+    materialize("install.sh", _render(installer, REPO=REPOSITORY, TAG=tag, COMMIT=commit))
     materialize("workbench-guide.md", installation_guide(root))
     for filename, source in _DOCUMENTS.items():
         materialize(filename, read_bytes(root / source, max_bytes=8 * 1024**2))
@@ -157,7 +164,7 @@ def freeze(batch: Path, commit: str, tag: str, *, verify: bool) -> None:
     locks = ("release/current.json", "release/supply-chain.lock.json", "deploy/system-packages.lock.json",
              "uv.lock", "frontend/package-lock.json", "deploy/workbench-compose.Dockerfile")
     postgres = read_json(root / "release/supply-chain.lock.json")["container_images"]["application_postgres"]
-    names = {*_DOCUMENTS, *_REPORTS, "source.tar.gz", "compose.yaml", "workbench-guide.md"}
+    names = {*_DOCUMENTS, *_REPORTS, "source.tar.gz", "compose.yaml", "install.sh", "workbench-guide.md"}
     manifest = {
         "schema": "lyraflockWorkbenchRelease/v1", "repository": REPOSITORY, "commit": commit, "tag": tag,
         **asdict(release), "platform": "linux/amd64", "images": {**images, "postgres": {"reference": postgres}},

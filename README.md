@@ -90,13 +90,15 @@ flowchart LR
 
 ### Linux 单机部署
 
-**使用 Docker Compose**　已取得离线安装包或同一版本的正式发行附件时，按[单机容器手册](deploy/standalone/README.md)核验文件并准备镜像。在 `compose.yaml` 所在目录运行以下命令，按提示设置管理员口令。没有配置模型也可以登录。
+**一条命令安装容器版**　从 [v1.0.0](CHANGELOG.md) 起，支持在 Linux amd64 主机上直接安装单机工作台，无需克隆仓库、构建或预拉取镜像。
 
-```sh
-docker compose run --rm setup && docker compose up -d --wait
-```
+1. 准备 Docker Engine、Compose 和[在线安装工具](deploy/standalone/README.md#在线一键安装)，在仅本人可写的空目录中打开 Bash。
+2. 在主仓库的 [GitHub Releases](https://github.com/Xinbo-Liu/LyraFlock/releases) 选择含 `install.sh` 的正式版本，复制执行该版本说明中的整行命令。按提示两次输入管理员口令。
+3. 等待服务健康，核对终端显示的证书指纹，以 `admin` 登录。默认在安装主机打开 `https://127.0.0.1:8443/`，远程使用请先按提示建立 SSH 转发。保留新建的 `lyraflock` 目录及其中的 `.env`。
 
-仓库中的 `compose.template.yaml` 含镜像占位符，不能直接用于安装。正式附件以 [GitHub Releases](https://github.com/Xinbo-Liu/LyraFlock/releases) 页面列出的文件为准。
+命令已经完成初始化和启动。后续进入安装目录[管理实例](deploy/standalone/README.md#日常运行)或[接入模型](deploy/standalone/README.md#可选接入首个文本模型)。没有配置模型也可以登录。
+
+**离线包或手动安装**　正式版本尚未提供安装命令时，不要直接执行仓库中的 `install.sh` 或 `compose.template.yaml` 模板。已取得独立容器离线包或同版正式附件的用户，请按[手动与离线步骤](deploy/standalone/README.md#手动下载与离线安装)安装。
 
 **使用原生单机包**　Linux amd64 单机包内已包含工作台、Python 和 PostgreSQL。安装和登录无需本机配备 GPU。要让智能体执行任务，还需接入推理服务。单机包不启用知识库。
 
@@ -139,7 +141,7 @@ sudo ./lyfk instance status
 
 ## 仓库导航
 
-下方的目录树列出源码目录和文件的用途。使用单机包时，请参阅包内的 `deploy/quickstart.md`。
+下方的目录树列出源码目录和文件的用途。容器版请参阅同版 `workbench-guide.md`，原生单机包请参阅包内的 `deploy/quickstart.md`。
 
 <!-- BEGIN GENERATED: scripts.docs.sync_repository_responsibilities -->
 <!-- GENERATED BODY: repository-responsibilities/v2; DO NOT EDIT -->

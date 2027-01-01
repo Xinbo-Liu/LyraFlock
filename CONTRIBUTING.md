@@ -23,4 +23,4 @@ python -B -m scripts.docs.sync_repository_responsibilities --check
 
 提交前检查暂存差异，去掉凭据、用户数据、运行目录和构建产物。向 `main` 提交 PR，写明改动理由、复现步骤、实际运行的检查及结果、未验证项。界面改动可附使用合成数据的脱敏截图。合并后清理短期分支。
 
-正式版本用 Git Tag 标记，首个目标为 `v1.0.0`。发布范围见[更新日志](CHANGELOG.md)，版本来源见[发布身份](release/README.md)。贡献前请确认有权提交相关代码与素材，并保留适用的[许可说明](THIRD_PARTY_NOTICES.md)。
+产品标签由[应用版本](release/current.json)加前缀 `v` 得出，例如 `v1.0.0`。推送到 `main` 不会发布版本。容器镜像和安装附件按[单机容器发行流程](release/README.md#工作台单机容器发行)从受保护标签单独发布。发布范围见[更新日志](CHANGELOG.md)。贡献前请确认有权提交相关代码与素材，并保留适用的[许可说明](THIRD_PARTY_NOTICES.md)。
